@@ -71,7 +71,8 @@ if (inspect.status === 0) {
 
 // ─── 3. Build + switch (app only) ───────────────────────────────────────────
 console.log('Building metardu-app image...')
-run('docker', ['compose', '-f', COMPOSE_FILE, 'build', 'metardu-app'])
+// The full next build takes ~15+ minutes inside the container.
+run('docker', ['compose', '-f', COMPOSE_FILE, 'build', 'metardu-app'], { timeout: 2_700_000 })
 console.log('Switching metardu-app container (supporting services untouched)...')
 run('docker', ['compose', '-f', COMPOSE_FILE, 'up', '-d', '--no-deps', '--wait', '--wait-timeout', '180', 'metardu-app'])
 
