@@ -18,7 +18,8 @@ function run(cmd, args, opts = {}) {
   })
   if (r.error || r.status !== 0) {
     const tail = (r.stderr || r.stdout || '').trim().split('\n').slice(-6).join('\n')
-    throw new Error(`${cmd} ${args.join(' ')} failed (exit ${r.status ?? 'spawn-error'})\n${tail}`)
+    const spawnDetail = r.error ? ` [${r.error.code ?? r.error.name}: ${r.error.message}]` : ''
+    throw new Error(`${cmd} ${args.join(' ')} failed (exit ${r.status ?? 'spawn-error'})${spawnDetail}\n${tail}`)
   }
   return (r.stdout || '').trim()
 }
