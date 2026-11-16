@@ -287,6 +287,20 @@ const nextConfig = {
   },
 
   // ─── Headers for performance & security ───
+  // Collaboration socket: proxy same-origin WebSocket upgrades to the room
+  // service over the Docker network (see CLOUDFLARE_TUNNEL_SETUP.md). Port
+  // 3001 stays unpublished; the public wss path rides the existing hostname
+  // rule. Only upgrade requests are rewritten — plain HTTP gets a 404.
+  async rewrites() {
+    return [
+      {
+        source: '/ws/collaboration',
+        destination: 'http://metardu-collaboration:3001/ws/collaboration',
+        has: [{ type: 'header', key: 'upgrade', value: 'websocket' }],
+      },
+    ]
+  },
+
   async headers() {
     const isProd = process.env.NODE_ENV === 'production'
     // Allow the CSP to work with any domain (production, staging, dev)
