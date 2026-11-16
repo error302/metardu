@@ -11,7 +11,11 @@ const FORCE = process.env.FORCE === '1'
 const PROJECT_DIR = join(import.meta.dirname, '..')
 
 function run(cmd, args, opts = {}) {
-  const r = spawnSync(cmd, args, { cwd: PROJECT_DIR, encoding: 'utf8', windowsHide: true, timeout: 600_000, ...opts })
+  const r = spawnSync(cmd, args, {
+    cwd: PROJECT_DIR, encoding: 'utf8', windowsHide: true, timeout: 600_000,
+    maxBuffer: 64 * 1024 * 1024, // compose/buildkit progress floods small buffers
+    ...opts,
+  })
   if (r.error || r.status !== 0) {
     const tail = (r.stderr || r.stdout || '').trim().split('\n').slice(-6).join('\n')
     throw new Error(`${cmd} ${args.join(' ')} failed (exit ${r.status ?? 'spawn-error'})\n${tail}`)
