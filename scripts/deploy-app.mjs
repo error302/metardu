@@ -40,7 +40,7 @@ if (behind > 0 && !FORCE) {
   process.exit(1)
 }
 if (behind > 0 && FORCE) console.warn('FORCE=1: deploying a stale checkout on explicit request.')
-const dirty = git(['status', '--porcelain'])
+const dirty = git(['status', '--porcelain', '--untracked-files=no'])
 if (dirty) {
   const n = dirty.split('\n').length
   console.warn(`WARNING: working tree has ${n} uncommitted change(s); the image will not match any commit.`)

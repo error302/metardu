@@ -29,3 +29,8 @@ agent-ctx
 competitor-analysis.json
 kenya-*-search.json
 e2e
+.cache
+.next-analyze*
+.perch
+.build*.err
+_tunnel-logs
