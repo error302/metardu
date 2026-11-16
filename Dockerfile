@@ -11,7 +11,14 @@ COPY scripts/ ./scripts/
 # networks (e.g. the Oracle Cloud VM) time out fetching those headers even
 # though the host can reach them, so we point node-gyp at /usr/local.
 ENV npm_config_nodedir=/usr/local
-RUN npm ci --legacy-peer-deps
+# Network fetches inside Docker occasionally abort mid-install (npm exit 146);
+# retry with a short pause and prefer anything already in the local npm cache.
+RUN for attempt in 1 2 3; do \
+      if npm ci --legacy-peer-deps --prefer-offline --no-audit --no-fund; then exit 0; fi; \
+      echo "npm ci attempt $attempt failed; retrying"; \
+      if [ "$attempt" -eq 3 ]; then exit 1; fi; \
+      sleep 5; \
+    done
 
 FROM node:20-alpine AS builder
 WORKDIR /app
