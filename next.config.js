@@ -291,14 +291,18 @@ const nextConfig = {
   // service over the Docker network (see CLOUDFLARE_TUNNEL_SETUP.md). Port
   // 3001 stays unpublished; the public wss path rides the existing hostname
   // rule. Only upgrade requests are rewritten — plain HTTP gets a 404.
+  // beforeFiles is required: upgrades are routed before the app/filesystem
+  // matchers run, and the default (afterFiles) rewrite never sees them.
   async rewrites() {
-    return [
-      {
-        source: '/ws/collaboration',
-        destination: 'http://metardu-collaboration:3001/ws/collaboration',
-        has: [{ type: 'header', key: 'upgrade', value: 'websocket' }],
-      },
-    ]
+    return {
+      beforeFiles: [
+        {
+          source: '/ws/collaboration',
+          destination: 'http://metardu-collaboration:3001/ws/collaboration',
+          has: [{ type: 'header', key: 'upgrade', value: 'websocket' }],
+        },
+      ],
+    }
   },
 
   async headers() {
