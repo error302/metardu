@@ -93,6 +93,10 @@ const nextConfig = {
       'better-sqlite3',
       'three',
       'pdfjs-dist',
+      // Puppeteer spawns its own Chromium subprocess and loads native support
+      // files relative to node_modules — bundling it breaks resolution and
+      // runtime paths. Kept external like the other process-spawning deps.
+      'puppeteer',
     ],
     optimizePackageImports: [
       // NOTE: 'ol' removed — it breaks dynamic imports of 42+ ol/* submodules
