@@ -48,7 +48,8 @@ import { StakeoutPanel } from '@/components/map/StakeoutPanel'
 import { IdentifyPanel, type IdentifiedFeature } from '@/app/map/components/IdentifyPanel'
 import { SnappingOptions } from '@/app/map/components/SnappingOptions'
 import { OsmBuildingsLayer } from '@/app/map/components/OsmBuildingsLayer'
-import { resolveMapSurveyCrs } from '@/app/map/mapSurveyCrs'
+import { resolveAutoSurveyCrs, resolveMapSurveyCrs } from '@/app/map/mapSurveyCrs'
+import { toLonLat } from 'ol/proj'
 import { describeCrs } from '@/lib/spatial/projectCrs'
 import { useSelectionStore } from '@/lib/surveyMapEngine/ol/selection'
 import type { SnapMode, SnapType } from '@/lib/surveyMapEngine/ol/snapping'
@@ -299,6 +300,9 @@ function MapWorkspace() {
   // this is only the explicitly selected working survey grid; linked projects
   // always use their persisted reference system instead.
   const [unlinkedSurveyCrs, setUnlinkedSurveyCrs] = useState<string>('EPSG:3857')
+  // Once the surveyor picks a grid themselves, location-based suggestions must
+  // never override it. Linked projects are excluded by resolveAutoSurveyCrs.
+  const [surveyGridManuallySet, setSurveyGridManuallySet] = useState(false)
 
   // ── History hook ──
   const ctx: MapContext = useMemo(() => ({
@@ -582,6 +586,7 @@ function MapWorkspace() {
       )
       if (!confirmed) return
       setUnlinkedSurveyCrs(targetCrs)
+      setSurveyGridManuallySet(true)
       setMeasureMode('none')
       setMeasureResult('')
     } catch (err) {
@@ -590,6 +595,37 @@ function MapWorkspace() {
       setTimeout(() => setSaveMsg(''), 3000)
     }
   }, [schemeProjectId])
+
+  // ── Location-derived survey grid ──
+  // An unlinked map should not sit on "Grid needed" when the surveyor's
+  // position already determines the national grid. A device fix wins; while
+  // tracking is off, the visible map centre is the best available location.
+  // A manual grid choice is permanent for this session and linked projects
+  // always keep their saved CRS.
+  useEffect(() => {
+    if (!mapReady) return
+    const centre = mapInstance.current?.getView()?.getCenter()
+    const fromMap = centre
+      ? (() => {
+        const [lon, lat] = toLonLat(centre) as [number, number]
+        return { lat, lon }
+      })()
+      : null
+    const location = gpsPos ? { lat: gpsPos.lat, lon: gpsPos.lon } : fromMap
+    const inferred = resolveAutoSurveyCrs({
+      projectId: schemeProjectId,
+      manuallySelected: surveyGridManuallySet,
+      currentCrs: unlinkedSurveyCrs,
+      location,
+    })
+    if (!inferred) return
+    setUnlinkedSurveyCrs(inferred)
+    setMeasureMode('none')
+    setMeasureResult('')
+    setSaveMsg(`Survey grid set to ${inferred} from your location. You can change it in the grid menu.`)
+    const timer = setTimeout(() => setSaveMsg(''), 6000)
+    return () => clearTimeout(timer)
+  }, [mapReady, mapInstance, gpsPos, schemeProjectId, surveyGridManuallySet, unlinkedSurveyCrs])
 
   const { sketchHistory, undoSketch, redoSketch } = interactions
   const undo = useCallback(() => { if (!undoSketch()) void undoCompleted() }, [undoSketch, undoCompleted])
