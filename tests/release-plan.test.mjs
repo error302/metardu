@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
-import {readFileSync} from 'node:fs'
+import {createHash} from 'node:crypto'
+import {readFileSync,readdirSync} from 'node:fs'
 import {pinnedReleaseArguments,compatibleRollbackRegistry,assertCompleteRehearsalLedger,assertSurveyReleaseDrift,rollbackService,forwardPromotionService,deployedAppRevision,assertBuildSpace,assertSyntheticUpgradeProof} from '../scripts/release-plan.mjs'
 import * as releasePlan from '../scripts/release-plan.mjs'
 import {pinnedRehearsalIdentity} from '../scripts/rehearsal-database.mjs'
@@ -574,4 +575,22 @@ test('promotion backup checkpoint rejects malformed names, unexpected files and 
     {afterInventory:[...promotionBackupAfter,'/backups/db_20261126_151235.sql.gz/../other']},
   ]
   for(const change of cases)assert.throws(()=>validate({output:promotionBackupOutput,beforeInventory:promotionBackupBefore,...change}))
+})
+
+test('the STANDARD app-only rehearsal requires the complete 133-migration ledger',()=>{
+  const directory=path.resolve(process.cwd(),'src/lib/db/migrations')
+  const source=readdirSync(directory).filter(name=>name.endsWith('.sql')).sort().map(name=>({
+    version:name.replace(/\.sql$/,''),
+    path:`src/lib/db/migrations/${name}`,
+    checksum:createHash('sha256').update(readFileSync(path.join(directory,name))).digest('hex'),
+  }))
+  assert.equal(source.length,133,'The current baseline must contain exactly 133 migration files.')
+  const ledger=source.map(file=>({version:file.version,checksum:file.checksum}))
+  assert.equal(releasePlan.assertCompleteRehearsalLedger(source,ledger),undefined)
+  // A 132-baseline ledger cannot satisfy the 133-file registry.
+  assert.throws(()=>releasePlan.assertCompleteRehearsalLedger(source,ledger.slice(0,132)),/every pinned migration/)
+  // An unknown migration is rejected as well.
+  const ghost=ledger.map(row=>({...row}))
+  ghost[2]={version:'999_unknown_migration',checksum:ghost[2].checksum}
+  assert.throws(()=>releasePlan.assertCompleteRehearsalLedger(source,ghost))
 })

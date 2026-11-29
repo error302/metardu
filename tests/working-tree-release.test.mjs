@@ -60,10 +60,10 @@ function gitFixture() {
   return root
 }
 
-function fixtureRegistry(count = 132) {
+function fixtureRegistry(count = 133) {
   return Array.from({ length: count }, (_, index) => {
-    const version = index === 131
-      ? '127_mpesa_payment_completion'
+    const version = index === 132
+      ? '128_verified_trial_grants'
       : `${String(index).padStart(3, '0')}_fixture_${index}`
     return { version, checksum: sha256(version) }
   })
@@ -84,9 +84,9 @@ function fixtureRecoveryProof({ sourceSha256, releaseIdentity, sourceRegistry })
     releaseIdentity,
     sourceRegistry,
     sourceRegistrySha256: sha256(JSON.stringify(sourceRegistry)),
-    sourceBaseline: 131,
-    targetLedgerCount: 132,
-    pending: ['127_mpesa_payment_completion'],
+    sourceBaseline: 133,
+    targetLedgerCount: 133,
+    pending: [],
     backup: {
       databaseArchiveSha256: 'a'.repeat(64),
       uploadsArchiveSha256: 'b'.repeat(64),
@@ -247,19 +247,20 @@ test('candidate, application, and migration images must be the same exact artifa
   })).toThrow()
 })
 
-test('the migration baseline is exactly 131 applied with only migration 127 missing', async () => {
+test('the migration baseline is exactly 133 applied with no pending migration', async () => {
   const { assertWorkingTreeMigrationBaseline } = await loadReleaseContract()
   const sourceRegistry = fixtureRegistry()
-  const ledger = sourceRegistry.slice(0, 131)
+  const ledger = sourceRegistry
   expect(assertWorkingTreeMigrationBaseline({ sourceRegistry, ledger })).toMatchObject({
-    appliedCount: 131,
-    targetCount: 132,
-    missing: ['127_mpesa_payment_completion'],
+    appliedCount: 133,
+    targetCount: 133,
+    pendingCount: 0,
     mutatedCount: 0,
     ghostCount: 0,
     historicalChecksumsPreserved: true,
   })
-  expect(() => assertWorkingTreeMigrationBaseline({ sourceRegistry, ledger: ledger.slice(0, 130) })).toThrow()
+  // A 132-baseline ledger is refused: this path only works at 133 with zero pending.
+  expect(() => assertWorkingTreeMigrationBaseline({ sourceRegistry, ledger: ledger.slice(0, 132) })).toThrow()
   expect(() => assertWorkingTreeMigrationBaseline({
     sourceRegistry,
     ledger: [{ ...ledger[0], checksum: 'f'.repeat(64) }, ...ledger.slice(1)],
@@ -270,13 +271,15 @@ test('the migration baseline is exactly 131 applied with only migration 127 miss
   })).toThrow()
 })
 
-test('the post-migration ledger is exactly 132 and preserves every historical checksum', async () => {
+test('the post-promotion ledger stays exactly 133 and preserves every historical checksum', async () => {
   const { assertWorkingTreeMigrationAfter } = await loadReleaseContract()
   const sourceRegistry = fixtureRegistry()
-  const beforeLedger = sourceRegistry.slice(0, 131)
+  const beforeLedger = sourceRegistry
   const afterLedger = sourceRegistry
   expect(assertWorkingTreeMigrationAfter({ sourceRegistry, beforeLedger, afterLedger })).toMatchObject({
-    appliedCount: 132,
+    appliedCount: 133,
+    targetCount: 133,
+    pendingCount: 0,
     mutatedCount: 0,
     ghostCount: 0,
     historicalChecksumsPreserved: true,
@@ -284,7 +287,7 @@ test('the post-migration ledger is exactly 132 and preserves every historical ch
   expect(() => assertWorkingTreeMigrationAfter({
     sourceRegistry,
     beforeLedger,
-    afterLedger: afterLedger.slice(0, 131),
+    afterLedger: afterLedger.slice(0, 132),
   })).toThrow()
   expect(() => assertWorkingTreeMigrationAfter({
     sourceRegistry,
@@ -293,7 +296,7 @@ test('the post-migration ledger is exactly 132 and preserves every historical ch
   })).toThrow()
 })
 
-test('release-scoped recovery proof admission binds the exact 132-file registry and transition', async () => {
+test('release-scoped recovery proof admission binds the exact 133-file registry and no-pending baseline', async () => {
   const {
     assertWorkingTreeRecoveryProof,
     workingTreeRecoveryProofPath,
@@ -319,12 +322,17 @@ test('release-scoped recovery proof admission binds the exact 132-file registry 
   expect(workingTreeRecoveryProofPath(repositoryRoot, sourceSha256)).not.toContain(
     path.join('test-results', 'recovery-proof'),
   )
-  expect(() => assertWorkingTreeRecoveryProof({ ...proof, sourceRegistry: sourceRegistry.slice(0, 131) }, {
+  expect(() => assertWorkingTreeRecoveryProof({ ...proof, sourceRegistry: sourceRegistry.slice(0, 132) }, {
     sourceSha256,
     releaseIdentity,
     sourceRegistry,
   })).toThrow()
-  expect(() => assertWorkingTreeRecoveryProof({ ...proof, targetLedgerCount: 131 }, {
+  expect(() => assertWorkingTreeRecoveryProof({ ...proof, pending: ['128_verified_trial_grants'] }, {
+    sourceSha256,
+    releaseIdentity,
+    sourceRegistry,
+  })).toThrow()
+  expect(() => assertWorkingTreeRecoveryProof({ ...proof, targetLedgerCount: 132 }, {
     sourceSha256,
     releaseIdentity,
     sourceRegistry,
@@ -339,15 +347,16 @@ test('release-scoped recovery proof admission binds the exact 132-file registry 
   })).toThrow()
 })
 
-test('rollback registry selection follows the actual 131- or 132-row live ledger', async () => {
+test('rollback registry selection follows the actual 133-row live ledger', async () => {
   const { selectWorkingTreeRollbackRegistry } = await loadReleaseContract()
   const sourceRegistry = fixtureRegistry()
   const sourceFiles = fixtureSourceFiles(sourceRegistry)
-  const before = selectWorkingTreeRollbackRegistry(sourceFiles, sourceRegistry.slice(0, 131))
   const after = selectWorkingTreeRollbackRegistry(sourceFiles, sourceRegistry)
-  expect(before).toHaveLength(131)
-  expect(after).toHaveLength(132)
-  expect(after.at(-1).version).toBe('127_mpesa_payment_completion')
+  expect(after).toHaveLength(133)
+  expect(after.at(-1).version).toBe('128_verified_trial_grants')
+  // A partial ledger selects only the applied files; the no-pending gate in
+  // assertWorkingTreeMigrationBaseline rejects that ledger before promotion.
+  expect(selectWorkingTreeRollbackRegistry(sourceFiles, sourceRegistry.slice(0, 132))).toHaveLength(132)
 })
 
 test('the retired manual-till route must be 404 for GET and POST', async () => {
@@ -488,7 +497,7 @@ test('candidate evidence must differ from production and match image labels', as
     labels,
     builder: 'desktop-linux',
     migrationRegistry: {
-      count: 132,
+      count: 133,
       checksums: fixtureRegistry(),
     },
   }
@@ -689,7 +698,7 @@ test('C1: the candidate build receipt reaches built only after the image and sou
     releaseIdentity,
     labels,
     builder: 'desktop-linux',
-    migrationRegistry: { count: 132, checksums: fixtureRegistry() },
+    migrationRegistry: { count: 133, checksums: fixtureRegistry() },
   }
 
   // A receipt that is still building is never admissible evidence.
@@ -900,7 +909,7 @@ test('M4: preflight does not compare supporting services with themselves', () =>
 test('M5: the rollback ledger expectation follows the failure-time ledger', async () => {
   const { rollbackMigrationCompleted } = await loadReleaseContract()
   const registry = fixtureRegistry()
-  expect(rollbackMigrationCompleted(registry.slice(0, 131))).toBe(false)
+  expect(rollbackMigrationCompleted(registry.slice(0, 132))).toBe(false)
   expect(rollbackMigrationCompleted(registry)).toBe(true)
 })
 
@@ -923,7 +932,7 @@ test('M7: migration drift accepts LF/CRLF-equivalent stored checksums but reject
     ...file,
     equivalentChecksums: [sha256(`${file.version}-lf`), sha256(`${file.version}-crlf`)],
   }))
-  const ledger = sourceFiles.slice(0, 131).map(file => ({
+  const ledger = sourceFiles.slice(0, 133).map(file => ({
     version: file.version,
     checksum: file.equivalentChecksums[0],
   }))
@@ -933,7 +942,7 @@ test('M7: migration drift accepts LF/CRLF-equivalent stored checksums but reject
   expect(() => assertWorkingTreeMigrationBaseline({ sourceFiles, ledger: mutated })).toThrow()
 
   const evidence = workingTreeMigrationEvidence(sourceFiles)
-  expect(evidence).toHaveLength(132)
+  expect(evidence).toHaveLength(133)
   for (const entry of evidence) {
     expect(Object.keys(entry).sort()).toEqual(['checksum', 'version'])
   }
@@ -1262,7 +1271,7 @@ test('M-f: a failed build leaves an accurate, non-admissible receipt', async () 
     releaseIdentity,
     labels,
     builder: 'desktop-linux',
-    migrationRegistry: { count: 132, checksums: fixtureRegistry() },
+    migrationRegistry: { count: 133, checksums: fixtureRegistry() },
     buildAttempts: [
       { attempt: 1, log: '.cache/release-verify/working-tree-candidate/abc/build-1.log', status: 'running' },
     ],
@@ -1459,9 +1468,9 @@ test('wiring: the rollback ledger expectation is derived from the failure-time l
   const { rollbackMigrationCompleted } = await loadReleaseContract()
   const registry = fixtureRegistry()
   const failureTimeLedger = registry
-  const postRollbackLedger = registry.slice(0, 131)
+  const postRollbackLedger = registry.slice(0, 132)
   expect(rollbackMigrationCompleted(failureTimeLedger)).toBe(true)
-  // The post-rollback ledger can never prove that migration 127 completed.
+  // A partial ledger can never prove that the 133 baseline is complete.
   expect(rollbackMigrationCompleted(postRollbackLedger)).toBe(false)
   const promoter = readFileSync(path.join(repositoryRoot, 'scripts', 'promote-production-candidate.mjs'), 'utf8')
   expect(promoter).toContain('rollbackMigrationCompleted(actualLedger)')

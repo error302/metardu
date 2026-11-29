@@ -124,6 +124,9 @@ async function buildCandidate() {
   ]))
   const buildArgs = composeConfig.services?.['metardu-app']?.build?.args
   assert.ok(buildArgs && typeof buildArgs === 'object', 'Compose application build arguments are required.')
+  // The STANDARD candidate binds the complete 133-file migration registry.
+  // All 133 migrations are already applied at the current baseline, so this is
+  // an app-only promotion: no pending migration is introduced by the build.
   const sourceFiles = workingTreeMigrationRegistry(root)
   const migrationRegistry = workingTreeMigrationEvidence(sourceFiles)
   const labels = workingTreeBuildLabels({ sourceSha256, releaseIdentity })

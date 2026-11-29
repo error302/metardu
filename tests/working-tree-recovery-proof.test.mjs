@@ -9,7 +9,16 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readd
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { assertMigration127SchemaContract, workingTreeRecoveryProofPath } from '../scripts/working-tree-release.mjs'
+import {
+  WORKING_TREE_MIGRATION_BASELINE_COUNT,
+  WORKING_TREE_MIGRATION_TARGET_COUNT,
+  WORKING_TREE_MIGRATION_VERSION,
+  assertMigration127SchemaContract,
+  assertMigration128SchemaContract,
+  assertWorkingTreeMigrationBaseline,
+  workingTreeMigrationRegistry,
+  workingTreeRecoveryProofPath,
+} from '../scripts/working-tree-release.mjs'
 import * as recoveryProducer from '../scripts/verify-working-tree-recovery.mjs'
 import * as promotionController from '../scripts/promote-production-candidate.mjs'
 import {
@@ -20,6 +29,7 @@ import {
   WORKING_TREE_RECOVERY_PROOF_SOURCE_FILES,
   MIGRATION_127_SCHEMA_EVIDENCE_SQL,
   MIGRATION_127_ROW_SET_SQL,
+  MIGRATION_128_SCHEMA_EVIDENCE_SQL,
   assertNoSensitiveRecoveryProofContent,
   assertReleaseScopedRecoveryProofAdmission,
   assertWorkingTreeLedgerTransition,
@@ -36,6 +46,9 @@ import {
   writeWorkingTreeRecoveryProofAtomic,
 } from '../scripts/working-tree-recovery-proof.mjs'
 
+const MIGRATION_128 = '128_verified_trial_grants'
+// Historical artifact: the migration-127 row-set SQL is still exported and
+// tested, but the active 133-baseline path no longer applies that migration.
 const MIGRATION_127 = '127_mpesa_payment_completion'
 const SOURCE_SHA256 = 'a'.repeat(64)
 const RELEASE_IDENTITY = 'b'.repeat(40)
@@ -53,20 +66,20 @@ function temporaryDirectory(prefix) {
   return mkdtempSync(path.join(base, prefix))
 }
 
-function fixtureRegistry(count = 132) {
+function fixtureRegistry(count = 133) {
   return Array.from({ length: count }, (_, index) => {
-    const version = index === count - 1 ? MIGRATION_127 : `${String(index).padStart(3, '0')}_fixture_${index}`
+    const version = index === count - 1 ? MIGRATION_128 : `${String(index).padStart(3, '0')}_fixture_${index}`
     return { version, checksum: sha256(`${version}\n`) }
   })
 }
 
 function fixtureRegistryWithEquivalents() {
   const registry = fixtureRegistry()
-  const index = registry.findIndex(entry => entry.version === MIGRATION_127)
+  const index = registry.findIndex(entry => entry.version === MIGRATION_128)
   const lf = 'SELECT 1;\n'
   const crlf = 'SELECT 1;\r\n'
   registry[index] = {
-    version: MIGRATION_127,
+    version: MIGRATION_128,
     checksum: sha256(lf),
     equivalentChecksums: [sha256(lf), sha256(crlf)],
   }
@@ -103,6 +116,18 @@ const PAYMENT_HISTORY_INDEXES = [
   'idx_payment_history_mpesa_pending_reconcile_attempt',
 ]
 
+const MIGRATION_128_FUNCTION_NAMES = [
+  'public.metardu_activate_verified_trial',
+  'public.metardu_consume_trial_export',
+]
+
+const MIGRATION_128_SCHEMA_EVIDENCE = {
+  schemaExists: true,
+  tableExists: true,
+  functions: MIGRATION_128_FUNCTION_NAMES.map(name => ({ name, exists: true })),
+  publicExecute: Object.fromEntries(MIGRATION_128_FUNCTION_NAMES.map(name => [name, false])),
+}
+
 function fixtureProof(overrides = {}) {
   const sourceRegistry = fixtureRegistry()
   const sourceRegistryFiles = fixtureSourceFiles(sourceRegistry)
@@ -119,7 +144,8 @@ function fixtureProof(overrides = {}) {
       authorizationScope: 'customer-clone-and-named-backup-restore',
       authorizationRecordSha256: 'c'.repeat(64),
     },
-    beforeLedger: fixtureLedger(sourceRegistry.slice(0, 131)),
+    // The 133 baseline has no pending migration: both ledgers are complete.
+    beforeLedger: fixtureLedger(sourceRegistry),
     afterLedger: fixtureLedger(sourceRegistry),
     backup: {
       databaseArchiveSha256: 'd'.repeat(64),
@@ -153,24 +179,8 @@ function fixtureProof(overrides = {}) {
     preservation: {
       tablesCompared: 12,
       tablesUnchanged: 12,
-      paymentHistoryRowsPreserved: true,
-      paymentHistoryOriginalColumnsPreserved: true,
-      paymentHistoryNewColumns: PAYMENT_HISTORY_COLUMNS,
-      transactionIdRewritesReconciled: true,
-      ineligibleTransactionIdsUnchanged: true,
-      checkoutBackfillReconciled: true,
-      phoneBackfillReconciled: true,
-      checkoutEligibleRowsBefore: 0,
-      checkoutBackfilledRowsAfter: 0,
-      checkoutDistinctEligibleIdentitiesBefore: 0,
-      checkoutDistinctBackfilledIdentitiesAfter: 0,
-      duplicateCheckoutIdentityGroupsBefore: 0,
-      duplicateCheckoutIdentityGroups: 0,
-      phoneEligibleRowsBefore: 0,
-      phoneBackfilledRowsAfter: 0,
-      uniqueCheckoutRequestIdConstraint: false,
-      partialIndexesPresent: PAYMENT_HISTORY_INDEXES,
-      auditTrail: { rowsBefore: 7, rowsAfter: 8, expectedRows: 1 },
+      ledgerUnchanged: true,
+      schemaEvidence: MIGRATION_128_SCHEMA_EVIDENCE,
       referenceProfileSeedAdditions: { added: 0, expected: 0 },
     },
     runtimeRole: {
@@ -215,133 +225,139 @@ function proofContext(fixture) {
 
 // --- L: ledger transition ---------------------------------------------------
 
-test('L1 the 131 to 132 transition is admitted with exact local checksums', () => {
+test('L1 the 133-row no-pending ledger is admitted with compatible checksums', () => {
   const registry = fixtureRegistry()
   const transition = assertWorkingTreeLedgerTransition({
     sourceRegistry: registry,
-    beforeLedger: fixtureLedger(registry.slice(0, 131)),
+    beforeLedger: fixtureLedger(registry),
     afterLedger: fixtureLedger(registry),
   })
   assert.deepEqual(transition, {
-    beforeCount: 131,
-    afterCount: 132,
-    applied: [MIGRATION_127],
+    beforeCount: 133,
+    afterCount: 133,
+    applied: [],
     historicalChecksumsPreserved: true,
     mutatedCount: 0,
     ghostCount: 0,
     missingAfter: [],
+    pendingCount: 0,
   })
 })
 
-test('L2 a pre-migration ledger that is not exactly 131 rows is rejected', () => {
+test('L2 an archived ledger that is not exactly 133 rows is rejected', () => {
   const registry = fixtureRegistry()
   assert.throws(() => assertWorkingTreeLedgerTransition({
     sourceRegistry: registry,
-    beforeLedger: fixtureLedger(registry.slice(0, 130)),
+    beforeLedger: fixtureLedger(registry.slice(0, 132)),
     afterLedger: fixtureLedger(registry),
-  }), /exactly 131/i)
+  }), /exactly 133/i)
 })
 
-test('L3 a pending migration other than 127 is rejected', () => {
+test('L3 a pending migration in the archived ledger is rejected', () => {
   const registry = fixtureRegistry()
-  const historical = fixtureLedger(registry.slice(0, 131))
-  const dropped = historical.find(entry => entry.version === '099_fixture_99')
-  const migration = registry.find(entry => entry.version === MIGRATION_127)
-  const beforeLedger = [
-    ...historical.filter(entry => entry.version !== dropped.version),
-    { version: MIGRATION_127, checksum: migration.checksum },
-  ]
+  const beforeLedger = fixtureLedger(registry).filter(entry => entry.version !== MIGRATION_128)
   assert.throws(() => assertWorkingTreeLedgerTransition({
     sourceRegistry: registry,
     beforeLedger,
     afterLedger: fixtureLedger(registry),
-  }), /127_mpesa_payment_completion/)
+  }), /exactly 133|no pending migrations/i)
 })
 
-test('L4 a mutated historical checksum in the pre-migration ledger is rejected', () => {
+test('L4 a mutated historical checksum in the archived ledger is rejected', () => {
   const registry = fixtureRegistry()
-  const beforeLedger = fixtureLedger(registry.slice(0, 131))
+  const beforeLedger = fixtureLedger(registry)
   beforeLedger[10] = { ...beforeLedger[10], checksum: sha256('mutated\n') }
   assert.throws(() => assertWorkingTreeLedgerTransition({
     sourceRegistry: registry,
     beforeLedger,
     afterLedger: fixtureLedger(registry),
-  }), /mutated/i)
+  }), /mutated checksums/i)
 })
 
-test('L5 a ghost migration in the pre-migration ledger is rejected', () => {
+test('L5 a ghost migration in the archived ledger is rejected', () => {
   const registry = fixtureRegistry()
-  const historical = fixtureLedger(registry.slice(0, 131))
-  const dropped = historical.find(entry => entry.version === '099_fixture_99')
-  const beforeLedger = [
-    ...historical.filter(entry => entry.version !== dropped.version),
-    { version: '999_ghost', checksum: sha256('ghost\n') },
-  ]
+  const beforeLedger = fixtureLedger(registry)
+  beforeLedger[3] = { version: '999_ghost', checksum: sha256('ghost\n') }
   assert.throws(() => assertWorkingTreeLedgerTransition({
     sourceRegistry: registry,
     beforeLedger,
     afterLedger: fixtureLedger(registry),
-  }), /ghost/i)
+  }), /no pending migrations|ghost migrations/i)
 })
 
-test('L6 a post-transition ledger with 131 rows is rejected', () => {
+test('L6 a 132-baseline ledger is rejected by the 133 contract', () => {
   const registry = fixtureRegistry()
   assert.throws(() => assertWorkingTreeLedgerTransition({
     sourceRegistry: registry,
-    beforeLedger: fixtureLedger(registry.slice(0, 131)),
-    afterLedger: fixtureLedger(registry.slice(0, 131)),
-  }), /exactly 132/i)
+    beforeLedger: fixtureLedger(registry.slice(0, 132)),
+    afterLedger: fixtureLedger(registry.slice(0, 132)),
+  }), /exactly 133/i)
 })
 
-test('L7 a post-transition ledger with 133 rows is rejected', () => {
+test('L7 a post-rehearsal ledger with an extra ghost row is rejected', () => {
   const registry = fixtureRegistry()
   const afterLedger = [...fixtureLedger(registry), { version: '999_ghost', checksum: sha256('ghost\n') }]
   assert.throws(() => assertWorkingTreeLedgerTransition({
     sourceRegistry: registry,
-    beforeLedger: fixtureLedger(registry.slice(0, 131)),
+    beforeLedger: fixtureLedger(registry),
     afterLedger,
-  }), /exactly 132/i)
+  }), /exactly 133/i)
 })
 
-test('L8 a rewritten historical checksum after the transition is rejected', () => {
+test('L8 a rewritten historical checksum after the rehearsal is rejected', () => {
   const registry = fixtureRegistry()
+  const beforeLedger = fixtureLedger(registry)
   const afterLedger = fixtureLedger(registry)
   afterLedger[5] = { ...afterLedger[5], checksum: sha256('rewritten\n') }
   assert.throws(() => assertWorkingTreeLedgerTransition({
     sourceRegistry: registry,
-    beforeLedger: fixtureLedger(registry.slice(0, 131)),
+    beforeLedger,
     afterLedger,
-  }), /historical migration checksum changed/i)
+  }), /line-ending-equivalent/i)
 })
 
-test('L9 an LF or CRLF equivalent checksum is not the exact local checksum', () => {
+test('L9 an LF or CRLF equivalent checksum is compatible but not the exact local checksum', () => {
   const registry = fixtureRegistryWithEquivalents()
-  const beforeLedger = fixtureLedger(registry.slice(0, 131))
+  const beforeLedger = fixtureLedger(registry)
   const afterLedger = fixtureLedger(registry)
-  afterLedger[131] = { ...afterLedger[131], checksum: sha256('SELECT 1;\r\n') }
+  const index = afterLedger.findIndex(entry => entry.version === MIGRATION_128)
+  const equivalent = sha256('SELECT 1;\r\n')
+  beforeLedger[index] = { ...beforeLedger[index], checksum: equivalent }
+  afterLedger[index] = { ...afterLedger[index], checksum: equivalent }
+  // The stored hash is a reviewed line-ending equivalent, so it is admissible.
+  const transition = assertWorkingTreeLedgerTransition({
+    sourceRegistry: registry,
+    beforeLedger,
+    afterLedger,
+  })
+  assert.equal(transition.mutatedCount, 0)
+  // An unrelated digest is still rejected.
+  const unrelated = sha256('unrelated\n')
+  beforeLedger[index] = { ...beforeLedger[index], checksum: unrelated }
+  afterLedger[index] = { ...afterLedger[index], checksum: unrelated }
   assert.throws(() => assertWorkingTreeLedgerTransition({
     sourceRegistry: registry,
     beforeLedger,
     afterLedger,
-  }), /exact local candidate checksum/i)
+  }), /mutated|line-ending-equivalent/i)
 })
 
-test('L10 a ghost or missing row after the transition is rejected', () => {
+test('L10 a ghost or missing row after the rehearsal is rejected', () => {
   const registry = fixtureRegistry()
-  const beforeLedger = fixtureLedger(registry.slice(0, 131))
+  const beforeLedger = fixtureLedger(registry)
   const ghosted = fixtureLedger(registry)
   ghosted[3] = { version: '999_ghost', checksum: sha256('ghost\n') }
   assert.throws(() => assertWorkingTreeLedgerTransition({
     sourceRegistry: registry,
     beforeLedger,
     afterLedger: ghosted,
-  }), /applied after the transition/i)
-  const missing = fixtureLedger(registry).slice(0, 131)
+  }), /missing after the app-only rehearsal|ghost migrations/i)
+  const missing = fixtureLedger(registry).slice(0, 132)
   assert.throws(() => assertWorkingTreeLedgerTransition({
     sourceRegistry: registry,
     beforeLedger,
     afterLedger: missing,
-  }), /exactly 132/i)
+  }), /exactly 133/i)
 })
 
 // --- M: migration-127 preservation -----------------------------------------
@@ -478,14 +494,14 @@ test('P7 a proof produced by a different producer source is rejected', () => {
   }), /producer/i)
 })
 
-test('P8 a proof with the wrong baseline, target or pending migration is rejected', () => {
+test('P8 a proof with a wrong baseline, target or non-empty pending list is rejected', () => {
   const fixture = fixtureProof()
   for (const change of [
-    { sourceBaseline: 130 },
-    { targetLedgerCount: 133 },
-    { pending: ['126_other_migration'] },
+    { sourceBaseline: 132 },
+    { targetLedgerCount: 132 },
+    { pending: ['128_verified_trial_grants'] },
   ]) {
-    assert.throws(() => assertWorkingTreeRecoveryProofDocument({ ...fixture.proof, ...change }, proofContext(fixture)), /baseline|target|pending|ledger|migration 127/i)
+    assert.throws(() => assertWorkingTreeRecoveryProofDocument({ ...fixture.proof, ...change }, proofContext(fixture)), /baseline|target|pending|ledger/i)
   }
 })
 
@@ -570,14 +586,28 @@ test('P14 two builds from identical inputs are byte-identical', () => {
   assert.equal(`${JSON.stringify(first, null, 2)}\n`, `${JSON.stringify(second, null, 2)}\n`)
 })
 
-test('P15 unreconciled payment-history preservation evidence is rejected', () => {
+test('P15 unreconciled 133-baseline preservation evidence is rejected', () => {
   const fixture = fixtureProof()
   for (const change of [
-    { preservation: { ...fixture.proof.preservation, transactionIdRewritesReconciled: false } },
-    { preservation: { ...fixture.proof.preservation, duplicateCheckoutIdentityGroups: 1 } },
-    { preservation: { ...fixture.proof.preservation, paymentHistoryRowsPreserved: false } },
+    { preservation: { ...fixture.proof.preservation, tablesUnchanged: 11 } },
+    { preservation: { ...fixture.proof.preservation, ledgerUnchanged: false } },
+    {
+      preservation: {
+        ...fixture.proof.preservation,
+        schemaEvidence: {
+          ...fixture.proof.preservation.schemaEvidence,
+          publicExecute: { [MIGRATION_128_FUNCTION_NAMES[0]]: true, [MIGRATION_128_FUNCTION_NAMES[1]]: false },
+        },
+      },
+    },
+    {
+      preservation: {
+        ...fixture.proof.preservation,
+        referenceProfileSeedAdditions: { added: 1, expected: 0 },
+      },
+    },
   ]) {
-    assert.throws(() => assertWorkingTreeRecoveryProofDocument({ ...fixture.proof, ...change }, proofContext(fixture)), /payment|preservation|duplicate|transaction|rewrite/i)
+    assert.throws(() => assertWorkingTreeRecoveryProofDocument({ ...fixture.proof, ...change }, proofContext(fixture)), /unchanged|ledger|EXECUTE|seed|reconcile/i)
   }
 })
 
@@ -810,7 +840,7 @@ test('A8 the release-scoped artifact path is the legacy gate path', () => {
 // --- A: promoter admission wiring (Round B) --------------------------------
 
 const PROMOTER_PATH = path.join(REPOSITORY_ROOT, 'scripts', 'promote-production-candidate.mjs')
-const WORKING_TREE_RELEASE_SHA256 = '8271db0852bb20de5aebf9ecf66bdf03dd8a537cb4f22b245552871c2f2f8946'
+const WORKING_TREE_RELEASE_SHA256 = '7d63a20d889e5cfc5c98c3602c3029c6a350cfacfdb9af100895889a1233cc5a'
 
 // The fields the legacy gate already required. They may never disappear from
 // the fail-closed operator message.
@@ -1201,7 +1231,7 @@ test('A9 the admission wrapper still applies the legacy gate before the strict g
       assert.ok(error instanceof Error)
       assert.match(
         error.message,
-        /^Recovery proof must use the exact 132-file candidate migration registry\./,
+        /^Recovery proof must use the exact 133-file candidate migration registry\./,
         'The legacy gate must reject a proof whose source registry does not deep-equal the candidate registry.',
       )
       return true
@@ -1866,8 +1896,8 @@ test('Z1 the pinned registry anchors reject a drifted proof and admit an anchor-
     sourceRegistrySha256: contracts.WORKING_TREE_RECOVERY_PROOF_SOURCE_REGISTRY_SHA256,
     historicalRegistrySha256: contracts.WORKING_TREE_RECOVERY_PROOF_HISTORICAL_REGISTRY_SHA256,
     sourceRegistry: [{
-      version: MIGRATION_127,
-      checksum: contracts.WORKING_TREE_RECOVERY_PROOF_MIGRATION_127_CHECKSUM,
+      version: MIGRATION_128,
+      checksum: contracts.WORKING_TREE_RECOVERY_PROOF_MIGRATION_128_CHECKSUM,
     }],
   }
   assert.equal(contracts.assertWorkingTreeRecoveryProofPinnedRegistry(pinned), true)
@@ -1882,7 +1912,7 @@ test('Z1 the pinned registry anchors reject a drifted proof and admit an anchor-
   assert.throws(
     () => contracts.assertWorkingTreeRecoveryProofPinnedRegistry({
       ...pinned,
-      sourceRegistry: [{ version: MIGRATION_127, checksum: 'f'.repeat(64) }],
+      sourceRegistry: [{ version: MIGRATION_128, checksum: 'f'.repeat(64) }],
     }),
     /pinned checksum/i,
   )
@@ -2590,44 +2620,14 @@ test('R5-4 the schema boundary assertion rejects the wrong schema state in both 
   )
 })
 
-test('R5-5 the producer asserts the pre-migration boundary before the baseline and the post-migration boundary after the upgrade', () => {
-  const source = producerSource()
-  const body = extractNamedFunctionBody(source, 'export async function executeRecoveryProof(')
-  const boundaryCalls = [...body.matchAll(/assertRecoveryPaymentSchemaBoundary\s*\(/g)]
-  assert.equal(
-    boundaryCalls.length,
-    2,
-    `The producer must assert the schema boundary exactly twice (found ${boundaryCalls.length}).`,
-  )
-  const baselineIndex = body.indexOf('paymentHistoryBaseline(')
-  const migrationIndex = body.indexOf("authorize('apply-migration-127')")
-  const afterIndex = body.indexOf('paymentHistoryAfter(')
-  assert.ok(baselineIndex > -1, 'The producer never measures the payment_history baseline.')
-  assert.ok(migrationIndex > -1, 'The producer never applies migration 127.')
-  assert.ok(afterIndex > -1, 'The producer never measures the post-migration payment_history state.')
-  assert.ok(
-    baselineIndex < migrationIndex,
-    'The payment_history baseline must be measured before migration 127 is applied.',
-  )
-  assert.ok(
-    afterIndex > migrationIndex,
-    'The post-migration payment_history state must be measured after migration 127 is applied.',
-  )
-  // The "before" boundary assertion must sit between the ledger check and the
-  // baseline; the "after" assertion must sit between the upgrade and the
-  // post-migration measurement.
-  const beforeCall = extractBalancedLiteral(body, boundaryCalls[0].index + boundaryCalls[0][0].length - 1)
-  const afterCall = extractBalancedLiteral(body, boundaryCalls[1].index + boundaryCalls[1][0].length - 1)
-  assert.match(beforeCall, /phase\s*:\s*'before'/, 'The first boundary assertion must be the pre-migration boundary.')
-  assert.match(afterCall, /phase\s*:\s*'after'/, 'The second boundary assertion must be the post-migration boundary.')
-  assert.ok(
-    boundaryCalls[0].index < baselineIndex,
-    'The pre-migration boundary must be asserted before the baseline is measured.',
-  )
-  assert.ok(
-    boundaryCalls[1].index > migrationIndex && boundaryCalls[1].index < afterIndex,
-    'The post-migration boundary must be asserted after the upgrade and before the post-migration measurement.',
-  )
+test('R5-5 the producer verifies the no-pending ledger and the migration-128 schema instead of applying a migration', () => {
+  const body = extractNamedFunctionBody(producerSource(), 'export async function executeRecoveryProof(')
+  assert.doesNotMatch(body, /apply-migration-127/, 'The app-only producer must never apply migration 127.')
+  assert.match(body, /assertWorkingTreeLedgerTransition\s*\(/, 'The producer must verify the no-pending ledger contract.')
+  assert.match(body, /migration128SchemaEvidence\s*\(/, 'The producer must measure the migration-128 schema.')
+  assert.match(body, /assertMigration128SchemaContract\s*\(/, 'The producer must assert the migration-128 schema contract.')
+  assert.match(body, /checked\('migration-128-schema-evidence'\)/, 'The producer must record the 128 schema-evidence check.')
+  assert.match(body, /checked\('no-pending-migrations'\)/, 'The producer must record the no-pending check.')
 })
 
 test('R5-6 the before and after "other" measurements use one identical row-set definition', () => {
@@ -2842,31 +2842,16 @@ test('R6-5 the shared uniqueness statement covers unique constraints as well as 
   assert.doesNotMatch(sql, /count\(\*\)/, 'The uniqueness statement must answer with a boolean, not a count.')
 })
 
-test('R6-6 the producer measures the policy count before and after the upgrade with the same statement', () => {
-  const source = producerSource()
-  const body = extractNamedFunctionBody(source, 'export async function executeRecoveryProof(')
-  const evidenceBody = extractNamedFunctionBody(source, 'export async function paymentHistorySchemaEvidence(')
-  // The pre-migration policy count, measured on the clone before the upgrade.
-  const beforePolicies = [...body.matchAll(/MIGRATION_127_SCHEMA_EVIDENCE_SQL\.policies/g)]
-  assert.equal(
-    beforePolicies.length,
-    1,
-    `The producer must measure the pre-migration policy count with the shared statement (found ${beforePolicies.length}).`,
-  )
-  // The post-migration policy count, measured by the shared evidence function.
-  const afterPolicies = [...evidenceBody.matchAll(/MIGRATION_127_SCHEMA_EVIDENCE_SQL\.policies/g)]
-  assert.equal(
-    afterPolicies.length,
-    1,
-    `The producer must measure the post-migration policy count with the shared statement (found ${afterPolicies.length}).`,
-  )
-  for (const [name, text] of [['execute', body], ['evidence', evidenceBody]]) {
-    assert.doesNotMatch(
-      text,
-      /FROM pg_policy\b/,
-      `The producer must not count policies through a second, different catalog statement in the ${name} path.`,
-    )
+test('R6-6 the producer and promoter read migration-128 evidence through the shared statement set', () => {
+  for (const source of [producerSource(), promoterSource()]) {
+    assert.match(source, /MIGRATION_128_SCHEMA_EVIDENCE_SQL\.schema/)
+    assert.match(source, /MIGRATION_128_SCHEMA_EVIDENCE_SQL\.table/)
+    assert.match(source, /MIGRATION_128_SCHEMA_EVIDENCE_SQL\.functions/)
+    assert.match(source, /MIGRATION_128_SCHEMA_EVIDENCE_SQL\.publicExecute/)
   }
+  assert.match(MIGRATION_128_SCHEMA_EVIDENCE_SQL.schema, /metardu_trial/)
+  assert.match(MIGRATION_128_SCHEMA_EVIDENCE_SQL.table, /'grants'/)
+  assert.match(MIGRATION_128_SCHEMA_EVIDENCE_SQL.publicExecute, /has_function_privilege\('public'/)
 })
 
 // --- R7: two more defects the field executions exposed ----------------------
@@ -2897,43 +2882,13 @@ test('R7-1 the shared index statement reads the partial-index indicator correctl
 // R7-2: the migration ledger is designed to change, so it cannot also be
 // part of the unchanged-customer-tables set. The ledger transition is
 // verified separately and must stay that way.
-test('R7-2 the customer-table fingerprint excludes the migration ledger, and the ledger stays verified separately', () => {
-  const source = producerSource()
-  const body = extractNamedFunctionBody(source, 'export async function executeRecoveryProof(')
-  const catalogFilter = body.match(/catalog\.filter\([^)]*\)/)
-  assert.ok(catalogFilter, 'The producer must select its customer-table catalog explicitly.')
-  assert.match(
-    catalogFilter[0],
-    /payment_history/,
-    'The customer-table catalog must exclude payment_history, which the migration rewrites.',
-  )
-  assert.match(
-    catalogFilter[0],
-    /schema_migrations/,
-    'The customer-table catalog must exclude the migration ledger, which the migration is designed to advance.',
-  )
-  // Excluding the ledger from the customer fingerprint must not remove the
-  // ledger evidence: the transition is checked against the source registry.
-  assert.match(
-    body,
-    /assertWorkingTreeLedgerTransition\(\{/,
-    'The producer must still assert the migration-ledger transition.',
-  )
-  assert.match(
-    body,
-    /beforeLedger[\s\S]*?afterLedger/,
-    'The producer must still compare the pre-migration and post-migration ledgers.',
-  )
-  assert.match(
-    body,
-    /checked\('clone-ledger-131'\)/,
-    'The producer must still record the pre-migration ledger check.',
-  )
-  assert.match(
-    body,
-    /checked\('post-transition-ledger-132'\)/,
-    'The producer must still record the post-migration ledger check.',
-  )
+test('R7-2 the app-only rehearsal compares every public table and verifies the ledger separately', () => {
+  const body = extractNamedFunctionBody(producerSource(), 'export async function executeRecoveryProof(')
+  assert.doesNotMatch(body, /table\.name !== 'payment_history'/, 'No customer table may be excluded on the app-only path.')
+  assert.doesNotMatch(body, /table\.name !== 'audit_logs'/)
+  assert.doesNotMatch(body, /table\.name !== 'schema_migrations'/)
+  assert.match(body, /assertWorkingTreeLedgerTransition\s*\(/)
+  assert.match(body, /checked\('ledger-unchanged'\)/)
 })
 
 // R7-3: the column evidence is compared with an order-sensitive deepEqual
@@ -2969,19 +2924,11 @@ test('R7-3 the column evidence order is the table declaration order, which the c
 // R7-4: the uniqueness claim is a measured boolean, not a count compared
 // with an arithmetic operator. A count comparison would silently coerce a
 // missing measurement to "no constraint".
-test('R7-4 the producer carries the measured uniqueness claim as a boolean', () => {
-  const source = producerSource()
-  const body = extractNamedFunctionBody(source, 'export async function executeRecoveryProof(')
-  assert.match(
-    body,
-    /uniqueCheckoutRequestIdConstraint:\s*state\.paymentSchema\.uniqueCheckoutRequestId\s*,/,
-    'The proof must carry the measured uniqueness boolean directly.',
-  )
-  assert.doesNotMatch(
-    body,
-    /uniqueCheckoutRequestIdConstraint:[^\n]*>\s*0/,
-    'The proof must not derive the uniqueness claim by comparing a count with zero.',
-  )
+test('R7-4 the producer carries the migration-128 schema evidence as measured booleans', () => {
+  const body = extractNamedFunctionBody(producerSource(), 'export async function migration128SchemaEvidence(')
+  assert.match(body, /schemaExists: schema\?\.schemaExists === true/)
+  assert.match(body, /tableExists: table\?\.tableExists === true/)
+  assert.match(body, /publicExecute\[row\.name\] = row\.publicExecute === true/)
 })
 
 /**
@@ -3051,55 +2998,27 @@ test('R7-6 the promotion baseline measures RLS and policies with the shared defi
 // fingerprint therefore cannot include audit_logs unchanged — and the
 // exclusion must not simply discard the evidence: the exact delta is
 // predictable and is asserted instead.
-test('R8-1 the customer-table fingerprint excludes the audit trail', () => {
-  const source = producerSource()
-  const body = extractNamedFunctionBody(source, 'export async function executeRecoveryProof(')
-  const catalogFilter = body.match(/catalog\.filter\([^)]*\)/)
-  assert.ok(catalogFilter, 'The producer must select its customer-table catalog explicitly.')
-  assert.match(
-    catalogFilter[0],
-    /audit_logs/,
-    'The customer-table catalog must exclude the audit trail, which the migration trigger is designed to extend.',
-  )
+test('R8-1 the app-only rehearsal excludes no public table from the fingerprint', () => {
+  const body = extractNamedFunctionBody(producerSource(), 'export async function executeRecoveryProof(')
+  assert.match(body, /const catalog = \(await state\.clone\.query\(TABLE_CATALOG\)\)\.rows/)
+  assert.match(body, /snapshot\(state\.clone, catalog, columnsByTable\)/)
+  assert.match(body, /checked\('customer-tables-unchanged'\)/)
 })
 
-test('R8-2 the producer asserts the exact audit-trail delta', () => {
-  const source = producerSource()
-  const body = extractNamedFunctionBody(source, 'export async function executeRecoveryProof(')
-  assert.match(
-    body,
-    /expectedAuditRows\s*=\s*paymentBaseline\.checkout\.count\s*\+\s*paymentBaseline\.phone\.count/,
-    'The expected audit-trail rows must be derived from the measured checkout and phone eligible counts.',
-  )
-  assert.match(
-    body,
-    /auditRowsAfter\s*-\s*auditRowsBefore\s*,\s*expectedAuditRows/,
-    'The producer must assert that the audit trail grew by exactly the number of migrated rows.',
-  )
-  assert.match(
-    body,
-    /FROM public\.audit_logs/,
-    'The producer must measure the audit-trail row count on the clone.',
-  )
+test('R8-2 the producer asserts the 133-row ledger is unchanged by the rehearsal', () => {
+  const body = extractNamedFunctionBody(producerSource(), 'export async function executeRecoveryProof(')
+  assert.match(body, /assert\.deepEqual\(afterLedger, beforeLedger, 'The app-only rehearsal must not change the migration ledger\.'\)/)
+  assert.match(body, /checked\('ledger-unchanged'\)/)
 })
 
-test('R8-3 the proof document gate requires the audit-trail reconciliation to balance', () => {
-  const source = readFileSync(CONTRACTS_PATH, 'utf8')
-  const body = extractNamedFunctionBody(source, 'export function assertWorkingTreeRecoveryProofDocument(')
-  assert.match(
-    body,
-    /proof\.preservation\.auditTrail/,
-    'The proof document gate must require the audit-trail evidence.',
-  )
-  assert.match(
-    body,
-    /rowsAfter\s*-\s*proof\.preservation\.auditTrail\.rowsBefore/,
-    'The proof document gate must reconcile the observed audit-trail delta.',
-  )
-  assert.match(
-    body,
-    /auditTrail\.expectedRows/,
-    'The proof document gate must compare the observed delta with the expected row count.',
+test('R8-3 the proof document gate requires the rehearsal to leave the ledger unchanged', () => {
+  const fixture = fixtureProof()
+  assert.throws(
+    () => assertWorkingTreeRecoveryProofDocument({
+      ...fixture.proof,
+      preservation: { ...fixture.proof.preservation, ledgerUnchanged: false },
+    }, proofContext(fixture)),
+    /ledger unchanged/i,
   )
 })
 
@@ -3124,86 +3043,38 @@ test('R9-1 the ineligible-row digest distinguishes a NULL transaction id from an
   )
 })
 
-test('R9-2 the producer detects a backfill that reaches rows outside the eligible set', () => {
-  const source = producerSource()
-  const body = extractNamedFunctionBody(source, 'async function paymentHistoryAfter(')
-  assert.match(
-    body,
-    /checkout_request_id IS NOT NULL/,
-    'The after-measurement must count every row that carries a backfilled checkout identity.',
-  )
-  assert.match(
-    body,
-    /phone_number IS NOT NULL/,
-    'The after-measurement must count every row that carries a backfilled phone number.',
-  )
-  const after = extractNamedFunctionBody(source, 'export async function executeRecoveryProof(')
-  assert.match(
-    after,
-    /globalBackfill\.checkout\s*,\s*paymentBaseline\.checkout\.count/,
-    'The producer must reconcile the global checkout backfill count with the pre-migration eligible count.',
-  )
-  assert.match(
-    after,
-    /globalBackfill\.phone\s*,\s*paymentBaseline\.phone\.count/,
-    'The producer must reconcile the global phone backfill count with the pre-migration eligible count.',
+test('R9-2 the producer detects an incompatible checksum in the restored archive', () => {
+  const body = extractNamedFunctionBody(producerSource(), 'export async function executeRecoveryProof(')
+  assert.match(body, /classifyCandidateMigrationChecksum\s*\(/)
+  assert.match(body, /incompatibleBefore/)
+  assert.match(body, /checked\('migration-checksums-compatible'\)/)
+})
+
+test('R9-3 the producer verifies an empty pending set and rejects ghost migrations', () => {
+  const body = extractNamedFunctionBody(producerSource(), 'export async function executeRecoveryProof(')
+  assert.match(body, /assert\.deepEqual\(missingBefore, \[\], 'The restored clone must have no pending migrations\.'\)/)
+  assert.match(body, /ghostBefore/)
+  assert.match(body, /checked\('no-pending-migrations'\)/)
+})
+
+test('R9-4 the proof document gate requires the migration-128 schema evidence', () => {
+  const fixture = fixtureProof()
+  assert.throws(
+    () => assertWorkingTreeRecoveryProofDocument({
+      ...fixture.proof,
+      preservation: {
+        ...fixture.proof.preservation,
+        schemaEvidence: { ...fixture.proof.preservation.schemaEvidence, functions: [] },
+      },
+    }, proofContext(fixture)),
+    /function/i,
   )
 })
 
-test('R9-3 the producer refuses a vacuous proof and measures the baseline duplicate groups', () => {
-  const source = producerSource()
-  const body = extractNamedFunctionBody(source, 'export async function executeRecoveryProof(')
-  assert.match(
-    body,
-    /paymentBaseline\.checkout\.count\s*>\s*0/,
-    'The producer must require that the checkout backfill was actually exercised; '
-    + 'a proof in which every reconciliation is satisfied by 0 === 0 carries no evidence.',
-  )
-  assert.doesNotMatch(
-    body,
-    /duplicateCheckoutIdentityGroupsBefore:\s*0\s*,/,
-    'The producer must measure the pre-migration duplicate groups instead of asserting zero.',
-  )
-  assert.match(
-    body,
-    /duplicateCheckoutIdentityGroupsBefore:\s*state\.paymentBaseline\.duplicateGroups\.groups\s*,/,
-    'The proof must carry the measured pre-migration duplicate-group count.',
-  )
-})
-
-test('R9-4 the proof document gate reconciles the backfill counts', () => {
-  const source = readFileSync(CONTRACTS_PATH, 'utf8')
-  const body = extractNamedFunctionBody(source, 'export function assertWorkingTreeRecoveryProofDocument(')
-  for (const [before, after] of [
-    ['checkoutEligibleRowsBefore', 'checkoutBackfilledRowsAfter'],
-    ['phoneEligibleRowsBefore', 'phoneBackfilledRowsAfter'],
-    ['checkoutDistinctEligibleIdentitiesBefore', 'checkoutDistinctBackfilledIdentitiesAfter'],
-  ]) {
-    assert.match(
-      body,
-      new RegExp(`proof\\.preservation\\.${before}[\\s\\S]{0,120}proof\\.preservation\\.${after}`),
-      `The proof document gate must reconcile ${before} with ${after}.`,
-    )
-  }
-  assert.match(
-    body,
-    /duplicateCheckoutIdentityGroupsBefore/,
-    'The proof document gate must require the measured pre-migration duplicate-group count.',
-  )
-})
-
-test('R9-5 the producer advances the failure phase through the upgrade and preservation stages', () => {
-  const source = producerSource()
-  assert.match(
-    source,
-    /state\.phase = 'upgrade'/,
-    'The producer must label the migration-127 upgrade stage.',
-  )
-  assert.match(
-    source,
-    /state\.phase = 'preservation'/,
-    'The producer must label the customer-preservation stage.',
-  )
+test('R9-5 the producer advances the failure phase through schema verification and preservation', () => {
+  const body = extractNamedFunctionBody(producerSource(), 'export async function executeRecoveryProof(')
+  assert.match(body, /state\.phase = 'schema-verification'/)
+  assert.match(body, /state\.phase = 'preservation'/)
 })
 
 test('R9-6 the promotion path reads the migration-127 row sets through the shared statements', () => {
@@ -3228,24 +3099,11 @@ test('R9-6 the promotion path reads the migration-127 row sets through the share
   )
 })
 
-test('R9-7 the promotion path verifies that the ineligible transaction ids did not change', () => {
-  const afterBody = extractNamedFunctionBody(promoterSource(), 'async function paymentHistoryAfter(')
-  assert.match(
-    afterBody,
-    /MIGRATION_127_ROW_SET_SQL\.otherDigest/,
-    'The promotion after-measurement must read the ineligible-row digest through the shared statement.',
-  )
-  assert.match(
-    afterBody,
-    /baseline\.checkoutEligibleIds/,
-    'The promotion after-measurement must exclude exactly the pre-migration eligible rows.',
-  )
-  const promotionBody = extractNamedFunctionBody(promoterSource(), 'async function promote(')
-  assert.match(
-    promotionBody,
-    /after\.ineligibleDigest\s*,\s*before\.ineligibleDigest/,
-    'The promotion path must compare the ineligible-row digest before and after the migration.',
-  )
+test('R9-7 the promotion path verifies the migration-128 schema contract', () => {
+  const body = extractNamedFunctionBody(promoterSource(), 'async function promote(')
+  assert.match(body, /migration128SchemaEvidence/)
+  assert.match(body, /assertMigration128SchemaContract\s*\(/)
+  assert.doesNotMatch(body, /paymentHistoryAfter\s*\(/)
 })
 
 // --- R10: the Windows spawn defect ----------------------------------------
@@ -3382,61 +3240,17 @@ test('R11-2 the producer reads the identity digests through the shared statement
   )
 })
 
-test('R11-3 the promotion path verifies the backfill VALUES, not only the counts', () => {
-  const baselineBody = extractNamedFunctionBody(promoterSource(), 'async function paymentHistoryBaseline(')
-  const afterBody = extractNamedFunctionBody(promoterSource(), 'async function paymentHistoryAfter(')
-  assert.match(
-    baselineBody,
-    /MIGRATION_127_ROW_SET_SQL\.eligibleIdentityDigest/,
-    'The promotion baseline must read the eligible identity digest through the shared statement.',
-  )
-  assert.match(
-    afterBody,
-    /MIGRATION_127_ROW_SET_SQL\.rewrittenIdentityDigest/,
-    'The promotion after-measurement must read the rewritten identity digest through the shared statement.',
-  )
-  assert.match(
-    afterBody,
-    /MIGRATION_127_ROW_SET_SQL\.phoneValueDigest/,
-    'The promotion after-measurement must read the per-row phone value through the shared statement.',
-  )
-  const promotionBody = extractNamedFunctionBody(promoterSource(), 'async function promote(')
-  assert.match(
-    promotionBody,
-    /after\.checkoutIdentityDigest\s*,\s*before\.checkoutIdentityDigest/,
-    'The promotion path must compare the per-row checkout identity across the migration.',
-  )
-  assert.match(
-    promotionBody,
-    /after\.phoneIdentityDigest\s*,\s*before\.phoneIdentityDigest/,
-    'The promotion path must compare the per-row phone identity across the migration.',
-  )
+test('R11-3 the promotion path records the measured migration-128 schema facts', () => {
+  const body = extractNamedFunctionBody(promoterSource(), 'async function promote(')
+  assert.match(body, /assertMigration128SchemaContract\(schema\)/)
+  assert.match(body, /receipt\.migration128 = schema/)
 })
 
-test('R11-4 the promotion path reconciles the live audit-trail delta', () => {
-  const baselineBody = extractNamedFunctionBody(promoterSource(), 'async function paymentHistoryBaseline(')
-  const afterBody = extractNamedFunctionBody(promoterSource(), 'async function paymentHistoryAfter(')
-  assert.match(
-    baselineBody,
-    /FROM public\.audit_logs/,
-    'The promotion baseline must measure the audit-trail row count on the live database.',
-  )
-  assert.match(
-    afterBody,
-    /FROM public\.audit_logs/,
-    'The promotion after-measurement must measure the audit-trail row count on the live database.',
-  )
-  const promotionBody = extractNamedFunctionBody(promoterSource(), 'async function promote(')
-  assert.match(
-    promotionBody,
-    /after\.auditRowsAfter\s*-\s*before\.auditRowsBefore\s*,\s*expectedAuditRows/,
-    'The promotion path must assert that the live audit trail grew by exactly one row per migrated row.',
-  )
-  assert.match(
-    promotionBody,
-    /expectedAuditRows\s*=\s*before\.checkoutEligibleRows\s*\+\s*before\.phoneEligibleRows/,
-    'The expected audit-trail rows must be derived from the measured live eligible counts.',
-  )
+test('R11-4 the promotion path records the unchanged 133-row ledger', () => {
+  const body = extractNamedFunctionBody(promoterSource(), 'async function promote(')
+  assert.match(body, /assertWorkingTreeMigrationAfter\s*\(/)
+  assert.match(body, /ledgerUnchanged:\s*true/)
+  assert.match(body, /migrationCount: afterLedger\.length/)
 })
 
 test('R11-5 the runtime-verification evidence records the command that actually ran', () => {
@@ -3507,5 +3321,75 @@ test('R11-6 a drifted npm alias fails closed instead of silently diverging', () 
     /docker:verify/,
     'An alias that carries extra arguments must fail closed as well.',
   )
+})
+
+// --- 133-baseline app-only release contract ---------------------------------
+
+test('B1 the working-tree migration registry is exactly 133 files ending at migration 128', () => {
+  const files = workingTreeMigrationRegistry(REPOSITORY_ROOT)
+  assert.equal(files.length, 133)
+  assert.equal(WORKING_TREE_MIGRATION_BASELINE_COUNT, 133)
+  assert.equal(WORKING_TREE_MIGRATION_TARGET_COUNT, 133)
+  assert.equal(WORKING_TREE_MIGRATION_VERSION, '128_verified_trial_grants')
+  assert.equal(files.at(-1).version, WORKING_TREE_MIGRATION_VERSION)
+  assert.equal(new Set(files.map(file => file.version)).size, 133)
+})
+
+test('B2 the no-pending 133 baseline is admitted from the real migration registry', () => {
+  const sourceFiles = workingTreeMigrationRegistry(REPOSITORY_ROOT)
+  const sourceRegistry = sourceFiles.map(file => ({ version: file.version, checksum: file.checksum }))
+  const ledger = sourceRegistry.map(entry => ({ ...entry }))
+  const evidence = assertWorkingTreeMigrationBaseline({ sourceFiles, sourceRegistry, ledger })
+  assert.equal(evidence.appliedCount, 133)
+  assert.equal(evidence.pendingCount, 0)
+  assert.equal(evidence.mutatedCount, 0)
+  assert.equal(evidence.ghostCount, 0)
+})
+
+test('B3 a 132-baseline ledger is refused with a named failure', () => {
+  const sourceFiles = workingTreeMigrationRegistry(REPOSITORY_ROOT)
+  const sourceRegistry = sourceFiles.map(file => ({ version: file.version, checksum: file.checksum }))
+  assert.throws(
+    () => assertWorkingTreeMigrationBaseline({
+      sourceFiles,
+      sourceRegistry,
+      ledger: sourceRegistry.slice(0, 132).map(entry => ({ ...entry })),
+    }),
+    /Exactly 133 migrations must be applied/,
+  )
+})
+
+test('B4 a candidate with a pending or unknown migration is refused', () => {
+  const sourceFiles = workingTreeMigrationRegistry(REPOSITORY_ROOT)
+  const sourceRegistry = sourceFiles.map(file => ({ version: file.version, checksum: file.checksum }))
+  const complete = sourceRegistry.map(entry => ({ ...entry }))
+  const pending = complete.slice(0, 132)
+  assert.throws(
+    () => assertWorkingTreeMigrationBaseline({ sourceFiles, sourceRegistry, ledger: pending }),
+    /133 migrations must be applied|no pending migrations/,
+  )
+  const unknown = complete.map(entry => ({ ...entry }))
+  unknown[2] = { version: '999_unknown_migration', checksum: unknown[2].checksum }
+  assert.throws(
+    () => assertWorkingTreeMigrationBaseline({ sourceFiles, sourceRegistry, ledger: unknown }),
+    /no pending migrations|no ghost migration/,
+  )
+})
+
+test('B5 the migration-128 schema evidence contract fails closed on every field', () => {
+  assert.equal(assertMigration128SchemaContract(structuredClone(MIGRATION_128_SCHEMA_EVIDENCE)), true)
+  const broken = [
+    evidence => { evidence.schemaExists = false },
+    evidence => { evidence.tableExists = false },
+    evidence => { evidence.functions = evidence.functions.slice(0, 1) },
+    evidence => { evidence.functions[0].exists = false },
+    evidence => { evidence.publicExecute[MIGRATION_128_FUNCTION_NAMES[0]] = true },
+    evidence => { evidence.publicExecute[MIGRATION_128_FUNCTION_NAMES[1]] = true },
+  ]
+  for (const breakEvidence of broken) {
+    const evidence = structuredClone(MIGRATION_128_SCHEMA_EVIDENCE)
+    breakEvidence(evidence)
+    assert.throws(() => assertMigration128SchemaContract(evidence))
+  }
 })
 

@@ -23,9 +23,17 @@ export const WORKING_TREE_EVIDENCE_NAMESPACE = '.cache/release-verify/working-tr
 export const WORKING_TREE_SOURCE_LABEL = 'io.metardu.source.sha256'
 export const WORKING_TREE_RELEASE_LABEL = 'io.metardu.release.identity'
 export const WORKING_TREE_REVISION_LABEL = 'org.opencontainers.image.revision'
-export const WORKING_TREE_MIGRATION_VERSION = '127_mpesa_payment_completion'
-export const WORKING_TREE_MIGRATION_BASELINE_COUNT = 131
-export const WORKING_TREE_MIGRATION_TARGET_COUNT = 132
+/**
+ * The current STANDARD promotion baseline is a fully migrated 133-file tree:
+ * all 133 migrations are already applied on live and the rehearsal archive is
+ * expected to carry the same 133-row ledger. There is no pending migration to
+ * apply during an app-only promotion, so baseline and target are both 133 and
+ * `WORKING_TREE_MIGRATION_VERSION` names the newest applied migration (the
+ * pinned-registry anchor), not a pending one.
+ */
+export const WORKING_TREE_MIGRATION_VERSION = '128_verified_trial_grants'
+export const WORKING_TREE_MIGRATION_BASELINE_COUNT = 133
+export const WORKING_TREE_MIGRATION_TARGET_COUNT = 133
 export const WORKING_TREE_ROLLBACK_REGISTRY_DESTINATION = '/app/rollback-migration-registry'
 export const WORKING_TREE_BUILD_ARGS = Object.freeze([
   'NEXT_PUBLIC_APP_URL',
@@ -480,7 +488,7 @@ export async function streamApplicationLog({ commands, archive, spawnProcess = s
 
 function assertMigrationRegistry(sourceRegistry) {
   assert.ok(Array.isArray(sourceRegistry), 'The migration source registry must be an array.')
-  assert.equal(sourceRegistry.length, WORKING_TREE_MIGRATION_TARGET_COUNT, 'The candidate migration registry must contain exactly 132 files.')
+  assert.equal(sourceRegistry.length, WORKING_TREE_MIGRATION_TARGET_COUNT, 'The candidate migration registry must contain exactly 133 files.')
   const versions = new Set()
   for (const file of sourceRegistry) {
     assert.ok(file && typeof file === 'object', 'Migration registry entries must be objects.')
@@ -489,7 +497,7 @@ function assertMigrationRegistry(sourceRegistry) {
     versions.add(file.version)
     assertSha256(file.checksum, `Migration ${file.version} checksum`)
   }
-  assert.ok(versions.has(WORKING_TREE_MIGRATION_VERSION), 'The candidate migration registry must include migration 127.')
+  assert.ok(versions.has(WORKING_TREE_MIGRATION_VERSION), `The candidate migration registry must include migration ${WORKING_TREE_MIGRATION_VERSION}.`)
 }
 
 function assertLedger(ledger) {
@@ -534,16 +542,16 @@ function migrationSources({ sourceFiles, sourceRegistry }) {
 export function assertWorkingTreeMigrationBaseline({ sourceFiles, sourceRegistry, ledger }) {
   const sources = migrationSources({ sourceFiles, sourceRegistry })
   assertMigrationRegistry(sources)
-  assert.equal(ledger.length, WORKING_TREE_MIGRATION_BASELINE_COUNT, 'Exactly 131 migrations must be applied before promotion.')
+  assert.equal(ledger.length, WORKING_TREE_MIGRATION_BASELINE_COUNT, 'Exactly 133 migrations must be applied before an app-only promotion.')
   assertLedger(ledger)
   const drift = workingTreeLedgerDrift(sources, ledger)
-  assert.deepEqual(drift.missing, [WORKING_TREE_MIGRATION_VERSION], 'Migration 127 must be the only missing migration.')
+  assert.deepEqual(drift.missing, [], 'The 133-baseline ledger must have no pending migrations.')
   assert.equal(drift.mutated.length, 0, 'Applied migration checksums must remain unchanged.')
   assert.equal(drift.ghost.length, 0, 'No ghost migration may exist in the live ledger.')
   return {
     appliedCount: ledger.length,
     targetCount: sources.length,
-    missing: drift.missing,
+    pendingCount: drift.missing.length,
     mutatedCount: drift.mutated.length,
     ghostCount: drift.ghost.length,
     historicalChecksumsPreserved: true,
@@ -553,8 +561,8 @@ export function assertWorkingTreeMigrationBaseline({ sourceFiles, sourceRegistry
 export function assertWorkingTreeMigrationAfter({ sourceFiles, sourceRegistry, beforeLedger, afterLedger }) {
   const sources = migrationSources({ sourceFiles, sourceRegistry })
   assertMigrationRegistry(sources)
-  assert.equal(beforeLedger.length, WORKING_TREE_MIGRATION_BASELINE_COUNT, 'The pre-migration ledger must contain exactly 131 rows.')
-  assert.equal(afterLedger.length, WORKING_TREE_MIGRATION_TARGET_COUNT, 'The post-migration ledger must contain exactly 132 rows.')
+  assert.equal(beforeLedger.length, WORKING_TREE_MIGRATION_BASELINE_COUNT, 'The pre-promotion ledger must contain exactly 133 rows.')
+  assert.equal(afterLedger.length, WORKING_TREE_MIGRATION_TARGET_COUNT, 'The post-promotion ledger must still contain exactly 133 rows.')
   assertLedger(beforeLedger)
   assertLedger(afterLedger)
   const drift = workingTreeLedgerDrift(sources, afterLedger)
@@ -568,6 +576,7 @@ export function assertWorkingTreeMigrationAfter({ sourceFiles, sourceRegistry, b
   return {
     appliedCount: afterLedger.length,
     targetCount: sources.length,
+    pendingCount: drift.missing.length,
     mutatedCount: drift.mutated.length,
     ghostCount: drift.ghost.length,
     historicalChecksumsPreserved: true,
@@ -582,11 +591,11 @@ export function assertWorkingTreeRecoveryProof(proof, { sourceSha256, releaseIde
   assert.equal(proof.status, 'passed', 'Release-scoped recovery proof must have passed.')
   assert.equal(proof.sourceSha256, sourceSha256, 'Recovery proof belongs to a different working-tree source.')
   assert.equal(proof.releaseIdentity, releaseIdentity, 'Recovery proof belongs to a different release identity.')
-  assert.deepEqual(proof.sourceRegistry, sourceRegistry, 'Recovery proof must use the exact 132-file candidate migration registry.')
+  assert.deepEqual(proof.sourceRegistry, sourceRegistry, 'Recovery proof must use the exact 133-file candidate migration registry.')
   assert.equal(proof.sourceRegistrySha256, sha256(JSON.stringify(sourceRegistry)), 'Recovery proof migration-registry digest does not match.')
-  assert.equal(proof.sourceBaseline, WORKING_TREE_MIGRATION_BASELINE_COUNT, 'Recovery proof must start from the exact 131-row ledger.')
-  assert.equal(proof.targetLedgerCount, WORKING_TREE_MIGRATION_TARGET_COUNT, 'Recovery proof must target the exact 132-row ledger.')
-  assert.deepEqual(proof.pending, [WORKING_TREE_MIGRATION_VERSION], 'Recovery proof must cover exactly migration 127.')
+  assert.equal(proof.sourceBaseline, WORKING_TREE_MIGRATION_BASELINE_COUNT, 'Recovery proof must use the exact 133-row ledger.')
+  assert.equal(proof.targetLedgerCount, WORKING_TREE_MIGRATION_TARGET_COUNT, 'Recovery proof must target the exact 133-row ledger.')
+  assert.deepEqual(proof.pending, [], 'Recovery proof must have no pending migrations.')
   assert.match(proof.backup?.databaseArchiveSha256 ?? '', /^[a-f0-9]{64}$/, 'Recovery proof requires a restored database archive digest.')
   assert.match(proof.backup?.uploadsArchiveSha256 ?? '', /^[a-f0-9]{64}$/, 'Recovery proof requires a restored uploads archive digest.')
   assert.equal(proof.backup?.integrityVerified, true, 'Recovery proof requires verified backup integrity.')
@@ -911,6 +920,47 @@ export function restoreEnvReleaseIdentity(text, priorReleaseIdentity) {
   return text.replace(/(^|[\r\n])METARDU_BUILD_SHA=[^\r\n]*(?=\r?\n|$)/, '').replace(/^\r?\n/, '')
 }
 
+/**
+ * The migration-128 schema contract for the 133-baseline app-only path.
+ *
+ * Migration 128 already exists in the archive and in live; the rehearsal and
+ * the promotion only verify that its schema boundary is intact. Every value is
+ * measured from the PostgreSQL catalog: nothing is copied from a constant.
+ */
+export function assertMigration128SchemaContract({
+  schemaExists,
+  tableExists,
+  functions,
+  publicExecute,
+}) {
+  assert.equal(schemaExists, true, 'Migration 128 requires schema metardu_trial.')
+  assert.equal(tableExists, true, 'Migration 128 requires table metardu_trial.grants.')
+  const expectedFunctions = [
+    'public.metardu_activate_verified_trial',
+    'public.metardu_consume_trial_export',
+  ]
+  assert.ok(Array.isArray(functions), 'Migration-128 function evidence is required.')
+  for (const name of expectedFunctions) {
+    const entry = functions.find(candidate => candidate?.name === name)
+    assert.ok(entry, `Missing migration-128 function: ${name}`)
+    assert.equal(entry.exists, true, `Migration-128 function must exist: ${name}`)
+  }
+  assert.ok(publicExecute && typeof publicExecute === 'object' && !Array.isArray(publicExecute), 'Migration-128 PUBLIC EXECUTE evidence is required.')
+  for (const name of expectedFunctions) {
+    assert.equal(
+      publicExecute[name],
+      false,
+      `PUBLIC must not have EXECUTE on migration-128 function: ${name}`,
+    )
+  }
+  return true
+}
+
+/**
+ * Historical artifact: migration 127's structural contract is retained for
+ * evidence about older releases only. The active 133-baseline path uses
+ * `assertMigration128SchemaContract` above.
+ */
 export function assertMigration127SchemaContract({
   columns,
   indexes,
@@ -1026,18 +1076,21 @@ export function assertRollbackLedgerExpectation({ actualLedger, beforeLedger, mi
     : beforeLedger.length
   assert.equal(actualLedger.length, expectedCount, 'Rollback ledger count does not match the migration state at failure time.')
   if (migrationCompleted) {
-    assert.equal(actualLedger.length, WORKING_TREE_MIGRATION_TARGET_COUNT, 'A completed migration must leave exactly 132 ledger rows.')
+    assert.equal(actualLedger.length, WORKING_TREE_MIGRATION_TARGET_COUNT, 'A completed migration must leave exactly 133 ledger rows.')
   }
   return true
 }
 
 /**
- * The failure-time ledger decides whether migration 127 completed. It must
- * never be derived from the post-rollback ledger, which would be circular.
+ * The failure-time ledger decides whether the 133-baseline migration state is
+ * complete. It must never be derived from the post-rollback ledger, which
+ * would be circular. On the app-only path no migration runs, so the failure-
+ * time ledger already contains every baseline migration.
  */
 export function rollbackMigrationCompleted(failureTimeLedger) {
   assert.ok(Array.isArray(failureTimeLedger), 'The failure-time migration ledger is required.')
-  return failureTimeLedger.some(row => row?.version === WORKING_TREE_MIGRATION_VERSION)
+  return failureTimeLedger.length === WORKING_TREE_MIGRATION_TARGET_COUNT
+    && failureTimeLedger.some(row => row?.version === WORKING_TREE_MIGRATION_VERSION)
 }
 
 /**
@@ -1070,7 +1123,7 @@ export function workingTreeMigrationRegistry(root) {
         content,
       }
     })
-  assert.equal(files.length, WORKING_TREE_MIGRATION_TARGET_COUNT, 'The working tree must contain exactly 132 migration files.')
+  assert.equal(files.length, WORKING_TREE_MIGRATION_TARGET_COUNT, 'The working tree must contain exactly 133 migration files.')
   return files
 }
 

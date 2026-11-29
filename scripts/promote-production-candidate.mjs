@@ -29,6 +29,7 @@ import {
   WORKING_TREE_RECOVERY_PROOF_SOURCE_FILES,
   MIGRATION_127_SCHEMA_EVIDENCE_SQL,
   MIGRATION_127_ROW_SET_SQL,
+  MIGRATION_128_SCHEMA_EVIDENCE_SQL,
   assertReleaseScopedRecoveryProofAdmission,
   assertWorkingTreeRecoveryProofAttemptTranscript,
   assertWorkingTreeRecoveryProofPinnedRegistry,
@@ -45,8 +46,7 @@ import {
   assertCandidateTagBinding,
   assertEnvironmentContinuity,
   assertExactlyOneApplicationContainer,
-  assertMigration127SchemaContract,
-  assertPaymentHistoryPreservation,
+  assertMigration128SchemaContract,
   assertPriorReleaseIdentityBaseline,
   assertPromotedHealthContract,
   assertResolvedCandidateServices,
@@ -507,7 +507,7 @@ async function collectPreflight(root, sourceSha256) {
   assert.equal(
     sourceRegistryFiles.length,
     WORKING_TREE_MIGRATION_TARGET_COUNT,
-    'The candidate migration source-file registry must contain exactly 132 files.',
+    'The candidate migration source-file registry must contain exactly 133 files.',
   )
 
   // The producer source closure is hashed over the current working tree, so a
@@ -940,6 +940,25 @@ export async function migration127SchemaEvidence(client) {
   }
 }
 
+/**
+ * The active 133-baseline schema evidence. The statements are shared with the
+ * recovery producer through `MIGRATION_128_SCHEMA_EVIDENCE_SQL`.
+ */
+export async function migration128SchemaEvidence(client) {
+  const schema = (await client.query(MIGRATION_128_SCHEMA_EVIDENCE_SQL.schema)).rows[0]
+  const table = (await client.query(MIGRATION_128_SCHEMA_EVIDENCE_SQL.table)).rows[0]
+  const functions = (await client.query(MIGRATION_128_SCHEMA_EVIDENCE_SQL.functions)).rows
+  const privileges = (await client.query(MIGRATION_128_SCHEMA_EVIDENCE_SQL.publicExecute)).rows
+  const publicExecute = {}
+  for (const row of privileges) publicExecute[row.name] = row.publicExecute === true
+  return {
+    schemaExists: schema?.schemaExists === true,
+    tableExists: table?.tableExists === true,
+    functions,
+    publicExecute,
+  }
+}
+
 async function assertRestrictedRuntimeRole(appEnvironment) {
   const client = new pg.Client({
     host: '127.0.0.1',
@@ -1241,19 +1260,9 @@ async function promote(root, sourceSha256) {
     phase(receipt, 'fresh database/uploads backup checkpoint passed with prior archives retained')
     savePromotionReceipt(receiptPath, receipt)
 
-    const before = await withAdmin(preflight.containers, paymentHistoryBaseline)
-    receipt.paymentHistoryBefore = {
-      totalRows: before.totalRows,
-      checkoutEligibleRows: before.checkoutEligibleRows,
-      checkoutDistinctEligibleIdentities: before.checkoutDistinctEligibleIdentities,
-      phoneEligibleRows: before.phoneEligibleRows,
-      rlsEnabled: before.rlsEnabled,
-      rlsForced: before.rlsForced,
-      policyCount: before.policyCount,
-      fingerprintRetainedInMemoryOnly: true,
-    }
-    phase(receipt, 'customer-data-free payment_history preservation baseline captured')
-    savePromotionReceipt(receiptPath, receipt)
+    // The 133-baseline is app-only: no migration runs, so there is no
+    // payment-history rewrite to baseline. The ledger and the migration-128
+    // schema boundary are verified after the no-op migration service instead.
 
     const overridePath = preflight.overridePath
     // The candidate tag is mutable while a build runs: the binding is proven
@@ -1280,68 +1289,20 @@ async function promote(root, sourceSha256) {
     receipt.migrationCompleted = true
     receipt.migrationStateAfter = migrationAfter
 
-    const schema = await withAdmin(preflight.containers, migration127SchemaEvidence)
-    assertMigration127SchemaContract({
-      ...schema,
-      beforePolicyCount: before.policyCount,
-    })
-    receipt.migration127 = {
-      columns: schema.columns,
-      indexes: schema.indexes,
-      uniqueCheckoutRequestId: schema.uniqueCheckoutRequestId,
-      rlsEnabled: schema.rlsEnabled,
-      rlsForced: schema.rlsForced,
-      policyCountUnchanged: schema.policyCount === before.policyCount,
-    }
-
-    const after = await withAdmin(preflight.containers, paymentHistoryAfter, before)
-    const preservation = assertPaymentHistoryPreservation({ before, after })
-    // The transaction id of every row the migration did not rewrite has to be
-    // untouched. The digest is customer derived: it is compared by value and
-    // never rendered into a message, a receipt or a log.
-    assert.equal(
-      after.ineligibleDigest,
-      before.ineligibleDigest,
-      'An ineligible payment_history transaction id changed during the migration.',
-    )
-    // The backfill is proven by value, not only by count: the digest of the
-    // eligible rows before the migration has to equal the digest of the same
-    // rows afterwards. The digests are customer derived: they are compared by
-    // value and never rendered into a message, a receipt or a log.
-    assert.equal(
-      after.checkoutIdentityDigest,
-      before.checkoutIdentityDigest,
-      'A migrated checkout identity differs from its pre-migration transaction id.',
-    )
-    assert.equal(
-      after.phoneIdentityDigest,
-      before.phoneIdentityDigest,
-      'A migrated phone number differs from its pre-migration metadata value.',
-    )
-    // The payment_history audit trigger writes one audit_logs row per affected
-    // row per UPDATE statement. Migration 127 runs exactly two UPDATE
-    // statements, so the trail has to grow by exactly one row per migrated
-    // row. The expected count is derived from the measured live baseline.
-    const expectedAuditRows = before.checkoutEligibleRows + before.phoneEligibleRows
-    assert.equal(
-      after.auditRowsAfter - before.auditRowsBefore,
-      expectedAuditRows,
-      'The payment_history audit trail did not grow by exactly one row per migrated row.',
-    )
+    const schema = await withAdmin(preflight.containers, migration128SchemaEvidence)
+    assertMigration128SchemaContract(schema)
+    receipt.migration128 = schema
+    // No migration runs, so the live customer data is untouched by this
+    // promotion; the rehearsal proof is the evidence that the restored
+    // archive matches the live customer tables.
     receipt.customerPreservation = {
-      ...preservation,
-      totalRows: after.totalRows,
-      checkoutBackfilledRows: after.checkoutBackfilledRows,
-      phoneBackfilledRows: after.phoneBackfilledRows,
-      checkoutIdentityValuesPreserved: true,
-      phoneValuesPreserved: true,
-      ineligibleRowsPreserved: true,
-      auditTrailReconciled: true,
+      ledgerUnchanged: true,
+      schemaEvidenceVerified: true,
       rowPayloadLogged: false,
       identityPayloadLogged: false,
     }
     receipt.runtimeRole = await assertRestrictedRuntimeRole(preflight.liveEnvironment)
-    phase(receipt, 'migration 127 schema, RLS, ledger, runtime role, and customer preservation checks passed')
+    phase(receipt, 'no-pending ledger, migration-128 schema, runtime role and RLS evidence gates passed')
     savePromotionReceipt(receiptPath, receipt)
 
     assertCandidateTagBinding({

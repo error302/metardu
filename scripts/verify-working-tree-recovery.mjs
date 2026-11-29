@@ -3,7 +3,7 @@
  * Release-scoped working-tree recovery proof producer.
  *
  * The prepare path (without --execute) is strictly read-only: it binds the
- * working-tree source, the exact 132-file migration registry, the producer
+ * working-tree source, the exact 133-file migration registry, the producer
  * closure, the candidate build evidence, the owned rehearsal identity and the
  * selected archive pair. Every clone, Docker, restore and migration action is
  * behind the explicit --execute flag and requires a source-scoped
@@ -33,10 +33,11 @@ import {
   WORKING_TREE_RECOVERY_PROOF_TRANSCRIPT_STATUS,
   MIGRATION_127_SCHEMA_EVIDENCE_SQL,
   MIGRATION_127_ROW_SET_SQL,
+  MIGRATION_128_SCHEMA_EVIDENCE_SQL,
   assertWorkingTreeLedgerTransition,
-  assertWorkingTreePaymentHistoryPreservation,
   assertWorkingTreeRecoveryProofPinnedRegistry,
   buildWorkingTreeRecoveryProof,
+  classifyCandidateMigrationChecksum,
   createWorkingTreeRecoveryAttemptLog,
   parseWorkingTreeRecoveryArguments,
   recoveryProofSourceHashesForFiles,
@@ -48,7 +49,7 @@ import {
   writeWorkingTreeRecoveryProofAtomic,
 } from './working-tree-recovery-proof.mjs'
 import {
-  assertMigration127SchemaContract,
+  assertMigration128SchemaContract,
   computeWorkingTreeSourceHash,
   workingTreeEvidenceDirectory,
   workingTreeMigrationEvidence,
@@ -102,7 +103,7 @@ export const RECOVERY_PRODUCER_MUTATING_ACTIONS = Object.freeze([
   'create-clone-database',
   'restore-database-archive',
   'restore-uploads-archive',
-  'apply-migration-127',
+  'provision-runtime-role',
   'verify-customer-preservation',
   'cleanup-clone',
   'write-recovery-proof',
@@ -142,16 +143,16 @@ export function sanitizedRecoveryEnvironment(base) {
  * and the recorder fails closed for every other name.
  */
 export const PRODUCER_RECOVERY_CHECK_NAMES = Object.freeze([
-  'source-registry-132',
+  'source-registry-133',
+  'archive-ledger-133',
+  'no-pending-migrations',
+  'migration-checksums-compatible',
+  'ledger-unchanged',
   'backup-archive-integrity',
   'database-archive-restored',
   'uploads-archive-restored',
-  'clone-ledger-131',
-  'pending-migration-127',
-  'post-transition-ledger-132',
-  'historical-checksums-preserved',
   'customer-tables-unchanged',
-  'payment-history-preserved',
+  'migration-128-schema-evidence',
   'runtime-role-restricted',
   'rls-organization-project-verified',
   'cleanup-complete',
@@ -566,7 +567,9 @@ export async function prepareRecoveryProof({ root, sourceSha256 }) {
     path: file.path,
     checksum: file.checksum,
   }))
-  const historicalRegistry = sourceRegistry.slice(0, 131)
+  // At the 133 baseline every reviewed migration is already applied, so the
+  // historical registry is the complete registry; there is no pending migration.
+  const historicalRegistry = sourceRegistry.slice(0, 133)
   assertWorkingTreeRecoveryProofPinnedRegistry({
     sourceRegistry,
     sourceRegistrySha256: sha256(JSON.stringify(sourceRegistry)),
@@ -608,6 +611,9 @@ export async function prepareRecoveryProof({ root, sourceSha256 }) {
     releaseIdentity,
     sourceRegistry,
     sourceRegistryFiles,
+    // The full source files retain the LF/CRLF checksum equivalents used by
+    // the compatibility check; the proof-bound registry intentionally does not.
+    sourceFiles,
     historicalRegistry,
     producerSourceHashes,
     service,
@@ -932,6 +938,26 @@ export async function paymentHistorySchemaEvidence(client) {
   }
 }
 
+/**
+ * The measured migration-128 schema contract. Every field comes from the
+ * catalog of the restored clone; the promotion controller reads the same
+ * statements through `MIGRATION_128_SCHEMA_EVIDENCE_SQL`.
+ */
+export async function migration128SchemaEvidence(client) {
+  const schema = (await client.query(MIGRATION_128_SCHEMA_EVIDENCE_SQL.schema)).rows[0]
+  const table = (await client.query(MIGRATION_128_SCHEMA_EVIDENCE_SQL.table)).rows[0]
+  const functions = (await client.query(MIGRATION_128_SCHEMA_EVIDENCE_SQL.functions)).rows
+  const privileges = (await client.query(MIGRATION_128_SCHEMA_EVIDENCE_SQL.publicExecute)).rows
+  const publicExecute = {}
+  for (const row of privileges) publicExecute[row.name] = row.publicExecute === true
+  return {
+    schemaExists: schema?.schemaExists === true,
+    tableExists: table?.tableExists === true,
+    functions,
+    publicExecute,
+  }
+}
+
 function childEnvironment(overrides) {
   return recoveryChildEnvironment(overrides, sanitizedRecoveryEnvironment(process.env))
 }
@@ -1004,7 +1030,7 @@ export async function executeRecoveryProof({ root, sourceSha256, prepared, execu
     assert.equal(adminAddress.port, '55433')
     const container = JSON.parse(docker(['inspect', prepared.service.container]))[0]
     assertRehearsalServiceIdentity(prepared.service, container)
-    checked('source-registry-132')
+    checked('source-registry-133')
 
     /*
      * The precondition phase. Both gates run before the disposable clone
@@ -1122,9 +1148,9 @@ export async function executeRecoveryProof({ root, sourceSha256, prepared, execu
     await state.clone.connect()
     const catalog = (await state.clone.query(TABLE_CATALOG)).rows
     const columnsByTable = new Map(catalog.map(table => [table.name, table.columns]))
-    const paymentTable = catalog.find(table => table.name === 'payment_history')
-    assert.ok(paymentTable, 'The restored clone does not contain the payment_history table.')
-    const originalPaymentColumns = [...paymentTable.columns].filter(column => column !== 'transaction_id')
+    state.customerTableCount = catalog.length
+    // Every public table is compared: the app-only rehearsal applies no
+    // migration, so no table may legitimately change.
     const restored = await snapshot(state.clone, catalog, columnsByTable)
     const live = productionSnapshot(catalog)
     const liveAfter = productionSnapshot(liveFingerprintCatalog)
@@ -1172,64 +1198,26 @@ export async function executeRecoveryProof({ root, sourceSha256, prepared, execu
 
     const beforeLedger = (await state.clone.query('SELECT version,checksum FROM public.schema_migrations ORDER BY version')).rows
     state.beforeLedger = beforeLedger
-    assert.equal(beforeLedger.length, 131, 'The restored clone ledger must contain exactly 131 rows before the upgrade.')
-    const registryByVersion = new Map(prepared.sourceRegistry.map(entry => [entry.version, entry]))
+    assert.equal(beforeLedger.length, 133, 'The restored clone ledger must contain exactly 133 rows.')
+    const registryByVersion = new Map(prepared.sourceFiles.map(entry => [entry.version, entry]))
     const missingBefore = prepared.sourceRegistry.filter(entry => !beforeLedger.some(row => row.version === entry.version)).map(entry => entry.version)
-    assert.deepEqual(missingBefore, ['127_mpesa_payment_completion'], 'The restored clone must be missing exactly migration 127.')
-    const mutatedBefore = beforeLedger.filter(row => registryByVersion.has(row.version) && registryByVersion.get(row.version).checksum !== row.checksum).map(row => row.version)
-    assert.equal(mutatedBefore.length, 0, 'The restored clone ledger contains mutated historical checksums.')
+    assert.deepEqual(missingBefore, [], 'The restored clone must have no pending migrations.')
+    // A stored checksum is compatible when it equals the exact local candidate
+    // file checksum or a reviewed LF/CRLF equivalent of that same SQL. An
+    // unrelated digest is rejected, so applied migration hashes are preserved.
+    const incompatibleBefore = beforeLedger.filter(row => {
+      const entry = registryByVersion.get(row.version)
+      return entry !== undefined && classifyCandidateMigrationChecksum(entry, row.checksum) === 'unrelated'
+    }).map(row => row.version)
+    assert.deepEqual(incompatibleBefore, [], 'The restored clone ledger contains incompatible migration checksums.')
     const ghostBefore = beforeLedger.filter(row => !registryByVersion.has(row.version)).map(row => row.version)
-    assert.equal(ghostBefore.length, 0, 'The restored clone ledger contains ghost migrations.')
-    checked('clone-ledger-131')
-    checked('pending-migration-127')
+    assert.deepEqual(ghostBefore, [], 'The restored clone ledger contains ghost migrations.')
+    checked('archive-ledger-133')
+    checked('no-pending-migrations')
+    checked('migration-checksums-compatible')
 
-    // The baseline is measured on the 131-migration clone, BEFORE migration 127
-    // has run. The boundary is asserted explicitly so that a future drift
-    // fails with a named message instead of a raw PostgreSQL 42703.
-    assertRecoveryPaymentSchemaBoundary(await paymentHistoryColumnNames(state.clone), { phase: 'before' })
-    const paymentBaseline = await paymentHistoryBaseline(state.clone)
-    state.paymentBaseline = paymentBaseline
-    const paymentBaselineRows = (await state.clone.query('SELECT count(*)::integer AS count FROM public.payment_history')).rows[0].count
-    const auditRowsBefore = (await state.clone.query('SELECT count(*)::integer AS count FROM public.audit_logs')).rows[0].count
-    const paymentFingerprintBefore = (await state.clone.query(`SELECT md5(COALESCE(string_agg(md5(payload::text),'' ORDER BY md5(payload::text)),'')) AS fingerprint
-      FROM (SELECT (SELECT jsonb_object_agg(j.key,j.value ORDER BY j.key)
-            FROM jsonb_each(to_jsonb(t)) j WHERE j.key=ANY(ARRAY[${originalPaymentColumns.map(quotedLiteral).join(',')}])) AS payload
-        FROM public.payment_history t) rows`)).rows[0].fingerprint
-    // The customer-table fingerprint covers the tables the customer owns.
-    // Three tables are excluded, and every exclusion is deliberate:
-    //   - payment_history is the table migration 127 rewrites; its
-    //     preservation is asserted separately against the measured baseline.
-    //   - schema_migrations is the migration ledger, which the migration is
-    //     designed to advance from 131 rows to 132. The ledger transition is
-    //     asserted separately against the source registry, so excluding the
-    //     ledger from the unchanged-customer-tables set removes no evidence.
-    //   - audit_logs is the audit trail. Migration 005 attaches the FOR EACH
-    //     ROW trigger `audit_payment_history` to payment_history, and
-    //     `audit_trigger_func()` inserts one audit_logs row per updated row,
-    //     so the migration is *designed* to extend the audit trail. The exact
-    //     delta is predictable and is asserted separately below, so the
-    //     exclusion removes no evidence either.
-    const customerCatalog = catalog.filter(table => (
-      table.name !== 'payment_history'
-      && table.name !== 'schema_migrations'
-      && table.name !== 'audit_logs'
-    ))
-    state.customerTableCount = customerCatalog.length
-    state.originalToleranceIds = (await state.clone.query(
-      'SELECT id::text AS id FROM public.tolerance_profiles ORDER BY id::text',
-    )).rows.map(row => row.id)
-    const customerFingerprintBefore = await snapshot(
-      state.clone,
-      customerCatalog,
-      columnsByTable,
-      state.originalToleranceIds,
-    )
-    state.paymentPolicyCountBefore = (await state.clone.query(
-      MIGRATION_127_SCHEMA_EVIDENCE_SQL.policies,
-    )).rows[0].count
-
-    authorize('apply-migration-127')
-    state.phase = 'upgrade'
+    authorize('provision-runtime-role')
+    state.phase = 'schema-verification'
     const runtimePassword = randomBytes(32).toString('hex')
     ownRecoveryRole(state.roleOwnership, state.roleOwnership.runtimeRole)
     const childEnv = {
@@ -1246,98 +1234,37 @@ export async function executeRecoveryProof({ root, sourceSha256, prepared, execu
       NODE_ENV: 'production',
     }
     runSource(root, 'scripts/provision-runtime-db-role.mjs', childEnv)
+
     const afterLedger = (await state.clone.query('SELECT version,checksum FROM public.schema_migrations ORDER BY version')).rows
     state.afterLedger = afterLedger
     state.transition = assertWorkingTreeLedgerTransition({
-      sourceRegistry: prepared.sourceRegistry,
+      sourceRegistry: prepared.sourceFiles,
       beforeLedger,
       afterLedger,
     })
-    checked('post-transition-ledger-132')
-    checked('historical-checksums-preserved')
-    // The post-migration evidence is measured only after migration 127 has
-    // added every column it owns. The boundary is asserted explicitly so that
-    // a future drift fails with a named message instead of a raw 42703.
-    assertRecoveryPaymentSchemaBoundary(await paymentHistoryColumnNames(state.clone), { phase: 'after' })
+    assert.deepEqual(afterLedger, beforeLedger, 'The app-only rehearsal must not change the migration ledger.')
+    checked('ledger-unchanged')
 
     authorize('verify-customer-preservation')
     state.phase = 'preservation'
-    const paymentAfter = await paymentHistoryAfter(state.clone, paymentBaseline, originalPaymentColumns)
-    state.paymentAfter = paymentAfter
-    assert.equal(paymentBaseline.checkout.digest, paymentAfter.rewritten.digest, 'The rewritten checkout identities differ from the pre-migration transaction ids.')
-    assert.equal(paymentBaseline.phone.digest, paymentAfter.phone.digest, 'The backfilled phone numbers differ from the pre-migration metadata values.')
-    assert.equal(paymentBaseline.other.digest, paymentAfter.other.digest, 'An ineligible payment_history transaction id changed during the upgrade.')
-    // The global counts see every row, so a backfill that reached a row
-    // outside the eligible set cannot hide behind the scoped measurements.
-    assert.equal(
-      paymentAfter.globalBackfill.checkout,
-      paymentBaseline.checkout.count,
-      'The checkout backfill reached a row outside the pre-migration eligible set.',
-    )
-    assert.equal(
-      paymentAfter.globalBackfill.phone,
-      paymentBaseline.phone.count,
-      'The phone backfill reached a row outside the pre-migration eligible set.',
-    )
-    // A proof in which every reconciliation is satisfied by 0 === 0 carries no
-    // evidence at all. The checkout backfill has to have been exercised.
-    assert.ok(
-      paymentBaseline.checkout.count > 0,
-      'The checkout backfill was not exercised by migration 127 on this customer archive; '
-      + 'the recovery proof would carry no migration evidence.',
-    )
-    assert.equal(
-      paymentBaseline.duplicateGroups.groups,
-      0,
-      'The pre-migration eligible checkout identities were not distinct.',
-    )
-    // The audit trail is expected to grow by exactly one row per migrated
-    // payment_history row: the migration runs two UPDATE statements, and the
-    // FOR EACH ROW trigger fires once per affected row per statement. A row
-    // eligible for both statements is therefore recorded twice, which is why
-    // the expected count is the sum of the two eligible counts rather than
-    // the size of their union.
-    const auditRowsAfter = (await state.clone.query('SELECT count(*)::integer AS count FROM public.audit_logs')).rows[0].count
-    const expectedAuditRows = paymentBaseline.checkout.count + paymentBaseline.phone.count
-    assert.equal(
-      auditRowsAfter - auditRowsBefore,
-      expectedAuditRows,
-      'The audit trail did not record exactly one row per migrated payment_history row.',
-    )
-    state.auditTrail = {
-      rowsBefore: auditRowsBefore,
-      rowsAfter: auditRowsAfter,
-      expectedRows: expectedAuditRows,
-    }
-    assertWorkingTreePaymentHistoryPreservation({
-      before: {
-        totalRows: paymentBaselineRows,
-        preservedFingerprint: paymentFingerprintBefore,
-        checkoutEligibleRows: paymentBaseline.checkout.count,
-        checkoutDistinctEligibleIdentities: paymentBaseline.checkout.identities,
-        phoneEligibleRows: paymentBaseline.phone.count,
-        transactionIdRewrites: paymentBaseline.checkout.count,
-      },
-      after: {
-        totalRows: paymentAfter.preserved.rows,
-        preservedFingerprint: paymentAfter.preserved.fingerprint,
-        checkoutBackfilledRows: paymentAfter.rewritten.count,
-        checkoutDistinctBackfilledIdentities: paymentAfter.rewritten.identities,
-        phoneBackfilledRows: paymentAfter.phone.count,
-        transactionIdRewrites: paymentAfter.rewritten.count,
-        duplicateCheckoutIdentityGroups: paymentAfter.duplicates.groups,
-      },
-    })
-    const customerFingerprintAfter = await snapshot(
-      state.clone,
-      customerCatalog,
-      columnsByTable,
-      state.originalToleranceIds,
-    )
-    const customerDifferences = customerFingerprintBefore
+    const schemaEvidence = await migration128SchemaEvidence(state.clone)
+    state.migration128Schema = schemaEvidence
+    assertMigration128SchemaContract(schemaEvidence)
+    checked('migration-128-schema-evidence')
+
+    // No migration runs on the app-only path, so every public table must be
+    // byte-for-byte unchanged after the runtime-role provisioning as well as
+    // immediately after the restore.
+    const customerFingerprintAfter = await snapshot(state.clone, catalog, columnsByTable)
+    const customerDifferences = restored
       .filter((table, index) => JSON.stringify(table) !== JSON.stringify(customerFingerprintAfter[index]))
       .map(table => table.name)
-    assert.equal(customerDifferences.length, 0, 'A customer table changed during the migration-127 upgrade.')
+    assert.equal(customerDifferences.length, 0, 'A customer table changed during the app-only rehearsal.')
+    // No migration runs, so the current reference-profile rows are the
+    // original set: zero additions are expected.
+    state.originalToleranceIds = (await state.clone.query(
+      'SELECT id::text AS id FROM public.tolerance_profiles ORDER BY id::text',
+    )).rows.map(row => row.id)
     const newToleranceRows = (await state.clone.query(
       'SELECT count(*)::integer AS count FROM public.tolerance_profiles WHERE NOT(id::text=ANY($1::text[]))',
       [state.originalToleranceIds],
@@ -1349,22 +1276,10 @@ export async function executeRecoveryProof({ root, sourceSha256, prepared, execu
     assert.equal(
       newToleranceRows,
       expectedAddedReferenceProfiles,
-      'Unexpected reference-profile seed rows were added during the upgrade.',
+      'Unexpected reference-profile seed rows were added during the rehearsal.',
     )
     state.referenceProfileSeedAdditions = { added: newToleranceRows, expected: expectedAddedReferenceProfiles }
-    const paymentSchema = await paymentHistorySchemaEvidence(state.clone)
-    state.paymentSchema = paymentSchema
-    assertMigration127SchemaContract({
-      columns: paymentSchema.columns,
-      indexes: paymentSchema.indexes,
-      uniqueCheckoutRequestId: paymentSchema.uniqueCheckoutRequestId,
-      rlsEnabled: paymentSchema.rlsEnabled,
-      rlsForced: paymentSchema.rlsForced,
-      policyCount: paymentSchema.policyCount,
-      beforePolicyCount: state.paymentPolicyCountBefore,
-    })
     checked('customer-tables-unchanged')
-    checked('payment-history-preserved')
 
     const runtimeAddress = new URL(cloneAddress)
     runtimeAddress.username = state.roleOwnership.runtimeRole
@@ -1560,29 +1475,16 @@ export async function executeRecoveryProof({ root, sourceSha256, prepared, execu
     preservation: {
       tablesCompared: state.customerTableCount,
       tablesUnchanged: state.customerTableCount,
-      paymentHistoryRowsPreserved: true,
-      paymentHistoryOriginalColumnsPreserved: true,
-      paymentHistoryNewColumns: state.paymentSchema.columns.map(column => ({
-        name: column.name,
-        dataType: column.dataType,
-        maximumLength: column.maximumLength,
-        isNullable: column.isNullable,
-      })),
-      transactionIdRewritesReconciled: true,
-      ineligibleTransactionIdsUnchanged: true,
-      checkoutBackfillReconciled: true,
-      phoneBackfillReconciled: true,
-      checkoutEligibleRowsBefore: state.paymentBaseline.checkout.count,
-      checkoutBackfilledRowsAfter: state.paymentAfter.rewritten.count,
-      checkoutDistinctEligibleIdentitiesBefore: state.paymentBaseline.checkout.identities,
-      checkoutDistinctBackfilledIdentitiesAfter: state.paymentAfter.rewritten.identities,
-      duplicateCheckoutIdentityGroupsBefore: state.paymentBaseline.duplicateGroups.groups,
-      duplicateCheckoutIdentityGroups: state.paymentAfter.duplicates.groups,
-      phoneEligibleRowsBefore: state.paymentBaseline.phone.count,
-      phoneBackfilledRowsAfter: state.paymentAfter.phone.count,
-      uniqueCheckoutRequestIdConstraint: state.paymentSchema.uniqueCheckoutRequestId,
-      partialIndexesPresent: state.paymentSchema.indexes.map(index => index.name),
-      auditTrail: state.auditTrail,
+      ledgerUnchanged: true,
+      schemaEvidence: {
+        schemaExists: state.migration128Schema.schemaExists,
+        tableExists: state.migration128Schema.tableExists,
+        functions: state.migration128Schema.functions.map(entry => ({
+          name: entry.name,
+          exists: true,
+        })),
+        publicExecute: state.migration128Schema.publicExecute,
+      },
       referenceProfileSeedAdditions: state.referenceProfileSeedAdditions,
     },
     runtimeRole: state.runtimeRole,
