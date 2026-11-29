@@ -8,12 +8,29 @@
  * References: RDM 1.1 (2025) Table 5.4 | SRVY2025-1 | Survey Regulations 1994
  */
 import { logger } from '@/lib/logger'
+import { ALL_COUNTRIES, getCountryStandard, type SurveyingCountry } from '@/lib/country/standards'
+
+/**
+ * A surveyor's attestation is never generated from a computation result. The
+ * caller must supply the signer, registration and declared jurisdiction, and
+ * the text below deliberately avoids asserting accuracy on their behalf.
+ */
+export interface PrintCertification {
+  signedName: string
+  registration: string
+  jurisdiction: SurveyingCountry
+  date: string
+}
 
 export interface PrintMeta {
   /** Document title e.g. "Level Book — Rise & Fall" */
   title: string
-  /** Draft workflow output without a prewritten certification assertion. */
+  /** @deprecated All documents are drafts unless an explicit certification is supplied. */
   reviewOnly?: boolean
+  /** Declared project jurisdiction; never inferred from a tool or locale. */
+  jurisdiction?: SurveyingCountry
+  /** Explicit, validated surveyor attestation. Omit for ordinary computation output. */
+  certification?: PrintCertification
   projectName?: string
   clientName?: string
   surveyorName?: string
@@ -45,9 +62,19 @@ function esc(value: string | number | undefined | null): string {
 }
 
 export function buildPrintDocument(bodyHtml: string, meta: PrintMeta): string {
-  const now = new Date().toLocaleDateString('en-KE', {
+  const now = new Date().toLocaleDateString('en-GB', {
     day: '2-digit', month: 'short', year: 'numeric',
   })
+  const jurisdiction = meta.jurisdiction && ALL_COUNTRIES.some(country => country.id === meta.jurisdiction)
+    ? getCountryStandard(meta.jurisdiction)
+    : null
+  const jurisdictionLabel = jurisdiction?.name ?? 'Not declared'
+  // No reviewed print-standards pack is available in the shared shell yet, so
+  // standards stay undeclared rather than reusing another country's citations.
+  const applicableStandards = 'Not declared'
+  const certification = meta.certification && ALL_COUNTRIES.some(country => country.id === meta.certification?.jurisdiction)
+    ? meta.certification
+    : null
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -271,16 +298,16 @@ export function buildPrintDocument(bodyHtml: string, meta: PrintMeta): string {
       <span class="field-value">${meta.surveyorName ? esc(meta.surveyorName) : '&mdash;'}</span>
     </div>
     <div class="doc-header-field">
-      <span class="field-label">Reg No / ISK No</span>
-      <span class="field-value">${meta.regNo ? esc(meta.regNo) : '&mdash;'} / ${meta.iskNo ? esc(meta.iskNo) : '&mdash;'}</span>
+      <span class="field-label">Registration No.</span>
+      <span class="field-value">${meta.regNo ? esc(meta.regNo) : '&mdash;'}</span>
     </div>
     <div class="doc-header-field">
       <span class="field-label">Instrument</span>
       <span class="field-value">${meta.instrument ? esc(meta.instrument) : '&mdash;'}</span>
     </div>
   </div>
-  ${meta.submissionNo ? `<div class="doc-header-ref"><strong>Submission Ref:</strong> ${esc(meta.submissionNo)} &nbsp;|&nbsp; SRVY2025-1</div>` : ''}
-  <div class="doc-header-ref">${meta.reference || 'Survey Regulations 1994 &nbsp;|&nbsp; Survey Act Cap 299 &nbsp;|&nbsp; RDM 1.1 (2025)'}</div>
+  ${meta.submissionNo ? `<div class="doc-header-ref"><strong>Submission Ref:</strong> ${esc(meta.submissionNo)}</div>` : ''}
+  <div class="doc-header-ref">Jurisdiction: ${esc(jurisdictionLabel)} &nbsp;|&nbsp; Applicable standards: ${esc(applicableStandards)}${meta.reference ? ` &nbsp;|&nbsp; ${meta.reference}` : ''}</div>
 </div>
 
 <!-- ╔══════════════════════════════════════════════╗ -->
@@ -291,43 +318,20 @@ ${bodyHtml}
 <!-- ╔══════════════════════════════════════════════╗ -->
 <!-- ║         SURVEYOR'S CERTIFICATE               ║ -->
 <!-- ╚══════════════════════════════════════════════╝ -->
-${meta.reviewOnly ? '<div class="certificate-block"><strong>DRAFT — NOT CERTIFIED</strong><p>Reviewed by: ____________________ Date: __________</p></div>' : `<div class="certificate-block">
-  <div class="certificate-title">Surveyor's Certificate &mdash; Survey Regulations 1994, Regulation 3(2)</div>
+${certification ? `<div class="certificate-block">
+  <div class="certificate-title">Surveyor's declaration &mdash; ${esc(jurisdictionLabel)}</div>
   <div class="certificate-text">
-    I certify that this survey computation was carried out under my direct supervision in accordance with
-    the Survey Act (Cap. 299), the Survey Regulations 1994, and the Road Design Manual RDM 1.1 (2025).
-    All field observations, reductions, and computations contained herein are accurate and correct to the
-    best of my knowledge and professional belief.
+    Prepared under the supervision of ${esc(certification.signedName)} (registration ${esc(certification.registration)}).
+    This declaration is valid only when signed and, where required, authenticated by the competent authority.
+    METARDU does not certify the accuracy of the observations or computations.
   </div>
   <div class="sig-grid">
-    <div class="sig-item">
-      <div class="sig-line"></div>
-      <div class="sig-label">Signature</div>
-    </div>
-    <div class="sig-item">
-      <div class="sig-line"></div>
-      <div class="sig-label">Full Name &amp; Registration No.</div>
-    </div>
-    <div class="sig-item">
-      <div class="sig-line"></div>
-      <div class="sig-label">Date</div>
-    </div>
+    <div class="sig-item"><div class="sig-line"></div><div class="sig-label">Signature</div></div>
+    <div class="sig-item"><div class="sig-line"></div><div class="sig-label">Name &amp; registration</div></div>
+    <div class="sig-item"><div class="sig-line"></div><div class="sig-label">Date</div></div>
   </div>
-  <div class="sig-grid">
-    <div class="sig-item">
-      <div class="sig-line"></div>
-      <div class="sig-label">ISK Membership No.</div>
-    </div>
-    <div class="sig-item">
-      <div class="sig-line"></div>
-      <div class="sig-label">Checked By</div>
-    </div>
-    <div class="sig-item">
-      <div class="sig-line"></div>
-      <div class="sig-label">Date Checked</div>
-    </div>
-  </div>
-</div>`}
+  <div class="doc-header-ref">Declaration date: ${esc(certification.date)}</div>
+</div>` : '<div class="certificate-block"><strong>DRAFT — NOT CERTIFIED</strong><p>Reviewed by: ____________________ Date: __________</p></div>'}
 
 <!-- ╔══════════════════════════════════════════════╗ -->
 <!-- ║          COMPUTATION TOOL DISCLAIMER         ║ -->
@@ -335,11 +339,11 @@ ${meta.reviewOnly ? '<div class="certificate-block"><strong>DRAFT — NOT CERTIF
 <div class="disclaimer-footer">
   <strong>IMPORTANT:</strong> This document was generated by METARDU, a computation tool.
   All coordinates, areas, bearings, distances, and other computed values must be independently verified
-  by a licensed surveyor registered with ISK/EBK before being relied upon for any legal, construction,
-  boundary determination, or registration purpose. This output does not constitute a certified survey
-  under the Survey Act Cap 299 unless separately certified by a licensed surveyor and authenticated
-  by the Survey of Kenya. METARDU is not liable for errors arising from incorrect input data,
-  projection parameters, or adjustment assumptions.
+  by a suitably qualified surveyor before being relied upon for any legal, construction, boundary
+  determination, or registration purpose. This output is not a certified survey unless separately
+  certified and, where required, authenticated by the competent authority in the declared
+  jurisdiction (${esc(jurisdictionLabel)}). METARDU is not liable for errors arising from incorrect
+  input data, projection parameters, or adjustment assumptions.
 </div>
 
 <script>

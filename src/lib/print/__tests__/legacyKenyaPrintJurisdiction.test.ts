@@ -191,13 +191,17 @@ const legacyCases: LegacyCase[] = [
 ]
 
 describe('legacy Kenya print packs', () => {
-  // These legacy templates still use fixed Kenya rules. Binding a persisted
-  // project jurisdiction is tracked in PRINT_JURISDICTION_SCOPE_2026-11-25.md.
-  it.each(legacyCases)('$name retains its Kenya review and certification wording', ({ generate }) => {
+  // These templates still embed fixed Kenya rules in their own body content;
+  // binding a persisted project jurisdiction is tracked in
+  // PRINT_JURISDICTION_SCOPE_2026-11-25.md. The shared shell must no longer
+  // supply another jurisdiction's statutes or a prewritten certification.
+  it.each(legacyCases)('$name stays draft-only with no generated certification', ({ generate }) => {
     const html = generate(baseMeta)
 
-    expect(html).toMatch(/Kenya|ISK|Cap\.? 299/i)
-    expect(html).toMatch(/independently verified|licensed surveyor|not certified/i)
+    expect(html).toContain('DRAFT — NOT CERTIFIED')
+    expect(html).toContain('Jurisdiction: Not declared')
+    expect(html).not.toMatch(/I certify/i)
+    expect(html).not.toContain('Cap. 299')
   })
 
   it('escapes the setting-out technical reference exactly once', () => {
