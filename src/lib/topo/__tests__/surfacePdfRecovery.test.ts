@@ -31,7 +31,7 @@ test('recovers the exact registered PDF with no new entitlement or upload',async
 test('refuses altered retained bytes instead of silently regenerating a PDF',async()=>{setup(Buffer.from('%PDF-1.7 altered retained data'));await expect(executeSurfaceExport(body,user,true)).rejects.toThrow(/different or inconsistent/)})
 
 test('preserves uploaded bytes if commit acknowledgement and register lookup are both unavailable',async()=>{
- const query=jest.fn(async(sql:string)=>({rows:sql.startsWith('SELECT user_id FROM projects')?[{user_id:user}]:[]}))
+ const query=jest.fn(async(sql:string)=>({rows:sql.startsWith('SELECT user_id FROM projects')?[{user_id:user}]:sql.includes('FROM projects p JOIN users u')?[{name:'Synthetic',client_name:'Synthetic client',survey_date:null,owner_name:'Owner',owner_isk:null,owner_isk_verified:false}]:sql.includes('FROM surface_source_reviews r')?[]:[]}))
  jest.mocked(db.transaction).mockImplementation(async fn=>{await fn({query} as unknown as PoolClient);throw new Error('commit acknowledgement lost')})
  jest.mocked(db.query).mockRejectedValue(new Error('database unreachable'))
  jest.mocked(checkFeatureAccess).mockResolvedValue({allowed:true,reason:'Eligible'})
@@ -39,13 +39,13 @@ test('preserves uploaded bytes if commit acknowledgement and register lookup are
  jest.mocked(renderSurfaceDrawingPdf).mockResolvedValue(bytes)
  jest.mocked(uploadFile).mockResolvedValue(storage);jest.mocked(downloadFile).mockResolvedValue(bytes)
  jest.mocked(registerDeliverable).mockResolvedValue({deliverable:{id:'retained'},revision:{revision:1}} as never)
- query.mockImplementation(async(sql:string)=>sql.startsWith('INSERT INTO file_uploads')?{rows:[{id:request,user_id:user,project_id:project,storage_path:storage,sha256:hash,size_bytes:bytes.length}],rowCount:1}:{rows:sql.startsWith('SELECT user_id FROM projects')?[{user_id:user}]:[]} as never)
+ query.mockImplementation(async(sql:string)=>sql.startsWith('INSERT INTO file_uploads')?{rows:[{id:request,user_id:user,project_id:project,storage_path:storage,sha256:hash,size_bytes:bytes.length}],rowCount:1}:{rows:sql.startsWith('SELECT user_id FROM projects')?[{user_id:user}]:sql.includes('FROM projects p JOIN users u')?[{name:'Synthetic',client_name:'Synthetic client',survey_date:null,owner_name:'Owner',owner_isk:null,owner_isk_verified:false}]:sql.includes('FROM surface_source_reviews r')?[]:[]} as never)
  await expect(executeSurfaceExport(body,user)).rejects.toThrow('commit acknowledgement lost')
  expect(deleteFile).not.toHaveBeenCalled()
 })
 
 test('new PDF registration binds saved revision, content and unapproved draft evidence',async()=>{
- const query=jest.fn(async(sql:string)=>sql.startsWith('INSERT INTO file_uploads')?{rows:[{id:request,user_id:user,project_id:project,storage_path:storage,sha256:hash,size_bytes:bytes.length}],rowCount:1}:{rows:sql.startsWith('SELECT user_id FROM projects')?[{user_id:user}]:[]})
+ const query=jest.fn(async(sql:string)=>sql.startsWith('INSERT INTO file_uploads')?{rows:[{id:request,user_id:user,project_id:project,storage_path:storage,sha256:hash,size_bytes:bytes.length}],rowCount:1}:{rows:sql.startsWith('SELECT user_id FROM projects')?[{user_id:user}]:sql.includes('FROM projects p JOIN users u')?[{name:'Synthetic',client_name:'Synthetic client',survey_date:null,owner_name:'Owner',owner_isk:null,owner_isk_verified:false}]:sql.includes('FROM surface_source_reviews r')?[]:[]})
  jest.mocked(db.transaction).mockImplementation(async fn=>fn({query} as unknown as PoolClient))
  jest.mocked(checkFeatureAccess).mockResolvedValue({allowed:true,reason:'Eligible'})
  jest.mocked(loadSurfaceRevision).mockResolvedValue({surfaceId:surface,revision:1,name:'Synthetic',crs:syntheticCrs,verticalDatum:'Local',inputHash:'a'.repeat(64),outputIntegrity:{},snapshot:{referenceHash:'b'.repeat(64),observations:[]},contours:[]} as never)
@@ -54,5 +54,6 @@ test('new PDF registration binds saved revision, content and unapproved draft ev
  const result=await executeSurfaceExport(body,user)
  expect(result).toMatchObject({contentHash:hash,filename,replayed:false,deliverableId:'retained'})
  const registration=jest.mocked(registerDeliverable).mock.calls[0]?.[0]
- expect(registration).toMatchObject({projectId:project,sourceRevision:revision,content:bytes,storagePath:storage,generator:'surface-revision-pdf',manifest:{surface_revision_id:revision,field_verified:false,professional_approval:false,output_format:'pdf'}})
+ expect(registration).toMatchObject({projectId:project,sourceRevision:revision,content:bytes,storagePath:storage,generator:'surface-revision-pdf',manifest:{surface_revision_id:revision,field_verified:false,professional_approval:false,output_format:'pdf',survey_date:null,survey_date_source:null,project_name:'Synthetic',client_name:'Synthetic client',reviewer:null,review:{state:'unreviewed_draft',current:false}}})
+ expect(registration?.reviewedBy).toBeNull()
 })

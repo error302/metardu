@@ -12,6 +12,7 @@ import { validateCoordinateRange } from '@/lib/spatial/projectCrs'
 import { pointImportReferenceHash } from '@/lib/import/pointImportServer'
 import { canonicalJson } from '@/lib/provenance/canonicalJson'
 import { hashSurfaceValue, loadSurfaceRevision, findSurfaceRequest } from '@/lib/topo/surfaceRevision'
+import { loadSurfaceDeliverableRecord } from '@/lib/topo/surfaceDeliverableRecord'
 import { surfaceRequestSchema as schema, surfaceBreakline as breakline, surfaceRequestPayload, surfaceReviewValue, requestUuid, requestHash } from '@/lib/topo/surfaceRequest'
 import { clipTerrainDomain, locateInTerrainRing } from '@/lib/topo/terrainDomain'
 
@@ -57,7 +58,9 @@ export const GET = apiHandler({ auth: true }, async (req, ctx) => {
   }
   if (revisionId) {
     if (!z.string().guid().safeParse(revisionId).success) return privateResponse({ error: 'Valid contour revision ID required' }, 400)
-    return privateResponse({ data: await loadSurfaceRevision(projectId, revisionId) })
+    const surface = await loadSurfaceRevision(projectId, revisionId)
+    const deliverableRecord = await loadSurfaceDeliverableRecord(projectId, surface)
+    return privateResponse({ data: { ...surface, deliverableRecord } })
   }
   const { rows } = await db.query<Record<string, unknown>>(
     `SELECT s.id, s.name, s.description, s.crs, s.vertical_datum, s.status,

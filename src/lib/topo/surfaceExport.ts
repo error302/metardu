@@ -9,6 +9,7 @@ import { entitiesToDxfString } from '@/lib/drawing/topoEntities'
 import { loadSurfaceRevision, hashSurfaceValue } from './surfaceRevision'
 import { renderSurfaceDrawingPdf } from './surfaceDrawingPdf'
 import { buildSurfaceRevisionDrawing } from './surfaceDrawing'
+import { loadSurfaceDeliverableRecord } from './surfaceDeliverableRecord'
 import { retainedRequestSchema, requestUuid, surfaceExportPayload, type SurfaceExportRequest } from './surfaceRequest'
 
 const conflict = () => new AppError('This export request is bound to different or inconsistent retained work. Recover the original request before starting another.', 409, 'SURFACE_EXPORT_CONFLICT')
@@ -54,7 +55,8 @@ export async function executeSurfaceExport(body: SurfaceExportRequest, userId: s
       if (feature.trialExportLimitReached) throw new AppError(feature.reason ?? 'Trial export limit reached.', 429, 'TRIAL_EXPORT_LIMIT', { requestOutcome: 'rejected', requestId: body.requestId, payloadHash })
       if (!feature.allowed) throw new AppError((body.format==='pdf'?'PDF':'DXF')+' export requires an active Pro plan or higher.', 403, 'SURFACE_EXPORT_PLAN_REQUIRED', { requestOutcome: 'rejected', requestId: body.requestId, payloadHash })
       const source = await loadSurfaceRevision(body.projectId, body.surfaceRevisionId, client)
-      const drawing = buildSurfaceRevisionDrawing(source), pdf=body.format==='pdf'
+      const record = await loadSurfaceDeliverableRecord(body.projectId, source, client)
+      const drawing = buildSurfaceRevisionDrawing({ ...source, record }), pdf=body.format==='pdf'
       const bytes = pdf ? await renderSurfaceDrawingPdf(drawing) : Buffer.from(entitiesToDxfString(drawing.entities, drawing.layers), 'utf8')
       const extension=pdf?'pdf':'dxf',mime=pdf?'application/pdf':'application/dxf'
       const contentHash = hashDeliverableContent(bytes), filename = `surface-${source.surfaceId}-R${source.revision}.${extension}`
@@ -72,11 +74,18 @@ export async function executeSurfaceExport(body: SurfaceExportRequest, userId: s
       const registered = await registerDeliverable({ projectId: body.projectId, documentType: pdf?'survey_plan':'dxf', content: bytes, storagePath,
         sourceRevision: body.surfaceRevisionId, projectCrs: source.crs, title: `${source.name} R${source.revision} — computed draft`,
         generator: pdf?'surface-revision-pdf':'surface-revision-dxf', generatorVersion: '1.3', userId,
+        reviewedBy: record.review.current ? record.review.reviewerId : null,
         manifest: { request: { id: body.requestId, userId, projectId: body.projectId, payloadHash },
           surface_id: source.surfaceId, surface_revision_id: body.surfaceRevisionId, surface_revision: source.revision,
           input_hash: source.inputHash, output_integrity: source.outputIntegrity, reference_hash: source.snapshot.referenceHash,
           horizontal_crs: source.crs, vertical_datum: source.verticalDatum, units: 'metres', point_count: source.snapshot.observations.length,
-          output_format: extension, survey_date: null, reviewer: null, print_at_actual_size: pdf, contour_count: source.contours.length, plan_layout: drawing.layout, field_verified: false, professional_approval: false },
+          output_format: extension,
+          survey_date: record.surveyDate ? (record.surveyDate.from === record.surveyDate.to ? record.surveyDate.from : `${record.surveyDate.from}/${record.surveyDate.to}`) : null,
+          survey_date_source: record.surveyDate?.source ?? null,
+          project_name: record.project.name, client_name: record.project.clientName,
+          reviewer: record.review.current ? record.review.reviewerName ?? record.review.reviewerId : null,
+          review: record.review,
+          print_at_actual_size: pdf, contour_count: source.contours.length, plan_layout: drawing.layout, field_verified: false, professional_approval: false },
       }, client)
       return { bytes, filename, storagePath, contentHash, deliverableId: registered.deliverable.id, revision: registered.revision.revision, replayed: false, requestHash: payloadHash }
     })

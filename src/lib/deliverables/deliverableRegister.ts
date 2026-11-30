@@ -89,6 +89,12 @@ export interface RegisterDeliverableInput {
   /** Where the artifact is stored, when it is persisted to disk/object store. */
   storagePath?: string | null
   userId?: string | null
+  /**
+   * The account that recorded an internal review of this exact source.
+   * Only set when the review matches the exported revision and source hash;
+   * a matched review is still not professional approval or field verification.
+   */
+  reviewedBy?: string | null
   /** Emit an evidence event; almost always true for professional outputs. */
   evidence?: { entityId?: string; eventType?: EvidenceEventType } | null
 }
@@ -149,18 +155,19 @@ export async function registerDeliverable(
         `UPDATE deliverables
             SET current_revision = $2, updated_at = NOW(), status = 'IN_REVIEW',
                 source_revision = $3, title = $4, generated_by = $5,
-                reviewed_by = NULL, approved_at = NULL
+                reviewed_by = $6, approved_at = NULL
           WHERE id = $1 RETURNING *`,
         [deliverableId, revisionNumber, input.sourceRevision ?? null,
-          input.title === undefined ? current.title : input.title, input.userId ?? null]
+          input.title === undefined ? current.title : input.title, input.userId ?? null,
+          input.reviewedBy ?? null]
       )
       if (!updated.rows[0]) throw new Error('The deliverable register was not updated.')
       deliverable = updated.rows[0]
     } else {
       const created = await client.query<DeliverableRecord>(
         `INSERT INTO deliverables
-           (project_id, document_type, title, source_revision, current_revision, status, generated_by)
-         VALUES ($1, $2, $3, $4, 1, 'IN_REVIEW', $5)
+           (project_id, document_type, title, source_revision, current_revision, status, generated_by, reviewed_by)
+         VALUES ($1, $2, $3, $4, 1, 'IN_REVIEW', $5, $6)
          RETURNING *`,
         [
           input.projectId,
@@ -168,6 +175,7 @@ export async function registerDeliverable(
           input.title ?? null,
           input.sourceRevision ?? null,
           input.userId ?? null,
+          input.reviewedBy ?? null,
         ]
       )
       if (!created.rows[0]) throw new Error('The deliverable register was not created.')

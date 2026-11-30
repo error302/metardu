@@ -2,6 +2,7 @@ import type {DrawingEntity} from '@/lib/drawing/topoEntities'
 import {buildBreaklineTIN} from '../breaklineTIN'
 import {generateTINContours} from '../tinContours'
 import {buildSurfaceRevisionDrawing} from '../surfaceDrawing'
+import {resolveSurfaceDeliverableRecord} from '../deliverableRecord'
 
 const observations = [
   {id:'id-a',pointName:'B1',x:500000,y:9850000,z:100,code:'BLD'},
@@ -96,4 +97,29 @@ test('a fully referenced 42-point site fits A3 at 1:500 without reserving an unu
  expect(annotations.some(entity=>entity.text.includes('a'.repeat(64)))).toBe(true)
  const footer=annotations.filter(entity=>entity.layer==='TITLE_BLOCK')
  expect(Math.min(...footer.map(entity=>entity.n))-drawing.extents.minY).toBeGreaterThanOrEqual(2*drawing.layout.annotationHeight-1e-6)
+})
+
+const record=resolveSurfaceDeliverableRecord({revisionId:planSource.revisionId,inputHash:planSource.inputHash,
+  observations:[{observationDate:'2026-11-10'},{observationDate:'2026-11-12T00:00:00.000Z'}],
+  project:{name:'Example Farm',clientName:'Example Client',surveyorName:'Jane Doe',surveyorIsk:'1234',surveyorIskVerified:true},
+  reviews:[{id:'22222222-2222-4222-8222-222222222222',sourceRevisionId:planSource.revisionId,sourceHash:planSource.inputHash,
+    outcome:'reviewed_for_draft',createdAt:'2026-11-30T09:15:00.000Z',reviewerName:'Office Reviewer',reviewerIsk:'5678',reviewerIskVerified:true}]})
+const planText=(drawing:ReturnType<typeof buildSurfaceRevisionDrawing>)=>drawing.entities.filter((entity):entity is Extract<DrawingEntity,{kind:'text'}>=>entity.kind==='text').map(entity=>entity.text).join(' ')
+
+test('the plan prints the project identity, true survey date and exact office review',()=>{
+  const all=planText(buildSurfaceRevisionDrawing({...planSource,record}))
+  expect(all).toContain('Project: Example Farm')
+  expect(all).toContain('Client: Example Client')
+  expect(all).toContain('Surveyor: Jane Doe (ISK 1234 verified)')
+  expect(all).toContain('Survey date: 2026-11-10 to 2026-11-12 (retained observations)')
+  expect(all).toContain('Office review: reviewed for draft by Office Reviewer, ISK 5678 verified on 2026-11-30')
+  expect(all).toContain('COMPUTED DRAFT')
+  expect(all).not.toContain('Review: pending')
+})
+
+test('a stale review is printed as an unreviewed draft and never attributed to the current source',()=>{
+  const stale={...record,review:{...record.review,state:'stale_review' as const,current:false,reviewerName:null,reviewerIsk:null,reviewerIskVerified:false,note:null}}
+  const all=planText(buildSurfaceRevisionDrawing({...planSource,record:stale}))
+  expect(all).toContain('Office review: saved review 22222222-2222-4222-8222-222222222222 does not match this source revision; treat as unreviewed draft')
+  expect(all).not.toContain('Office Reviewer')
 })

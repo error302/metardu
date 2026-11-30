@@ -114,6 +114,154 @@ first-visit-per-region and the connection quality set the floor.
 - [x] Traverse/onboarding tests and app/tests typechecks pass. Current authority
       requirements still need a reviewed, versioned jurisdiction pack.
 
+## P8 — Topographic survey confidence (active)
+
+Goal: a surveyor can take a topographic job from declared reference to a
+handed-over plan whose record is true, and can see what still needs field or
+professional acceptance.
+
+Verified in code 2026-11-30 (already present):
+
+- Declared project reference, control imports, total-station/CSV point imports,
+  feature codes, and a project-scoped topographic workspace.
+- Immutable surface revisions from a locked snapshot, with input hash, output
+  integrity hashes, breakline TIN, terrain domain/exclusions, and TIN contours.
+- Contour-interval accuracy guidance in `/tools/contour-generator`.
+- Attributed office review (`surface_source_reviews`) bound to a revision and
+  source hash; outcomes are "reviewed for draft" or "changes requested", never
+  professional approval.
+- PDF/DXF export registered as an append-only deliverable revision with a
+  content hash.
+
+Confirmed gaps (as audited 2026-11-30, now fixed — see increment below):
+
+- `src/lib/topo/surfaceDrawing.ts` hardcoded
+  `Survey date: not recorded in this surface | Review: pending` on every plan,
+  even when retained observations carry `observationDate` or a matching office
+  review exists.
+- `src/lib/topo/surfaceExport.ts` wrote `survey_date: null, reviewer: null`
+  into the manifest, and `registerDeliverable` always wrote `reviewed_by = NULL`
+  with status `IN_REVIEW`.
+- Nothing distinguished an absent review from a review of an older revision at
+  export time.
+- The plan sheet did not identify the project, client or surveyor.
+
+Implemented increment (approved by the operator; no migration):
+
+- [x] `src/lib/topo/deliverableRecord.ts` — pure resolver: survey-date window
+      from retained `observationDate` (project `survey_date` fallback, else
+      "not recorded"; never today's date), review state from the exact
+      `source_revision_id` + `source_hash` (reviewed-for-draft,
+      changes-requested, unreviewed draft, stale review), reviewer name and
+      verified ISK, project/client/surveyor identity. Zod schema shared by
+      export and preview.
+- [x] `src/lib/topo/surfaceDeliverableRecord.ts` — server loader joining the
+      project + owner identity and this revision's reviews; re-checks the
+      source hash so a moved row can never print as current.
+- [x] `src/lib/topo/surfaceDrawing.ts` — title block now prints project,
+      client, surveyor (ISK only when verified), true survey-date window and
+      the exact office review; the hardcoded pending line is removed.
+      "COMPUTED DRAFT | Independent survey review and field acceptance
+      required." stays; the 42-point reference site still fits A3 at 1:500.
+- [x] `src/lib/topo/surfaceExport.ts` — manifest now carries `survey_date`,
+      `survey_date_source`, project/client identity, the full review record,
+      and `reviewer`; `registerDeliverable` receives `reviewedBy` only for a
+      matching current review.
+- [x] `src/lib/deliverables/deliverableRegister.ts` — optional `reviewedBy`
+      persisted into `deliverables.reviewed_by`; status stays `IN_REVIEW`,
+      `approved_at` stays NULL.
+- [x] `/api/project/[id]/surfaces?contourRevision=` returns the same
+      `deliverableRecord`, and `/project/[id]/topo` feeds it into the preview
+      drawing, so screen and export cannot disagree; recording a review
+      refreshes the record in place.
+- [x] Focused Jest (new `deliverableRecord.test.ts` + extended drawing and
+      recovery tests): 236/236 pass across topo, deliverables, auth;
+      `typecheck:app`, `typecheck:tests`, and lint clean.
+
+Later (not this increment): declared source RMSE and interval guidance in the
+project surface flow; project-bound cut/fill volumes with review and deliverable;
+a reviewed jurisdiction pack for topographic acceptance criteria.
+
+## P9 — Auth session role refresh (fix ready, not deployed)
+
+- [x] Diagnosed the admin-email regression as a stale JWT role; the database
+      already records `super_admin` for the address, and `ADMIN_EMAILS` is set
+      in the running container.
+- [x] `src/lib/auth.ts` now re-resolves the authoritative role from the users
+      row on every session read, so grants and revocations take effect without
+      waiting for the 7-day token expiry. Six focused tests pass; app typecheck
+      is clean.
+- [ ] Sign out and sign in to receive a fresh token with the admin role
+      (immediate unblock; no deployment required for this step).
+- [x] Committed together with the P8 deliverable-record change as one coherent
+      change; deployment still requires the planned promotion path below.
+- [ ] Include the fix in the next planned production promotion.
+
+## P10 — One honest path from project to points to deliverables (audit done, design pending approval)
+
+Goal: a surveyor creates a project and sees exactly one way to get points in —
+connect an instrument or import the file already collected on their machine —
+and that path feeds the same retained record the deliverables use.
+
+Audit evidence (verified in code 2026-11-30):
+
+- Two capture pages exist and overlap:
+  - `/field/collect` (`src/app/field/collect/page.tsx` → `FieldDataCollector`):
+    instrument connection (Bluetooth/serial/Web), station setup, one-tap
+    measurement, live QC, offline-first capture. Linked from the dashboard
+    ("Collect points"), the project overview stage ("Collect field points"),
+    NavBar, MobileNav, MapToolDock, onboarding, schedule, and the road field
+    plan.
+  - `/mobile/field` (`src/app/mobile/field/page.tsx`):
+    `UniversalMobileObservationForm` + `GNSSConnectionPanel` + beacon photo
+    capture + offline sync, scoped to leveling/traverse/control entry. Linked
+    only from the legacy classic workspace (`/project/[id]/workspace` step 4
+    "Field Collection") and the docs page. This is the duplicate the operator
+    noticed.
+- Two workspace shells exist: the stage flow (`/project/[id]/overview`,
+  `.../observe`, `.../deliver`) and the legacy classic workflow
+  (`/project/[id]/workspace?step=`, still reachable and routing to
+  `/mobile/field`).
+- `/project/[id]/observe` manages observation-batch metadata and the field
+  book but offers no way to add points.
+- Point import already exists but is stranded:
+  `/api/project/[id]/point-imports` + `src/lib/import/pointImportServer.ts`
+  give a hash-receipted, replayable import with retained source text and
+  history, and the topo workspace links `/import` (`src/app/import/page.tsx`)
+  — but the import page is outside the project path and is not offered from
+  the observe stage or the dashboard.
+- `src/components/CSVUploadModal.tsx` is orphaned (no importer references it);
+  its "import points" wording adds to the confusion.
+- Capture and import both write the same immutable `survey_points` /
+  `observation_batches` record, so unifying the entry points does not change
+  the evidence model.
+
+Confirmed gaps:
+
+- No single place answers "how do points get into this project?"; instrument
+  connection is presented two different ways with different capabilities.
+- The file-import route (what the operator asked for: import points already
+  collected on the machine) is not discoverable from the project flow.
+- `/mobile/field` capture parity with `/field/collect` is unmeasured (leveling
+  and traverse entry exist only there today).
+
+Planned increment (pending approval; brainstorming gate before implementation):
+
+- [ ] Parity audit: list exactly which observation types and flows exist only
+      in `/mobile/field` (leveling, traverse, photos) versus `/field/collect`.
+- [ ] Decide and get approval for: make `/field/collect` the one capture
+      surface (folding in whatever is missing), then retire or redirect
+      `/mobile/field`; update the legacy workspace link and docs.
+- [ ] Surface "Import points from file" as a standard action on the project
+      observe stage (reusing `/api/project/[id]/point-imports`), alongside
+      "Connect instrument", so machine-collected points enter the same
+      hash-receipted pipeline without leaving the project.
+- [ ] After project creation, the overview stage shows exactly one collect
+      entry and one import entry; remove the orphaned `CSVUploadModal`.
+- [ ] Verify the end-to-end path project → points (capture or import) →
+      surface revision → review → deliverable with focused tests; no
+      migration expected.
+
 ## Promotion record — 2026-11-30
 
 Deployed with the source-bound working-tree release path; no worktree or

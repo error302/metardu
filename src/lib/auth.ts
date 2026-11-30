@@ -7,6 +7,7 @@ import { db, setCurrentUserId } from '@/lib/db'
 import { checkLoginAllowed, recordFailedLogin, recordSuccessfulLogin, getFailedAttemptCount } from '@/lib/security/loginLimiter'
 import { logger } from '@/lib/logger'
 import { activateTrialForVerifiedSignIn } from '@/lib/auth/trialActivation'
+import { resolveEffectiveRole } from '@/lib/auth/effectiveRole'
 
 /** Sentinel password hash for OAuth-only users (no password login possible) */
 const OAUTH_NO_PASSWORD = 'OAUTH_NO_PASSWORD'
@@ -502,8 +503,20 @@ export const authOptions: AuthOptions = {
       }
 
       setCurrentUserId(userId)
-      const { rows } = await db.query<{ session_version: string | number; is_suspended: boolean }>(
-        `SELECT u.session_version, COALESCE(sp.is_suspended, FALSE) AS is_suspended
+      const { rows } = await db.query<{
+        session_version: string | number
+        is_suspended: boolean
+        role: string | null
+        email: string | null
+        email_verified: boolean | null
+        profile_role: string | null
+      }>(
+        `SELECT u.session_version,
+                COALESCE(sp.is_suspended, FALSE) AS is_suspended,
+                u.role,
+                u.email,
+                u.email_verified,
+                sp.role AS profile_role
            FROM users u LEFT JOIN surveyor_profiles sp ON sp.user_id = u.id
           WHERE u.id = $1 LIMIT 1`,
         [userId],
@@ -513,6 +526,20 @@ export const authOptions: AuthOptions = {
         token.metarduSessionRevoked = true
         return token
       }
+
+      // The token may outlive a role grant or revocation by days. Re-resolve
+      // the authoritative role from the same row this read already touches, so
+      // an ADMIN_EMAILS update or a demotion takes effect on the next session
+      // read instead of at the 7-day token expiry. A stale token must not keep
+      // privileges the database no longer grants.
+      token.role = resolveEffectiveRole({
+        databaseRole: rows[0]?.role,
+        profileRole: rows[0]?.profile_role,
+        email: rows[0]?.email ?? (typeof token.email === 'string' ? token.email : undefined),
+        emailVerified: rows[0]?.email_verified === true,
+        adminEmails: process.env.ADMIN_EMAILS,
+        platformOwnerEmail: process.env.PLATFORM_OWNER_EMAIL,
+      })
 
       // Tokens created before migration 081 intentionally fail closed and
       // require one fresh sign-in; silently adopting the current version here

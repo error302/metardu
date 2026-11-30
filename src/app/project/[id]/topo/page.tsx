@@ -12,6 +12,7 @@ import { buildSurfaceRevisionDrawing } from '@/lib/topo/surfaceDrawing'
 import { canonicalJson } from '@/lib/provenance/canonicalJson'
 import { sha256Hex } from '@/lib/crypto/sha256'
 import { surfaceRequestSchema, surfaceExportRequestSchema, surfaceRequestPayload, surfaceExportPayload, surfaceReviewValue, terrainDomainSchema, surfaceBreakline } from '@/lib/topo/surfaceRequest'
+import { surfaceDeliverableRecordSchema } from '@/lib/topo/deliverableRecord'
 import { preparePending, readPending, acknowledgePending, type PendingSurfaceRequest } from '@/lib/topo/surfacePending'
 import { emptyTerrainDefinition, readTerrainDefinition } from '@/lib/topo/terrainDefinitionDraft'
 import { TerrainDefinitionEditor } from '@/components/topo/TerrainDefinitionEditor'
@@ -24,6 +25,7 @@ const savedSchema = z.object({ data: z.object({ projectId: z.string().guid(), re
   snapshot: z.object({ observations: z.array(z.object({ id: z.string().guid(), pointName: z.string().nullable(), x: z.number().finite(), y: z.number().finite(), z: z.number().finite(), code: z.string().nullable() })),
     terrainDomain: terrainDomainSchema.nullable().optional(), breaklines: z.array(surfaceBreakline).optional() }),
   domain: z.object({ area:z.number().finite().positive(),derivedVertexCount:z.number().int().nonnegative(),supportCounts:z.object({inside:z.number().int().nonnegative(),outside:z.number().int().nonnegative(),exclusion:z.number().int().nonnegative()}) }).nullable().optional(),
+  deliverableRecord: surfaceDeliverableRecordSchema,
 }) })
 type Source = ReturnType<typeof readProjectDrawingSource>
 type Saved = z.infer<typeof savedSchema>['data']
@@ -119,6 +121,11 @@ function SurfaceWorkspace({ projectId, ownerId }: { projectId: string; ownerId: 
     try { await loadRevision(revisionId, ticket) } catch (failure) { if (operation.current === ticket) setError(failure instanceof Error ? failure.message : 'Revision could not be loaded.') }
     finally { if (operation.current === ticket) setBusy(false) }
   }
+  async function refreshSaved(revisionId: string) {
+    const ticket = ++operation.current
+    try { await loadRevision(revisionId, ticket) }
+    catch (failure) { if (operation.current === ticket) setError(failure instanceof Error ? failure.message : 'The saved plan record could not be refreshed.') }
+  }
   async function sendPending(command: PendingSurfaceRequest, ticket: number, lookupOnly = false) {
     const expectedHash = await sha256Hex(canonicalJson(command.kind === 'surface' ? surfaceRequestPayload(command.body) : surfaceExportPayload(command.body)))
     if (operation.current !== ticket) return
@@ -203,7 +210,7 @@ function SurfaceWorkspace({ projectId, ownerId }: { projectId: string; ownerId: 
     for (const point of saved.snapshot.observations) { min = Math.min(min, point.z); max = Math.max(max, point.z) }
     return { min, max, relief: max - min }
   }, [saved])
-  const preview = useMemo(() => saved ? buildSurfaceRevisionDrawing(saved) : null, [saved])
+  const preview = useMemo(() => saved ? buildSurfaceRevisionDrawing({ ...saved, record: saved.deliverableRecord }) : null, [saved])
 
   return <main className="space-y-6 p-4 max-w-6xl mx-auto">
     <div className="flex justify-between flex-wrap gap-3"><div><h1 className="text-xl font-semibold">Saved terrain surfaces</h1><p className="text-sm text-[var(--text-muted)]">Review the ground observations, then compute an immutable draft revision.</p></div><Link href={`/project/${projectId}`}>Back to project</Link></div>
@@ -272,6 +279,6 @@ function SurfaceWorkspace({ projectId, ownerId }: { projectId: string; ownerId: 
         {receipt && <p role="status" className="break-words text-sm">{receipt}</p>}
       </section>}
     </section>
-    {saved && <SurfaceReviewPanel projectId={projectId} sourceRevisionId={saved.revisionId} expectedSourceHash={saved.inputHash} userId={ownerId} />}
+    {saved && <SurfaceReviewPanel projectId={projectId} sourceRevisionId={saved.revisionId} expectedSourceHash={saved.inputHash} userId={ownerId} onRecorded={() => void refreshSaved(saved.revisionId)} />}
   </main>
 }

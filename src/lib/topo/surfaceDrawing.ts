@@ -3,10 +3,13 @@ import { buildTopoEntities, type Extents } from '@/lib/drawing/topoEntities'
 import { getFeatureCode } from './featureCodes'
 import type { ContourLine } from './contourGenerator'
 import type { TerrainDomain } from './terrainDomain'
+import type { SurfaceDeliverableRecord } from './deliverableRecord'
 
 interface SurfaceDrawingSource {
   name: string; revision: number; revisionId: string; inputHash: string; crs: string; verticalDatum: string
   projectId?: string
+  /** Resolved survey date, project identity and exact office review. */
+  record?: SurfaceDeliverableRecord
   parameters?: { interval?: unknown }
   contours: ContourLine[]
   snapshot: { observations: Array<{ id: string; pointName: string | null; x: number; y: number; z: number; code: string | null }>;
@@ -55,6 +58,28 @@ function wrap(text:string,columns:number) {
   if(line)lines.push(line)
   return lines
 }
+function surveyDateLabel(record?:SurfaceDeliverableRecord):string{
+  const range=record?.surveyDate
+  if(!range)return 'not recorded'
+  const dates=range.from===range.to?range.from:`${range.from} to ${range.to}`
+  return `${dates} (${range.source==='observations'?'retained observations':'project record'})`
+}
+function reviewLabel(record?:SurfaceDeliverableRecord):string{
+  const review=record?.review
+  if(!review||review.state==='unreviewed_draft')return 'unreviewed draft'
+  if(review.state==='stale_review')return `saved review${review.id?` ${review.id}`:''} does not match this source revision; treat as unreviewed draft`
+  const identity=review.reviewerName
+    ?`${review.reviewerName}${review.reviewerIsk?`, ISK ${review.reviewerIsk}${review.reviewerIskVerified?' verified':' unverified'}`:''}`
+    :'reviewer not recorded'
+  const when=review.reviewedAt?review.reviewedAt.slice(0,10):'date not recorded'
+  return `${review.state==='reviewed_for_draft'?'reviewed for draft':'changes requested'} by ${identity} on ${when}${review.id?` (ref ${review.id})`:''}`
+}
+function surveyorLabel(record?:SurfaceDeliverableRecord):string{
+  const name=record?.project.surveyorName
+  if(!name)return 'not recorded'
+  const isk=record?.project.surveyorIsk
+  return `${name}${isk?` (ISK ${isk}${record?.project.surveyorIskVerified?' verified':' unverified'})`:''}`
+}
 
 export function buildSurfaceRevisionDrawing(source:SurfaceDrawingSource) {
   const points=source.snapshot.observations.map(point=>({id:point.id,pointNumber:point.pointName??point.id,easting:point.x,northing:point.y,elevation:point.z,code:point.code??''}))
@@ -83,10 +108,12 @@ export function buildSurfaceRevisionDrawing(source:SurfaceDrawingSource) {
   if(source.contours.length)legendRows.push({name:'CONTOURS',text:`Contours; interval ${intervalText}`,line:true})
   if(source.snapshot.breaklines?.length)legendRows.push({name:'SURVEY_BREAKLINES_3D',text:'Reviewed XYZ breaklines',line:true})
   if(source.snapshot.terrainDomain)legendRows.push({name:'TERRAIN_BOUNDARY',text:'Reviewed terrain boundary',line:true},{name:'TERRAIN_EXCLUSIONS',text:'Terrain exclusions',line:true})
-  const metadata=[`Surface: ${source.name} | R${source.revision}`,`CRS: ${source.crs} | Horizontal and height units: metres`,
+  const metadata=[`Project: ${source.record?.project.name||'not recorded'} | Surface: ${source.name} R${source.revision}`,
+    `Client: ${source.record?.project.clientName||'not recorded'} | Surveyor: ${surveyorLabel(source.record)}${source.projectId?` | Project ID: ${source.projectId}`:''}`,
+    `CRS: ${source.crs} | Horizontal and height units: metres`,
     `Height reference: ${source.verticalDatum}`,`${points.length} retained observations | ${source.contours.length} contour levels | Interval: ${intervalText}`,
-    ...(source.projectId?[`Project ID: ${source.projectId}`]:[]),`Surface revision: ${source.revisionId}`,`Input SHA-256: ${source.inputHash}`,
-    'Survey date: not recorded in this surface | Review: pending',
+    `Surface revision: ${source.revisionId}`,`Input SHA-256: ${source.inputHash}`,
+    `Survey date: ${surveyDateLabel(source.record)} | Office review: ${reviewLabel(source.record)}`,
     'COMPUTED DRAFT | Independent survey review and field acceptance required.']
   if(source.domain)metadata.push(`Terrain mask area: ${source.domain.area.toFixed(3)} m2 | ${source.domain.derivedVertexCount} derived clip vertices`)
   const reportIndex=metadata.length,contourPathCount=source.contours.reduce((total,contour)=>total+contour.coordinates.length,0)
