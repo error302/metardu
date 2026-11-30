@@ -104,18 +104,6 @@ function fixtureProducerHashes() {
   )
 }
 
-const PAYMENT_HISTORY_COLUMNS = [
-  { name: 'checkout_request_id', dataType: 'character varying', maximumLength: 255, isNullable: 'YES' },
-  { name: 'phone_number', dataType: 'character varying', maximumLength: 20, isNullable: 'YES' },
-  { name: 'last_reconcile_attempt_at', dataType: 'timestamp with time zone', maximumLength: null, isNullable: 'YES' },
-]
-
-const PAYMENT_HISTORY_INDEXES = [
-  'idx_payment_history_mpesa_checkout_request_id',
-  'idx_payment_history_mpesa_pending_checkout',
-  'idx_payment_history_mpesa_pending_reconcile_attempt',
-]
-
 const MIGRATION_128_FUNCTION_NAMES = [
   'public.metardu_activate_verified_trial',
   'public.metardu_consume_trial_export',

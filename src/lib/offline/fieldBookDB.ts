@@ -58,6 +58,10 @@ export interface OfflineObservation {
   horizontalCrs?: string
   geographicCrs?: string
   verticalDatum?: string
+  /** Set when a field note is superseded; the original record is never erased. */
+  supersededAt?: string
+  supersededBy?: string
+  supersessionReason?: string
   instrumentType?: 'total_station' | 'gnss_rover' | 'gnss_static' | 'level'
   instrumentName?: string
   observationSource?: 'gnss_receiver' | 'total_station' | 'manual'
@@ -156,6 +160,48 @@ export async function getObservations(projectId: string, surveyType?: Observatio
 export async function deleteObservation(id: string): Promise<void> {
   const db = await getDB()
   await db.delete('observations', id)
+}
+
+export interface ObservationSupersession {
+  by: string
+  reason: string
+  at?: string
+}
+
+/** Preserve the original observation with an attributed supersession record. */
+export function markObservationSuperseded(
+  observation: OfflineObservation,
+  change: ObservationSupersession,
+): OfflineObservation {
+  if (observation.supersededAt) throw new Error('Observation is already superseded.')
+  const by = change.by.trim()
+  const reason = change.reason.trim()
+  if (!by || !reason) throw new Error('Supersession requires an operator and a reason.')
+  const at = change.at ?? new Date().toISOString()
+  if (!Number.isFinite(Date.parse(at))) throw new Error('Supersession requires a valid timestamp.')
+  return {
+    ...observation,
+    supersededAt: at,
+    supersededBy: by,
+    supersessionReason: reason,
+  }
+}
+
+/**
+ * Supersede a field observation instead of deleting it. The original record
+ * remains in IndexedDB for audit and sync receipts, but is excluded from the
+ * active session by loadExistingMeasurements.
+ */
+export async function supersedeObservation(
+  id: string,
+  change: ObservationSupersession,
+): Promise<OfflineObservation> {
+  const db = await getDB()
+  const existing = await db.get('observations', id) as OfflineObservation | undefined
+  if (!existing) throw new Error('Observation not found.')
+  const updated = markObservationSuperseded(existing, change)
+  await db.put('observations', updated)
+  return updated
 }
 
 export async function cacheRoadFieldPlan(projectId: string, plan: RoadFieldPlan, projectCrsCode: string, projectName?: string): Promise<OfflineRoadFieldPlan> {

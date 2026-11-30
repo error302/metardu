@@ -23,6 +23,25 @@ const config: Config = {
                         mono: ['var(--font-mono)'],
                 },
                 colors: {
+                        surface: {
+                                base: 'var(--surface-base)',
+                                raised: 'var(--surface-raised)',
+                                overlay: 'var(--surface-overlay)',
+                        },
+                        ink: {
+                                DEFAULT: 'var(--ink)',
+                                secondary: 'var(--ink-secondary)',
+                                muted: 'var(--ink-muted)',
+                        },
+                        brand: {
+                                DEFAULT: 'var(--brand)',
+                                hover: 'var(--brand-hover)',
+                                subtle: 'var(--brand-subtle)',
+                        },
+                        survey: {
+                                DEFAULT: 'var(--survey)',
+                                subtle: 'var(--survey-subtle)',
+                        },
                         background: 'hsl(var(--shadcn-background))',
                         foreground: 'hsl(var(--shadcn-foreground))',
                         card: {

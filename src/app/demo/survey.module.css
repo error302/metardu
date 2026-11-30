@@ -28,7 +28,7 @@
 .journey button { display: flex; width: 100%; align-items: center; justify-content: center; gap: .6rem; border: 0; padding: .82rem .3rem; color: var(--ink); background: transparent; font-size: .88rem; font-weight: 650; cursor: pointer; min-height: 3.35rem; }
 .journey button span { display: grid; flex-shrink: 0; place-items: center; width: 1.45rem; height: 1.45rem; border: 1px solid var(--border-hover); border-radius: 50%; font-size: .72rem; font-variant-numeric: tabular-nums; }
 .journey button[aria-current] { background: var(--accent-subtle); box-shadow: inset 0 -3px var(--brand); color: var(--brand); }
-.journey button[aria-current] span { background: var(--primary-fill); color: var(--bg-primary); border-color: var(--primary-fill); }
+.journey button[aria-current] span { background: var(--primary-fill); color: var(--contrast-on-accent); border-color: var(--primary-fill); }
 .journey button:hover:not(:disabled):not([aria-current]) { background: var(--bg-secondary); }
 .journey button:disabled { color: var(--text-muted); cursor: default; }
 
@@ -64,8 +64,8 @@
 
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.1rem; margin-top: 1.2rem; }
 .primary, .back { display: inline-flex; min-height: 2.8rem; align-items: center; justify-content: center; gap: .6rem; padding: .65rem 1.05rem; border: 0; border-radius: .35rem; text-decoration: none; cursor: pointer; font-size: .88rem; font-weight: 680; transition: background-color .18s; }
-.primary { background: var(--primary-fill); color: var(--bg-primary); }
-.primary:hover { background: color-mix(in srgb, var(--primary-fill) 87%, var(--ink)); color: var(--bg-primary); }
+.primary { background: var(--primary-fill); color: var(--contrast-on-accent); }
+.primary:hover { background: color-mix(in srgb, var(--primary-fill) 87%, var(--ink)); color: var(--contrast-on-accent); }
 .back { padding-inline: .2rem; color: var(--brand); background: transparent; }
 .back:hover { text-decoration: underline; text-underline-offset: .2em; }
 .page :is(a, button, summary):focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }

@@ -1,16 +1,18 @@
 import { getFieldSession } from '../fieldSession'
 import { useInstrumentStore } from '@/stores/instrumentStore'
-import { getObservations, saveObservation,syncObservations,type OfflineObservation } from '@/lib/offline/fieldBookDB'
+import { getObservations, saveObservation,supersedeObservation,syncObservations,type OfflineObservation } from '@/lib/offline/fieldBookDB'
 import { observationDeliveryHash,type FieldObservationDeliveryReceipt } from '../observationReceipt'
 
 jest.mock('@/lib/offline/fieldBookDB', () => ({
   saveObservation: jest.fn(),
   getObservations: jest.fn().mockResolvedValue([]),
+  supersedeObservation: jest.fn(),
   syncObservations: jest.fn().mockResolvedValue({ synced: 0, failed: 0 }),
 }))
 
 const saveObservationMock = jest.mocked(saveObservation)
 const getObservationsMock = jest.mocked(getObservations)
+const supersedeObservationMock = jest.mocked(supersedeObservation)
 
 const latestPoint = {
   id: 'instrument-reading-1',
@@ -246,6 +248,39 @@ describe('field session point capture persistence', () => {
 
     expect(loaded).toBe(true)
     expect(session.getSnapshot().measurements[0]?.pointId).toBe('RD7')
+    expect(session.getSnapshot().pendingSyncCount).toBe(1)
+  })
+
+  it('does not restore superseded observations as active measurements', async () => {
+    getObservationsMock.mockResolvedValueOnce([{
+      id: 'active-observation', projectId: 'resume-filter-project', surveyType: 'traverse', station: 'STN-01', pointId: 'P1', createdAt: '2026-10-12T08:00:00.000Z', syncedAt: null,
+    }, {
+      id: 'superseded-observation', projectId: 'resume-filter-project', surveyType: 'traverse', station: 'STN-01', pointId: 'P2', createdAt: '2026-10-12T08:01:00.000Z', syncedAt: null,
+      supersededAt: '2026-11-30T10:00:00.000Z', supersededBy: 'surveyor-1', supersessionReason: 'Repeat reading accepted',
+    }])
+    const session = getFieldSession('resume-filter-project', 'engineering')
+
+    await expect(session.loadMeasurements()).resolves.toBe(true)
+
+    expect(session.getSnapshot().measurements.map(measurement => measurement.id)).toEqual(['active-observation'])
+  })
+
+  it('supersedes through the session and keeps the change pending for sync', async () => {
+    const original: OfflineObservation = {
+      id: 'obs-to-supersede', projectId: 'supersede-session-project', surveyType: 'traverse', station: 'STN-01', pointId: 'P1', createdAt: '2026-10-12T08:00:00.000Z', syncedAt: null,
+    }
+    getObservationsMock.mockResolvedValueOnce([original])
+    supersedeObservationMock.mockResolvedValueOnce({
+      ...original,
+      supersededAt: '2026-11-30T10:00:00.000Z', supersededBy: 'surveyor-1', supersessionReason: 'Repeat reading accepted',
+    })
+    const session = getFieldSession('supersede-session-project', 'engineering')
+    await session.loadMeasurements()
+
+    await session.supersedeMeasurement(original.id, { by: 'surveyor-1', reason: 'Repeat reading accepted', at: '2026-11-30T10:00:00.000Z' })
+
+    expect(supersedeObservationMock).toHaveBeenCalledWith(original.id, { by: 'surveyor-1', reason: 'Repeat reading accepted', at: '2026-11-30T10:00:00.000Z' })
+    expect(session.getSnapshot().measurements).toHaveLength(0)
     expect(session.getSnapshot().pendingSyncCount).toBe(1)
   })
 

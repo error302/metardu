@@ -20,7 +20,7 @@ All identified deficiencies—including database schema discrepancies on the cad
 | Claimed Capability | Technical Standard | Verification Method | Status |
 |---|---|---|---|
 | **Arc 1960 / UTM 36S & 37S** | EPSG:21036, EPSG:21037, Clarke 1880 Modified Spheroid | Geodetic coordinate transformations and grid convergence checks | **VERIFIED PASS** |
-| **Cadastral Traverse Closure** | Survey Regulations 1994 (Reg 97) $1:5,000$ limit | Bowditch proportional distribution fixture (`cadastral-fixtures.test.ts`) | **VERIFIED PASS** ($1:25,000+$) |
+| **Cadastral Traverse Closure** | $1:5,000$ configurable screening target (not a Regulation 97 minimum) | Bowditch proportional distribution fixture (`cadastral-fixtures.test.ts`) | **NUMERICAL CHECK PASSED** ($1:25,000+$; applicable job tolerance still required) |
 | **Angular Misclosure** | Survey Regulations 1994 (Reg 94) $60''\sqrt{n}$ | Synthetic 5-station traverse ($24''$ observed vs $134''$ allowable) | **VERIFIED PASS** |
 | **Gauss Shoelace Area** | Coordinate method area calculation per Cap 299 | Precision Shoelace algorithm on `MB1`-`MB5` ($31,851.99\,\text{m}^2 = 3.1852\,\text{ha}$) | **VERIFIED PASS** |
 | **EDM Reduction** | Barrell & Sears atmospheric correction + Earth curvature | Numerical validation on $P=845\,\text{hPa}, T=22^\circ\text{C}$ | **VERIFIED PASS** |

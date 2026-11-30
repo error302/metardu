@@ -808,7 +808,12 @@ export const RECOVERY_PHONE_SOURCE_DIGEST_SQL = MIGRATION_127_ROW_SET_SQL.phoneS
 
 export const RECOVERY_PHONE_VALUE_DIGEST_SQL = MIGRATION_127_ROW_SET_SQL.phoneValueDigest
 
-async function paymentHistoryBaseline(client) {
+/**
+ * Retained as a source contract: the working-tree proof tests assert the exact
+ * shared-SQL use in these functions even when the 133 no-pending baseline does
+ * not invoke the migration-127 rehearsal.
+ */
+export async function paymentHistoryBaseline(client) {
   const eligibleIds = (await client.query(
     `SELECT id::text AS id FROM public.payment_history t WHERE ${RECOVERY_CHECKOUT_ELIGIBLE_SQL}`,
   )).rows.map(row => row.id)
@@ -838,7 +843,7 @@ async function paymentHistoryBaseline(client) {
 /**
  * The payment_history column names present on a clone.
  */
-async function paymentHistoryColumnNames(client) {
+export async function paymentHistoryColumnNames(client) {
   return (await client.query(
     `SELECT a.attname AS name FROM pg_attribute a
      WHERE a.attrelid = 'public.payment_history'::regclass
@@ -879,7 +884,7 @@ export function assertRecoveryPaymentSchemaBoundary(columnNames, { phase } = {})
   return true
 }
 
-async function paymentHistoryAfter(client, baseline, originalColumns) {
+export async function paymentHistoryAfter(client, baseline, originalColumns) {
   const preserved = (await client.query(`SELECT count(*)::integer AS rows,
       md5(COALESCE(string_agg(md5(payload::text),'' ORDER BY md5(payload::text)),'')) AS fingerprint
     FROM (SELECT (SELECT jsonb_object_agg(j.key,j.value ORDER BY j.key)

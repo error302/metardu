@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { FieldObservationList } from '../FieldObservationList'
 import type { FieldMeasurement } from '@/lib/field/fieldSession'
 
@@ -24,5 +24,22 @@ describe('FieldObservationList', () => {
     expect(screen.getByText(/Fence Line → layer FENCE/)).toBeInTheDocument()
     expect(screen.queryByText(/CODE=FNC/)).not.toBeInTheDocument()
     expect(screen.queryByText(/QC=RTK_FIXED/)).not.toBeInTheDocument()
+  })
+
+  it('requires a reason before superseding and preserves the original record', async () => {
+    const onSupersede = jest.fn().mockResolvedValue(undefined)
+    render(<FieldObservationList measurements={[measurement]} onSupersede={onSupersede} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Supersede measurement' }))
+    expect(onSupersede).not.toHaveBeenCalled()
+    expect(screen.getByText(/Original observation is preserved/)).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Reason for supersession'), {
+      target: { value: 'Repeat reading accepted for office review' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm supersession' }))
+
+    await waitFor(() => expect(onSupersede).toHaveBeenCalledWith(measurement.id, 'Repeat reading accepted for office review'))
+    expect(screen.getByRole('status')).toHaveTextContent('Original observation preserved. Sync to record the supersession.')
   })
 })

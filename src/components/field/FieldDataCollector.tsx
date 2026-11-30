@@ -25,6 +25,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import Link from 'next/link'
+import { useSession } from 'next-auth/react'
 import { Settings, Target, List, Cloud, ChevronRight, X, Volume2, VolumeX, Check } from 'lucide-react'
 import { FieldConnectionBar } from './FieldConnectionBar'
 import { FieldMeasureButton } from './FieldMeasureButton'
@@ -70,6 +71,8 @@ export function FieldDataCollector({
 }: FieldDataCollectorProps) {
   const sessionState = useFieldSessionState(projectId, surveyType)
   const session = useFieldSession(projectId, surveyType)
+  const { data: authSession } = useSession()
+  const actorId = authSession?.user?.id
 
   const [showSetup, setShowSetup] = useState(!sessionState.setup)
   const [activePanel, setActivePanel] = useState<Panel>('measure')
@@ -407,6 +410,11 @@ export function FieldDataCollector({
     session.syncNow()
   }, [session])
 
+  const handleSupersedeMeasurement = useCallback(async (id: string, reason: string) => {
+    if (!actorId) throw new Error('Sign in again before superseding this observation. The original record is unchanged.')
+    await session.supersedeMeasurement(id, { by: actorId, reason })
+  }, [actorId, session])
+
   // ─── Setup Screen ────────────────────────────────────────────────────────
   if (showSetup) {
     return (
@@ -676,13 +684,7 @@ export function FieldDataCollector({
             )}
             <FieldObservationList
               measurements={sessionState.measurements}
-              onDelete={async (id) => {
-                // Delete from IndexedDB
-                try {
-                  const { deleteObservation } = await import('@/lib/offline/fieldBookDB')
-                  await deleteObservation(id)
-                } catch {}
-              }}
+              onSupersede={handleSupersedeMeasurement}
             />
           </div>
         )}

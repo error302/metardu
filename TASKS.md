@@ -64,3 +64,52 @@ first-visit-per-region and the connection quality set the floor.
 
 - [ ] Send the client-ready package link by email/WhatsApp from the Deliver
       stage (package route already returns a 7-day signed URL).
+
+## P4 — Guided demo presentation
+
+- [x] Remove the retired `/community` item from public navigation; keep the
+      `/community` redirect for existing links. Source preview verified on
+      desktop and 390 px mobile.
+- [x] Replace the demo A4 export with a jurisdiction-neutral A3 practice
+      boundary plan: title block, coordinate grid, adjusted leg schedule,
+      coordinate schedule, closure summary, scale bar, legend, and explicit
+      synthetic/uncertified notices. Focused Jest, lint, app/tests typecheck,
+      and rendered-PDF inspection passed.
+- [ ] Obtain an operator acceptance of the new PDF download from a normal
+      browser before the next production promotion.
+
+## P5 — Palette system investigation
+
+- [x] Audit the existing CSS variables, Tailwind theme, light/dark usage, and
+      high-traffic surfaces before proposing tokens.
+- [x] Propose 2–3 accessible palette directions with semantic roles, not ad-hoc
+      page colors. Preserve sufficient contrast and a restrained accent system.
+- [x] Apply Graphite Copper Survey through semantic surface/ink/brand/survey
+      tokens, preserve the shadcn aliases, and verify demo, landing,
+      marketplace, mobile, and field mode. Demo WCAG A/AA browser audit: zero
+      violations.
+
+## P6 — Preserve field observations through supersession
+
+- [x] Replace the collector's silent delete with an operator/reason
+      supersession flow and an inline explanation that the original remains in
+      the field record.
+- [x] Exclude superseded observations from active work while retaining their
+      raw content and original delivery hash. Pending totals include
+      unacknowledged supersessions.
+- [x] Record supersession idempotently in `observation_batches.quality_metadata`
+      and return it in the delivery receipt without rewriting
+      `survey_observations`.
+- [x] Verify 60 focused field tests plus app/tests typechecks. Actual device,
+      authenticated browser, and production-server acceptance remain open.
+
+## P7 — Regulatory and CORS claim accuracy
+
+- [x] Present `1:5000` as a configurable screening/practice target, not a
+      universal Survey Regulations minimum. Regulation 97 is limited to plan
+      certificate context in current code and guidance.
+- [x] Describe CORS as corrections/reference services that require provider,
+      datum, correction-age, coverage, fix and independent-control verification;
+      removed blanket accuracy, approval and centimetre-level guarantees.
+- [x] Traverse/onboarding tests and app/tests typechecks pass. Current authority
+      requirements still need a reviewed, versioned jurisdiction pack.

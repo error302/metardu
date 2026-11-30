@@ -4,20 +4,21 @@
  */
 
 import { describe, it, expect } from '@jest/globals'
-import { openDB } from 'idb'
-import type { OfflineRoadFieldPlan } from '../fieldBookDB'
+import type { OfflineObservation, OfflineRoadFieldPlan } from '../fieldBookDB'
+
+const mockDb = {
+  put: jest.fn().mockResolvedValue(undefined),
+  getAllFromIndex: jest.fn().mockResolvedValue([]),
+  getAll: jest.fn().mockResolvedValue([]),
+  delete: jest.fn().mockResolvedValue(undefined),
+  get: jest.fn().mockResolvedValue(null),
+}
 
 jest.mock('idb', () => ({
-  openDB: jest.fn().mockResolvedValue({
-    put: jest.fn().mockResolvedValue(undefined),
-    getAllFromIndex: jest.fn().mockResolvedValue([]),
-    getAll: jest.fn().mockResolvedValue([]),
-    delete: jest.fn().mockResolvedValue(undefined),
-    get: jest.fn().mockResolvedValue(null),
-  }),
+  openDB: jest.fn(async () => mockDb),
 }))
 
-import { generateId, isOnline, listCachedRoadFieldPlans, upgradeFieldBookStores } from '../fieldBookDB'
+import { generateId, isOnline, listCachedRoadFieldPlans, markObservationSuperseded, supersedeObservation, upgradeFieldBookStores } from '../fieldBookDB'
 
 describe('fieldBookDB', () => {
   it('generateId produces unique strings', () => {
@@ -51,8 +52,7 @@ describe('fieldBookDB', () => {
       cachedAt: '2026-10-16T08:00:00.000Z',
     }
     const newer: OfflineRoadFieldPlan = { ...older, projectId: 'newer-road', projectName: 'Newer road', cachedAt: '2026-10-17T08:00:00.000Z' }
-    const cachedDb = { getAll: jest.fn().mockResolvedValue([older, null, { ...newer, cachedAt: 'not-a-date' }, newer]) }
-    jest.mocked(openDB).mockResolvedValueOnce(cachedDb as never)
+    mockDb.getAll.mockResolvedValueOnce([older, null, { ...newer, cachedAt: 'not-a-date' }, newer])
 
     await expect(listCachedRoadFieldPlans()).resolves.toEqual([newer, older])
   })
@@ -95,5 +95,75 @@ describe('fieldBookDB', () => {
       'roadFieldPlans',
     ])
     expect(createIndex).toHaveBeenCalledTimes(4)
+  })
+
+  it('adds attributed supersession without changing the original observation', () => {
+    const original: OfflineObservation = {
+      id: 'obs-original',
+      projectId: 'project-1',
+      surveyType: 'traverse',
+      station: 'STN-1',
+      easting: 0,
+      northing: 10,
+      createdAt: '2026-10-18T08:00:00.000Z',
+      syncedAt: null,
+    }
+
+    const updated = markObservationSuperseded(original, {
+      by: 'surveyor-1',
+      reason: 'Repeat reading accepted',
+      at: '2026-11-30T10:00:00.000Z',
+    })
+
+    expect(updated).toMatchObject({
+      id: original.id,
+      easting: 0,
+      northing: 10,
+      supersededAt: '2026-11-30T10:00:00.000Z',
+      supersededBy: 'surveyor-1',
+      supersessionReason: 'Repeat reading accepted',
+    })
+    expect(original).not.toHaveProperty('supersededAt')
+  })
+
+  it('refuses to rewrite an existing supersession', () => {
+    const original: OfflineObservation = {
+      id: 'obs-superseded',
+      projectId: 'project-1',
+      surveyType: 'traverse',
+      station: 'STN-1',
+      createdAt: '2026-10-18T08:00:00.000Z',
+      syncedAt: null,
+      supersededAt: '2026-11-30T10:00:00.000Z',
+      supersededBy: 'surveyor-1',
+      supersessionReason: 'Original correction',
+    }
+
+    expect(() => markObservationSuperseded(original, {
+      by: 'surveyor-2',
+      reason: 'Rewrite history',
+    })).toThrow('Observation is already superseded.')
+  })
+
+  it('persists the superseded record rather than deleting it', async () => {
+    const original: OfflineObservation = {
+      id: 'obs-persisted',
+      projectId: 'project-1',
+      surveyType: 'traverse',
+      station: 'STN-1',
+      createdAt: '2026-10-18T08:00:00.000Z',
+      syncedAt: null,
+    }
+    mockDb.get.mockResolvedValueOnce(original)
+    mockDb.put.mockClear()
+
+    const updated = await supersedeObservation(original.id, {
+      by: 'surveyor-1',
+      reason: 'Repeat reading accepted',
+      at: '2026-11-30T10:00:00.000Z',
+    })
+
+    expect(mockDb.put).toHaveBeenCalledWith('observations', updated)
+    expect(updated.supersededBy).toBe('surveyor-1')
   })
 })

@@ -117,7 +117,7 @@ export const STANDARD_SOURCES = {
   LEVELING_HOC: 'Basak, Chapters 5-7; Ghilani & Wolf, Chapters 5-6',
   RDM1_1_LEVEL: 'RDM 1.1 Kenya 2025, Table 5.1 — Allowable misclosure 10√K mm',
   RDM1_1_TRAVERSE: 'RDM 1.1 Kenya 2025, Table 2.4 — Accuracy Classification',
-  KENYA_SURVEY_REG: 'Kenya Survey Regulations 1994, Cap 299, Regulation 97',
+  KENYA_SURVEY_REG: 'Kenya Survey Regulations 1994 — declare the applicable regulation; Regulation 97 applies to plan certificates',
   COGO_INVERSE: 'Basak, Chapter 10; Ghilani & Wolf, Chapter 12 — Inverse computation',
   COGO_POLAR: 'Basak, Chapter 10; Ghilani & Wolf, Chapter 12 — Forward (Polar) computation',
 } as const;

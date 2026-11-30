@@ -2,24 +2,24 @@
 import { db } from '@/lib/db'
 import { logAuditEvent } from '@/lib/enterprise/auditTrail'
 import { recordOfflineObservation } from '../observationCaptureServer'
-import { offlineObservationSchema, offlineObservationInputHash, offlineObservationSource } from '../observationCapture'
+import { fieldObservationHash, offlineObservationSchema, offlineObservationInputHash, offlineObservationSource } from '../observationCapture'
 
 jest.mock('@/lib/db',()=>({db:{transaction:jest.fn()}}))
 jest.mock('@/lib/enterprise/auditTrail',()=>({logAuditEvent:jest.fn().mockResolvedValue('audit')}))
 const actor='11111111-1111-4111-8111-111111111111',project='22222222-2222-4222-8222-222222222222',observationId='33333333-3333-4333-8333-333333333333',batchId='44444444-4444-4444-8444-444444444444'
 const input={id:'obs-device-01',projectId:project,surveyType:'traverse',station:'STN-1',foresight:'RD1',easting:0,northing:10,elevation:0,horizontalDistance:0,bearingDeg:0,bearingMin:0,bearingSec:0,notes:'METARDU_POINT_ID=RD1',createdAt:'2026-10-18T08:00:00.000Z',syncedAt:null}
-let allowed=true,previous:Record<string,unknown>|null=null,skip=''
+let allowed=true,previous:Record<string,unknown>|null=null,skip='',storedRows:Record<string,unknown>[]=[]
 const query=jest.fn(async(sql:string,params?:unknown[])=>{
   if(sql.includes('lock_project_for_read'))return {rows:[{user_id:actor}]}
   if(sql.includes('field_observation_project_access'))return {rows:[{allowed}]}
   if(sql.includes('FROM observation_batches'))return {rows:previous?[previous]:[]}
   if(sql.includes('FROM project_reference_systems'))return {rows:[]}
-  if(sql.includes('FROM survey_observations'))return {rows:[]}
+  if(sql.includes('FROM survey_observations'))return {rows:storedRows}
   if(sql.includes('INSERT INTO survey_observations'))return {rows:skip==='observation'?[]:[{id:observationId,project_id:project,client_id:input.id,elevation:0,observed_at:new Date(input.createdAt)}]}
   if(sql.includes('INSERT INTO observation_batches'))return {rows:skip==='capture'?[]:[{id:String(params?.[0])}]}
   return {rows:[]}
 })
-beforeEach(()=>{allowed=true;previous=null;skip='';query.mockClear();jest.mocked(logAuditEvent).mockClear();jest.mocked(db.transaction).mockImplementation(async work=>work({query} as never))})
+beforeEach(()=>{allowed=true;previous=null;skip='';storedRows=[];query.mockClear();jest.mocked(logAuditEvent).mockClear();jest.mocked(db.transaction).mockImplementation(async work=>work({query} as never))})
 test('records raw observations and their capture atomically without inventing reviewed points or reference data',async()=>{
   const result=await recordOfflineObservation(actor,input)
   expect(result).toMatchObject({ok:true,id:input.id,observationId,replayed:false,fieldVerified:false})
@@ -93,4 +93,41 @@ test('ambiguous legacy receipt keys refuse delivery rather than selecting an arb
   query.mockImplementation(async(sql,params)=>sql.includes('FROM observation_batches')?{rows:[{id:batchId},{id:batchId}]}:normal(sql,params))
   try{await expect(recordOfflineObservation(actor,input)).rejects.toMatchObject({statusCode:409})}
   finally{query.mockImplementation(normal)}
+})
+
+test('a delivered raw capture records an attributed supersession without rewriting the observation',async()=>{
+  const stored={id:observationId,project_id:project,client_id:input.id}
+  const inputHash=offlineObservationInputHash(input)
+  previous={id:batchId,created_by:actor,quality_metadata:{
+    kind:'offline_field_observation',inputHash,observationId,storedObservationHash:fieldObservationHash(stored),raw:offlineObservationSource(input),
+  }}
+  storedRows=[stored]
+  const supersededAt='2026-11-30T10:00:00.000Z'
+  const reason='Repeat reading accepted for office review'
+
+  const result=await recordOfflineObservation(actor,{...input,supersededAt,supersededBy:actor,supersessionReason:reason})
+
+  expect(result).toMatchObject({ok:true,id:input.id,inputHash,replayed:true,supersession:{at:supersededAt,by:actor,reason}})
+  const update=query.mock.calls.find(([sql])=>sql.includes('UPDATE observation_batches'))
+  expect(update).toBeDefined()
+  const metadata=JSON.parse(String(update?.[1]?.[0])) as {raw?:Record<string,unknown>;supersessions?:unknown[]}
+  expect(metadata.raw).not.toHaveProperty('supersededAt')
+  expect(metadata.supersessions).toEqual([{at:supersededAt,by:actor,reason}])
+  expect(query.mock.calls.some(([sql])=>sql.includes('UPDATE survey_observations')||sql.includes('INSERT INTO survey_observations'))).toBe(false)
+  expect(logAuditEvent).toHaveBeenCalledWith(expect.objectContaining({action:'supersede'}),expect.anything())
+})
+
+test('replaying the same supersession is idempotent and writes no second audit event',async()=>{
+  const stored={id:observationId,project_id:project,client_id:input.id}
+  const supersession={at:'2026-11-30T10:00:00.000Z',by:actor,reason:'Repeat reading accepted for office review'}
+  previous={id:batchId,created_by:actor,quality_metadata:{
+    kind:'offline_field_observation',inputHash:offlineObservationInputHash(input),observationId,storedObservationHash:fieldObservationHash(stored),supersessions:[supersession],
+  }}
+  storedRows=[stored]
+
+  const result=await recordOfflineObservation(actor,{...input,supersededAt:supersession.at,supersededBy:supersession.by,supersessionReason:supersession.reason})
+
+  expect(result).toMatchObject({replayed:true,supersession})
+  expect(query.mock.calls.some(([sql])=>sql.includes('UPDATE observation_batches'))).toBe(false)
+  expect(logAuditEvent).not.toHaveBeenCalled()
 })

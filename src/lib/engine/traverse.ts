@@ -2,7 +2,7 @@
  * Calculation standard: N.N. Basak — Surveying and Levelling
  * Source: N.N. Basak, Surveying and Levelling, Chapters 10-11
  * Source: Ghilani & Wolf, Elementary Surveying 16th Ed., Chapters 10, 12
- * Source: Survey Regulations 1994, Cap 299, Regulation 97
+ * Precision defaults below are screening targets, not statutory minima.
  * - No intermediate rounding
  * - Full floating point precision throughout
  * - Round only at final display layer
@@ -14,9 +14,9 @@
 import { NamedPoint2D, TraverseResult, TraverseLeg } from './types';
 import { toRadians, bearingToString } from './angles';
 
-// Kenya Survey Regulations 1994 - Traverse precision standards
+// Screening defaults only. A project must declare its applicable tolerance.
 export const TRAVERSE_PRECISION_STANDARDS = {
-  cadastral: 5000,      // 1:5000 minimum — Kenya Survey Regulations 1994
+  cadastral: 5000,      // 1:5000 screening target; not a universal legal minimum
   engineering: 3000,    // 1:3000 minimum
   topographic: 1000,   // 1:1000 minimum
   geodetic: 10000,     // 1:10000 minimum
@@ -38,11 +38,11 @@ export function angularClosureTolerance(stationCount: number): number {
 }
 
 /**
- * Evaluates whether a traverse meets the minimum precision for the given survey type.
+ * Evaluates whether a traverse meets the configured screening target.
  * @param linearMisclosure - Total linear misclosure in metres
  * @param perimeter - Total traverse perimeter in metres
  * @param surveyType - Must match one of the 8 locked survey types
- * @returns precision ratio (e.g. 5000 means 1:5000), and whether it meets the standard
+ * @returns precision ratio (e.g. 5000 means 1:5000), and whether it meets the screening target
  */
 export function evaluateTraverseClosure(
   linearMisclosure: number,
@@ -90,8 +90,7 @@ export interface ForwardTraverseResult {
 /**
  * Classifies traverse precision based on the precision ratio.
  * ratio = perimeter / linearMisclosure (e.g. 5000 means 1:5000)
- * Source: Kenya Survey Regulations 1994, Regulation 97
- * Source: RDM 1.1 Kenya 2025, Table 2.4
+ * Grade bands are presentation guides, not jurisdiction-specific acceptance.
  * FIXED: Previous version incorrectly compared ratio against 1/N (reciprocals),
  * causing ALL traverses to be graded 'excellent'. The ratio is already a large
  * number (e.g. 5000 for 1:5000), not a small fraction.

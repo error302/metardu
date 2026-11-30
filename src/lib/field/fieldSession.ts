@@ -13,6 +13,7 @@ import { logger } from '@/lib/logger'
 import { readFieldPointId } from '@/lib/field/pointIds'
 import { assertProjectedCrs, transformPoint, WGS84_CRS } from '@/lib/spatial/projectCrs'
 import { hasAcknowledgedFieldObservation } from './observationReceipt'
+import type { ObservationSupersession } from '@/lib/offline/fieldBookDB'
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -342,7 +343,8 @@ class FieldSession {
       const failedCount = result.failed || 0
 
       const recorded=await getObservations(this.state.projectId)
-      const receiptIds=await Promise.all(recorded.filter(obs=>obs.projectId===this.state.projectId).map(async obs=>await hasAcknowledgedFieldObservation(obs)?obs.id:null))
+      const projectRecords=recorded.filter(obs=>obs.projectId===this.state.projectId)
+      const receiptIds=await Promise.all(projectRecords.map(async obs=>await hasAcknowledgedFieldObservation(obs)?obs.id:null))
       const acknowledged=new Set(receiptIds.filter((id):id is string=>id!==null))
       // Read exact durable acknowledgements for this project. A global count
       // cannot label another capture or a newly collected point delivered.
@@ -354,7 +356,7 @@ class FieldSession {
       this.setState({
         isSyncing: false,
         measurements,
-        pendingSyncCount: measurements.filter(m=>!m.synced).length,
+        pendingSyncCount: projectRecords.filter(obs=>!acknowledged.has(obs.id)).length,
         lastSyncAt: syncedCount>0?Date.now():this.state.lastSyncAt,
         syncMessage:result.errors?.[0]??(result.deferred?'Some device records are waiting for retry or review. Original readings remain on this device.':null),
         isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
@@ -367,6 +369,20 @@ class FieldSession {
     }
   }
 
+  /** Preserve a field observation as superseded and remove it from active work. */
+  async supersedeMeasurement(id: string, change: ObservationSupersession): Promise<void> {
+    if (!this.state.measurements.some(measurement => measurement.id === id)) {
+      throw new Error('Measurement not found in the active session.')
+    }
+    const { supersedeObservation } = await import('@/lib/offline/fieldBookDB')
+    await supersedeObservation(id, change)
+    this.setState({
+      measurements: this.state.measurements.filter(measurement => measurement.id !== id),
+      pendingSyncCount: Math.max(1, this.state.pendingSyncCount),
+      syncMessage: 'Original observation preserved. Sync to record the supersession.',
+    })
+  }
+
   /**
    * Load existing measurements from IndexedDB (for session resume).
    */
@@ -374,7 +390,14 @@ class FieldSession {
     try {
       const { getObservations } = await import('@/lib/offline/fieldBookDB')
       const observations = await getObservations(this.state.projectId)
-      const measurements: FieldMeasurement[] = await Promise.all(observations.map(async(obs) => ({
+      // Superseded observations stay in IndexedDB for audit/sync receipts but
+      // must not reappear as active measurements in a resumed session.
+      const acknowledgements = new Map(await Promise.all(observations.map(async observation => [
+        observation.id,
+        await hasAcknowledgedFieldObservation(observation),
+      ] as const)))
+      const activeObservations = observations.filter(observation => !observation.supersededAt)
+      const measurements: FieldMeasurement[] = activeObservations.map(obs => ({
         id: obs.id,
         timestamp: new Date(obs.createdAt).getTime(),
         pointId: obs.pointId??readFieldPointId(obs.notes),
@@ -393,11 +416,11 @@ class FieldSession {
         fixQuality:receiverFixLabel(obs.fixQuality),
         mode: (obs.surveyType as MeasurementMode) || 'traverse',
         notes: obs.notes,
-        synced: await hasAcknowledgedFieldObservation(obs),
-      })))
+        synced: acknowledgements.get(obs.id) === true,
+      }))
       this.setState({
         measurements,
-        pendingSyncCount: measurements.filter(m => !m.synced).length,
+        pendingSyncCount: observations.filter(observation => acknowledgements.get(observation.id) !== true).length,
       })
       return true
     } catch {

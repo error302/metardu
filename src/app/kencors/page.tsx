@@ -169,7 +169,7 @@ export default function KenCORSPage() {
           <h1 className="text-2xl font-bold text-[var(--text-primary)]">Kenya CORS Network</h1>
           <p className="text-sm text-[var(--text-muted)] mt-1">
             Real-time GNSS corrections via Muya CORS, AGL CORS, and Survey of Kenya KenCORS.
-            Find the nearest base station for RTK surveys.
+            Review nearby reference-station options and verify availability with the provider.
           </p>
         </div>
 
@@ -309,7 +309,7 @@ export default function KenCORSPage() {
                   <div className="bg-[var(--bg-secondary)] rounded-lg p-3 text-xs text-[var(--text-secondary)] mb-4 leading-relaxed">
                     <strong className="text-[var(--text-primary)]">Connection details</strong><br/>
                     Mountpoint: <code className="text-[var(--accent)]">{NETWORKS[selectedSt.network].mountpoint}</code><br/>
-                    Accuracy: {NETWORKS[selectedSt.network].accuracy}<br/>
+                    Accuracy claim (verify with the provider): {NETWORKS[selectedSt.network].accuracy}<br/>
                     {NETWORKS[selectedSt.network].notes}
                   </div>
 
@@ -331,7 +331,7 @@ export default function KenCORSPage() {
                       'Choose a network — Muya CORS has the widest coverage (25+ stations)',
                       'Register on the provider website to receive NTRIP credentials',
                       'In your data collector or controller, configure the NTRIP client with: host, port 2101, mountpoint, and your credentials',
-                      'Select your coordinate system: WGS84 for direct GPS, or Arc 1960 UTM for Kenya surveys',
+                      'Declare the project CRS and confirm the provider output datum and any required transformation; do not infer them from the CORS connection',
                     ].map((step, i) => (
                       <li key={`${step}-${i}`} className="flex gap-3">
                         <span className="w-5 h-5 rounded-full bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] text-[var(--accent)] text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">
@@ -344,7 +344,7 @@ export default function KenCORSPage() {
                   <div className="mt-4 bg-[var(--bg-secondary)] rounded-lg p-3 text-xs text-[var(--text-muted)]">
                     <strong className="text-[var(--text-secondary)]">Standard NTRIP settings:</strong><br/>
                     Host: per provider · Port: 2101 · Protocol: NTRIP v2<br/>
-                    Minimum baseline: {'<'} 30 km for {'<'}2 cm accuracy
+                    No distance threshold guarantees accuracy. Verify correction age, provider coverage, datum, fix state and an independent control check.
                   </div>
                 </div>
               )}
@@ -365,15 +365,15 @@ export default function KenCORSPage() {
             {[
               {
                 title: 'What is CORS RTK?',
-                content: 'A Continuously Operating Reference Station (CORS) is a fixed GNSS receiver that broadcasts real-time corrections to your rover via the internet (NTRIP protocol). Instead of setting up your own base station, you connect to the nearest CORS and achieve centimetre-level positioning.',
+                content: 'A Continuously Operating Reference Station (CORS) supplies GNSS observations or corrections to a rover through services such as NTRIP. A CORS connection can support RTK positioning, but it does not establish project control or guarantee accuracy. Confirm the service, reference frame, correction freshness, baseline, fix and independent check before relying on the result.',
               },
               {
                 title: 'Coordinate systems in Kenya',
-                content: 'Kenya uses Arc 1960 datum (based on Clarke 1880 ellipsoid) projected to UTM zones 36S, 37S, and 36N. Always check your data collector is set to Arc 1960 / UTM (not WGS84 UTM) for surveys that will be submitted to the Land Registry. The two datums differ by up to 200 metres — using the wrong one will cause rejection of your survey plan.',
+                content: 'Kenyan projects may use Arc 1960 or WGS 84-derived references, with projection and zone declared by the job. Use the project’s authoritative requirement and a verified transformation; do not select a datum merely because a CORS provider or map default uses it. Coordinate and datum mismatches can create large positional errors.',
               },
               {
                 title: 'Survey of Kenya requirements',
-                content: 'For cadastral surveys (boundary, subdivision), the Survey of Kenya requires that CORS stations used be approved and gazetted. Muya CORS and AGL CORS stations are gazetted. Kenya Power\'s 15 stations are currently undergoing the gazettement process with Survey of Kenya approval expected. Always confirm with your CORS provider that their network is gazetted before using it for formal cadastral work.',
+                content: 'Do not infer regulatory acceptance from this catalogue. Approval, authorization and evidence requirements depend on the survey and current authority rules. Confirm the provider’s current status and the applicable submission requirements before using any CORS service for formal work.',
               },
               {
                 title: 'Setting up NTRIP in your data collector',
@@ -381,7 +381,7 @@ export default function KenCORSPage() {
               },
               {
                 title: 'Baseline length and accuracy',
-                content: 'RTK accuracy degrades with distance from the reference station. For <2 cm horizontal: stay within 30 km. For <5 cm: within 70 km. For baselines over 50 km, consider a VRS (Virtual Reference Station) service or post-processing with RINEX data from the nearest station.',
+                content: 'Baseline length is only one error factor; this page does not guarantee an accuracy class. Check the provider’s coverage and latency, atmospheric and multipath conditions, reference frame, fix quality and project tolerance. Long or weak baselines may need a different service, independent control or post-processing with verified RINEX data.',
               },
             ].map(({ title, content }) => (
               <div key={title} className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-xl p-5">

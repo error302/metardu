@@ -1,11 +1,11 @@
 import { isExplicitPublicRoute, isWebsiteRoute, PUBLIC_SHELL_LINKS } from '../navigation-shell'
 
 describe('navigation shells', () => {
-  it('keeps workspace destinations out of the public navigation', () => {
+  it('keeps workspace and retired redirect destinations out of the public navigation', () => {
     const protectedPaths = new Set(['/dashboard', '/projects', '/map', '/fieldbook', '/equipment', '/tools', '/reports'])
     expect(PUBLIC_SHELL_LINKS.some(item => protectedPaths.has(item.href))).toBe(false)
     expect(PUBLIC_SHELL_LINKS.map(item => item.href)).toEqual([
-      '/', '/demo', '/marketplace', '/community', '/pricing',
+      '/', '/demo', '/marketplace', '/pricing',
     ])
   })
 

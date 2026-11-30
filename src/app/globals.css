@@ -33,78 +33,88 @@ h1, h2, h3 { text-wrap: balance; }
    1. DESIGN TOKENS — Ethereal Glass Theme (Premium Industrial)
    ======================================================================== */
 :root {
-  /* --- Base palette (Ethereal Glass: OLED black & heavy contrast) ---- */
-  --bg-primary: #050505;
-  --bg-secondary: #0A0A0A;
-  --bg-tertiary: #111111;
-  --bg-card: #080808;
-  --border-color: rgba(255, 255, 255, 0.08);
-  --border-hover: rgba(255, 255, 255, 0.15);
+  /* --- Graphite Copper Survey: semantic surface/ink system ------------- */
+  --surface-base: #121314;
+  --surface-raised: #1A1C1D;
+  --surface-overlay: #222427;
+  --ink: #F7F4F0;
+  --ink-secondary: #B8B2AB;
+  --ink-muted: #8D8880;
+  --line: #2B2F31;
+  --line-hover: #3E4447;
 
-  /* --- Typography ------------------------------------------------------ */
-  --text-primary: #FFFFFF;
-  --text-secondary: #A0A0A0;
-  /* #8A8A8A — WCAG 2.2 AA: 4.5:1+ against every dark surface (#050505/#080808/#111111).
-     Previously #666666 (3.28–3.54:1) failed axe color-contrast on labels, table
-     headers and footer text. Still clearly dimmer than --text-secondary #A0A0A0. */
-  --text-muted: #8A8A8A;
+  /* Action/brand copper and survey/map teal are deliberately separate. */
+  --brand: #E08A54;
+  --brand-hover: #C97340;
+  --brand-subtle: rgba(224, 138, 84, 0.14);
+  --contrast-on-accent: #201006;
+  --survey: #4FC3A1;
+  --survey-subtle: rgba(79, 195, 161, 0.14);
 
-  /* --- Accent (burnt sienna — canonical brand orange #D17B47) -------- */
-  --accent: #D17B47;
-  --accent-dim: #B35C2B;
-  --accent-subtle: rgba(209, 123, 71, 0.12);
+  /* --- Compatibility aliases consumed across existing components ------- */
+  --bg-primary: var(--surface-base);
+  --bg-secondary: var(--surface-raised);
+  --bg-tertiary: var(--surface-overlay);
+  --bg-card: var(--surface-raised);
+  --border-color: var(--line);
+  --border-hover: var(--line-hover);
+  --text-primary: var(--ink);
+  --text-secondary: var(--ink-secondary);
+  /* 4.86:1 on --surface-raised; retained for compact metadata only. */
+  --text-muted: var(--ink-muted);
+  --accent: var(--brand);
+  --accent-dim: var(--brand-hover);
+  --accent-subtle: var(--brand-subtle);
 
   /* --- Semantic -------------------------------------------------------- */
-  --success: #6EE7B7;
-  --error: #FCA5A5;
-  --warning: #FCD34D;
-  --primary-blue: #93C5FD;
+  --success: #75D8A0;
+  --error: #F98C7C;
+  --warning: #F0B65C;
+  --info: #7EB6F5;
+  --primary-blue: var(--info);
 
-  /* --- Shadows (No flat shadows, only ambient glows) ------------------ */
-  --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.4);
-  --shadow-hover: 0 8px 32px rgba(0, 0, 0, 0.6), inset 0 1px 1px rgba(255, 255, 255, 0.05);
+  /* --- Shadows: quiet elevation, not glow decoration ------------------- */
+  --shadow-card: 0 4px 18px rgba(0, 0, 0, 0.28);
+  --shadow-hover: 0 8px 24px rgba(0, 0, 0, 0.34);
 
   /* --- Component-specific aliases -------------------------------------- */
-  --card: #080808;
-  --popover: #0A0A0A;
-  --border: rgba(255, 255, 255, 0.08);
-  --popover-foreground: #FFFFFF;
+  --card: var(--surface-raised);
+  --popover: var(--surface-raised);
+  --border: var(--line);
+  --popover-foreground: var(--ink);
 
   /* ====================================================================
      shadcn/ui compatibility variables (dark theme values)
      ==================================================================== */
-  --shadcn-background: 0 0% 2%;        /* #050505 */
-  --shadcn-foreground: 0 0% 100%;       /* #FFFFFF */
-  --shadcn-card: 0 0% 3%;             /* #080808 */
-  --shadcn-card-foreground: 0 0% 100%;
-  --shadcn-popover: 0 0% 4%;          /* #0A0A0A */
-  --shadcn-popover-foreground: 0 0% 100%;
-  --shadcn-primary: 23 60% 55%;           /* #D17B47 */
-  --shadcn-primary-foreground: 0 0% 2%;
-  --shadcn-secondary: 0 0% 7%;
-  --shadcn-secondary-foreground: 0 0% 100%;
-  --shadcn-muted: 0 0% 7%;
-  --shadcn-muted-foreground: 0 0% 63%;  /* #A0A0A0 */
-  --shadcn-accent: 23 60% 55%;
-  --shadcn-accent-foreground: 0 0% 2%;
-  --shadcn-destructive: 0 95% 82%;       /* #FCA5A5 */
-  --shadcn-destructive-foreground: 0 0% 2%;
-  --shadcn-border: 0 0% 100% / 0.08;           /* rgba(255,255,255,0.08) */
-  --shadcn-input: 0 0% 100% / 0.08;
-  --shadcn-ring: 23 60% 55%;
-  --shadcn-radius: 1rem;               /* Softer squircles */
-  --shadcn-chart-1: 23 60% 55%;
-  --shadcn-chart-2: 156 73% 67%;
-  --shadcn-chart-3: 46 97% 65%;
-  --shadcn-chart-4: 212 96% 78%;
-  --shadcn-chart-5: 270 95% 75%;
+  --shadcn-background: 210 5% 7%;           /* #121314 */
+  --shadcn-foreground: 34 30% 95%;          /* #F7F4F0 */
+  --shadcn-card: 200 5% 11%;                /* #1A1C1D */
+  --shadcn-card-foreground: 34 30% 95%;
+  --shadcn-popover: 200 5% 11%;
+  --shadcn-popover-foreground: 34 30% 95%;
+  --shadcn-primary: 23 69% 60%;             /* #E08A54 */
+  --shadcn-primary-foreground: 23 68% 7%;   /* #201006 */
+  --shadcn-secondary: 216 7% 14%;           /* #222427 */
+  --shadcn-secondary-foreground: 34 30% 95%;
+  --shadcn-muted: 216 7% 14%;
+  --shadcn-muted-foreground: 32 8% 70%;     /* #B8B2AB */
+  --shadcn-accent: 23 69% 60%;
+  --shadcn-accent-foreground: 23 68% 7%;
+  --shadcn-destructive: 8 91% 73%;          /* #F98C7C */
+  --shadcn-destructive-foreground: 23 68% 7%;
+  --shadcn-border: 200 7% 18%;              /* #2B2F31 */
+  --shadcn-input: 200 7% 18%;
+  --shadcn-ring: 23 69% 60%;
+  --shadcn-radius: 1rem;
+  --shadcn-chart-1: 23 69% 60%;             /* Copper action */
+  --shadcn-chart-2: 162 49% 54%;            /* Survey teal */
+  --shadcn-chart-3: 36 83% 65%;             /* Warning */
+  --shadcn-chart-4: 212 86% 73%;            /* Info */
+  --shadcn-chart-5: 292 35% 72%;
 
   /* Border radius — consumed directly by tailwind.config.ts `borderRadius`.
-     (No unprefixed color tokens live here anymore: tailwind reads the
-     --shadcn-* HSL tokens above, and component CSS reads --accent/--bg-*
-     hex tokens above. Keeping both in the same namespace caused `--accent`
-     to be simultaneously a hex color AND hsl() components, which broke
-     .btn-primary. Decoupled as of 2026-08-14.) */
+     Colors are owned by the semantic layer above; shadcn compatibility values
+     remain separate so a variable can never be both a color and its HSL parts. */
   --radius: 1rem;
 }
 
@@ -113,55 +123,74 @@ h1, h2, h3 { text-wrap: balance; }
    Triggered by [data-theme="light"] on <html>
    ======================================================================== */
 html[data-theme="light"] {
-  --bg-primary: #FAFAF7;
-  --bg-secondary: #F2F1EC;
-  --bg-tertiary: #E8E6E0;
-  --bg-card: #FFFFFF;
-  --border-color: #E0DED8;
-  --border-hover: #C8C5BD;
+  /* Graphite Copper Survey — paper light mode. */
+  --surface-base: #F6F3EE;
+  --surface-raised: #FFFFFF;
+  --surface-overlay: #FBF9F5;
+  --ink: #1C1917;
+  --ink-secondary: #4E4841;
+  --ink-muted: #6B645B;
+  --line: #DCD6CC;
+  --line-hover: #BFB8AC;
 
-  --text-primary: #1A1816;
-  --text-secondary: #4A4540;
-  /* #6E675A — WCAG 2.2 AA: 4.5:1+ against every light surface
-     (#FFFFFF / #FAFAF7 / #F2F1EC / #E8E6E0). Previously #8A8278 was
-     only 3.57:1 on #FAFAF7 and failed axe color-contrast. */
-  --text-muted: #6E675A;
+  --brand: #B05222;
+  --brand-hover: #8F3F1A;
+  --brand-subtle: rgba(176, 82, 34, 0.12);
+  --contrast-on-accent: #FFFFFF;
+  --survey: #166453;
+  --survey-subtle: rgba(22, 100, 83, 0.12);
 
-  --accent: #B85C2E;
-  --accent-dim: #8F4324;
-  --accent-subtle: rgba(184, 92, 46, 0.1);
+  --bg-primary: var(--surface-base);
+  --bg-secondary: var(--surface-raised);
+  --bg-tertiary: var(--surface-overlay);
+  --bg-card: var(--surface-raised);
+  --border-color: var(--line);
+  --border-hover: var(--line-hover);
+  --text-primary: var(--ink);
+  --text-secondary: var(--ink-secondary);
+  /* 5.83:1 on white; compact metadata still meets WCAG 2.2 AA. */
+  --text-muted: var(--ink-muted);
+  --accent: var(--brand);
+  --accent-dim: var(--brand-hover);
+  --accent-subtle: var(--brand-subtle);
 
-  --success: #5A7551;
-  --error: #A04545;
-  --warning: #9A7340;
-  --primary-blue: #3D5A7C;
+  --success: #20794F;
+  --error: #9C3127;
+  --warning: #8F5D15;
+  --info: #315D8C;
+  --primary-blue: var(--info);
 
-  --card: #FFFFFF;
-  --popover: #FFFFFF;
-  --border: #E0DED8;
-  --popover-foreground: #1A1816;
+  --card: var(--surface-raised);
+  --popover: var(--surface-raised);
+  --border: var(--line);
+  --popover-foreground: var(--ink);
 
-  --shadow-hover: 0 2px 8px rgba(26, 24, 22, 0.06);
+  --shadow-hover: 0 2px 8px rgba(28, 25, 23, 0.07);
 
-  --shadcn-background: 60 6% 98%;
-  --shadcn-foreground: 20 14% 9%;
-  --shadcn-card: 0 0% 100%;
-  --shadcn-card-foreground: 20 14% 9%;
+  --shadcn-background: 37 31% 95%;          /* #F6F3EE */
+  --shadcn-foreground: 24 10% 10%;          /* #1C1917 */
+  --shadcn-card: 0 0% 100%;                 /* #FFFFFF */
+  --shadcn-card-foreground: 24 10% 10%;
   --shadcn-popover: 0 0% 100%;
-  --shadcn-popover-foreground: 20 14% 9%;
-  --shadcn-primary: 18 60% 45%;
+  --shadcn-popover-foreground: 24 10% 10%;
+  --shadcn-primary: 20 68% 41%;             /* #B05222 */
   --shadcn-primary-foreground: 0 0% 100%;
-  --shadcn-secondary: 60 6% 95%;
-  --shadcn-secondary-foreground: 20 14% 9%;
-  --shadcn-muted: 60 6% 95%;
-  --shadcn-muted-foreground: 30 5% 40%;
-  --shadcn-accent: 18 60% 45%;
+  --shadcn-secondary: 40 43% 97%;           /* #FBF9F5 */
+  --shadcn-secondary-foreground: 24 10% 10%;
+  --shadcn-muted: 40 43% 97%;
+  --shadcn-muted-foreground: 34 8% 39%;     /* #6B645B */
+  --shadcn-accent: 20 68% 41%;
   --shadcn-accent-foreground: 0 0% 100%;
-  --shadcn-destructive: 0 50% 45%;
+  --shadcn-destructive: 5 60% 38%;          /* #9C3127 */
   --shadcn-destructive-foreground: 0 0% 100%;
-  --shadcn-border: 60 4% 86%;
-  --shadcn-input: 60 4% 86%;
-  --shadcn-ring: 18 60% 45%;
+  --shadcn-border: 37 19% 83%;              /* #DCD6CC */
+  --shadcn-input: 37 19% 83%;
+  --shadcn-ring: 20 68% 41%;
+  --shadcn-chart-1: 20 68% 41%;
+  --shadcn-chart-2: 167 64% 24%;
+  --shadcn-chart-3: 35 74% 32%;
+  --shadcn-chart-4: 211 48% 37%;
+  --shadcn-chart-5: 292 28% 47%;
 }
 
 /* ========================================================================
@@ -172,33 +201,49 @@ html[data-theme="light"] {
    dark palette to the .auth-page root so the auth flow always renders.
    ======================================================================== */
 .auth-page {
-  --bg-primary: #050505;
-  --bg-secondary: #0A0A0A;
-  --bg-tertiary: #111111;
-  --bg-card: #080808;
-  --border-color: rgba(255, 255, 255, 0.08);
-  --border-hover: rgba(255, 255, 255, 0.15);
+  /* Auth stays dark even when the saved preference is light or field mode. */
+  --surface-base: #121314;
+  --surface-raised: #1A1C1D;
+  --surface-overlay: #222427;
+  --ink: #F7F4F0;
+  --ink-secondary: #B8B2AB;
+  --ink-muted: #8D8880;
+  --line: #2B2F31;
+  --line-hover: #3E4447;
 
-  --text-primary: #FFFFFF;
-  --text-secondary: #A0A0A0;
-  --text-muted: #8A8A8A;
+  --brand: #E08A54;
+  --brand-hover: #C97340;
+  --brand-subtle: rgba(224, 138, 84, 0.14);
+  --contrast-on-accent: #201006;
+  --survey: #4FC3A1;
+  --survey-subtle: rgba(79, 195, 161, 0.14);
 
-  --accent: #D17B47;
-  --accent-dim: #B35C2B;
-  --accent-subtle: rgba(209, 123, 71, 0.12);
+  --bg-primary: var(--surface-base);
+  --bg-secondary: var(--surface-raised);
+  --bg-tertiary: var(--surface-overlay);
+  --bg-card: var(--surface-raised);
+  --border-color: var(--line);
+  --border-hover: var(--line-hover);
+  --text-primary: var(--ink);
+  --text-secondary: var(--ink-secondary);
+  --text-muted: var(--ink-muted);
+  --accent: var(--brand);
+  --accent-dim: var(--brand-hover);
+  --accent-subtle: var(--brand-subtle);
 
-  --success: #6EE7B7;
-  --error: #FCA5A5;
-  --warning: #FCD34D;
-  --primary-blue: #93C5FD;
+  --success: #75D8A0;
+  --error: #F98C7C;
+  --warning: #F0B65C;
+  --info: #7EB6F5;
+  --primary-blue: var(--info);
 
-  --shadow-card: 0 4px 24px rgba(0, 0, 0, 0.4);
-  --shadow-hover: 0 8px 32px rgba(0, 0, 0, 0.6), inset 0 1px 1px rgba(255, 255, 255, 0.05);
+  --shadow-card: 0 4px 18px rgba(0, 0, 0, 0.28);
+  --shadow-hover: 0 8px 24px rgba(0, 0, 0, 0.34);
 
-  --card: #080808;
-  --popover: #0A0A0A;
-  --border: rgba(255, 255, 255, 0.08);
-  --popover-foreground: #FFFFFF;
+  --card: var(--surface-raised);
+  --popover: var(--surface-raised);
+  --border: var(--line);
+  --popover-foreground: var(--ink);
   color-scheme: dark;
 }
 
@@ -344,61 +389,70 @@ html.theme-crossfade *::after {
 html.field-mode,
 html[data-theme="field"] {
   /* --- Base palette (pure white for direct sunlight) ------------------- */
-  --bg-primary: #FFFFFF;
-  --bg-secondary: #F5F5F5;
-  --bg-tertiary: #EBEBEB;
-  --bg-card: #FFFFFF;
-  --border-color: #000000;
-  --border-hover: #333333;
+  --surface-base: #FFFFFF;
+  --surface-raised: #FFFFFF;
+  --surface-overlay: #F5F5F5;
+  --ink: #000000;
+  --ink-secondary: #1A1A1A;
+  --ink-muted: #4A4A4A;
+  --line: #000000;
+  --line-hover: #333333;
 
-  /* --- Typography (pure black for maximum contrast — 21:1) ------------- */
-  --text-primary: #000000;
-  --text-secondary: #1A1A1A;
-  --text-muted: #4A4A4A;
+  /* Orange is sunlight-visible, but black-on-orange gives 7.36:1. */
+  --brand: #FF6B00;
+  --brand-hover: #CC5500;
+  --brand-subtle: rgba(255, 107, 0, 0.18);
+  --contrast-on-accent: #000000;
+  --survey: #006600;
+  --survey-subtle: rgba(0, 102, 0, 0.12);
 
-  /* --- Accent (bright orange — visible in sunlight) ------------------- */
-  --accent: #FF6B00;
-  --accent-dim: #CC5500;
-  --accent-subtle: rgba(255, 107, 0, 0.15);
+  --bg-primary: var(--surface-base);
+  --bg-secondary: var(--surface-raised);
+  --bg-tertiary: var(--surface-overlay);
+  --bg-card: var(--surface-raised);
+  --border-color: var(--line);
+  --border-hover: var(--line-hover);
+  --text-primary: var(--ink);
+  --text-secondary: var(--ink-secondary);
+  --text-muted: var(--ink-muted);
+  --accent: var(--brand);
+  --accent-dim: var(--brand-hover);
+  --accent-subtle: var(--brand-subtle);
 
-  /* --- Semantic (darker shades for outdoor readability) --------------- */
   --success: #006600;
   --warning: #CC6600;
   --error: #CC0000;
-  --primary-blue: #0a3a6c;
+  --info: #0A3A6C;
+  --primary-blue: var(--info);
 
-  /* --- Shadows (dark borders instead of glows) ------------------------ */
   --shadow-card: none;
   --shadow-hover: 0 2px 8px rgba(0, 0, 0, 0.2);
 
-  /* --- Component-specific aliases ------------------------------------ */
-  --card: #FFFFFF;
-  --popover: #F5F5F5;
-  --border: #000000;
-  --popover-foreground: #000000;
+  --card: var(--surface-raised);
+  --popover: var(--surface-overlay);
+  --border: var(--line);
+  --popover-foreground: var(--ink);
 
-  /* --- shadcn/ui compatibility variables (field theme) ---------------- */
   --shadcn-background: 0 0% 100%;
   --shadcn-foreground: 0 0% 0%;
   --shadcn-card: 0 0% 100%;
   --shadcn-card-foreground: 0 0% 0%;
   --shadcn-popover: 0 0% 96%;
   --shadcn-popover-foreground: 0 0% 0%;
-  --shadcn-primary: 28 100% 50%;
-  --shadcn-primary-foreground: 0 0% 100%;
-  --shadcn-secondary: 0 0% 92%;
+  --shadcn-primary: 25 100% 50%;          /* #FF6B00 */
+  --shadcn-primary-foreground: 0 0% 0%;   /* black on orange */
+  --shadcn-secondary: 0 0% 96%;
   --shadcn-secondary-foreground: 0 0% 0%;
-  --shadcn-muted: 0 0% 92%;
+  --shadcn-muted: 0 0% 96%;
   --shadcn-muted-foreground: 0 0% 29%;
-  --shadcn-accent: 28 100% 50%;
-  --shadcn-accent-foreground: 0 0% 100%;
-  --shadcn-destructive: 0 84% 40%;
+  --shadcn-accent: 25 100% 50%;
+  --shadcn-accent-foreground: 0 0% 0%;
+  --shadcn-destructive: 0 100% 40%;       /* #CC0000 */
   --shadcn-destructive-foreground: 0 0% 100%;
   --shadcn-border: 0 0% 0%;
   --shadcn-input: 0 0% 0%;
-  --shadcn-ring: 28 100% 50%;
+  --shadcn-ring: 25 100% 50%;
 
-  /* --- Force heavier font weight for sunlight readability ------------- */
   font-weight: 500;
   color-scheme: light;
 }
@@ -854,7 +908,8 @@ html.field-mode small {
   }
 
   .btn-primary {
-    @apply btn text-[var(--bg-primary)];
+    @apply btn;
+    color: var(--contrast-on-accent);
     background: var(--accent);
     font-weight: 600;
   }
@@ -901,7 +956,7 @@ html.field-mode small {
   .card {
     @apply bg-[var(--bg-card)] border border-[var(--border-color)];
     border-radius: 1.5rem;
-    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.05), 0 4px 24px rgba(0, 0, 0, 0.4);
+    box-shadow: var(--shadow-card);
     overflow-x: clip;
     overflow-y: hidden;
     transition: all 0.5s cubic-bezier(0.32, 0.72, 0, 1);

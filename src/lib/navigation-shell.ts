@@ -103,7 +103,6 @@ export const PUBLIC_SHELL_LINKS: PrimaryNavItem[] = [
   { href: '/', label: 'Home' },
   { href: '/demo', label: 'Product demo' },
   { href: '/marketplace', label: 'Marketplace' },
-  { href: '/community', label: 'Community' },
   { href: '/pricing', label: 'Pricing' },
 ]
 

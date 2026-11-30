@@ -86,8 +86,8 @@ For demonstrating METARDU to licensed surveyors, follow this 5-step unauthentica
 2. **Step 2: Mathematical Computation & EDM Reduction (`/demo?step=compute`)**:
    - Inspect Bowditch adjustment table.
    - Click "View Calculation" to inspect atmospheric ppm correction, curvature & refraction, grid scale factor, angular closure ($60''\sqrt{n}$), and linear misclosure ($e = \sqrt{\Delta E^2 + \Delta N^2}$).
-3. **Step 3: Statutory QA Verification (`/demo?step=qa`)**:
-   - Verify Bowditch precision ratio exceeds Kenya Survey Regulations 1994 Regulation 97 threshold ($1:5,000$ for Class B/C cadastral; $1:10,000$ for geodetic).
+3. **Step 3: Screening QA Verification (`/demo?step=qa`)**:
+   - Compare the Bowditch precision ratio with the demo's declared $1:5,000$ screening target. This is a configurable practice check, not a statutory minimum or Regulation 97 certification; the applicable job tolerance must be declared separately.
 4. **Step 4: Vector CAD Canvas & Coordinate Plan (`/demo?step=cad`)**:
    - Inspect interactive SVG/Canvas deed plan with beacon coordinates (`MB1` through `MB5`), boundary line bearings, distances, and neatline title block.
 5. **Step 5: Finished Professional Deliverables (`/demo?step=deliverables`)**:
