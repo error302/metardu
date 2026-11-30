@@ -357,7 +357,7 @@ export const CaptureContent = memo(function CaptureContent({
             <button
               type="button"
               onClick={() => ctx.toggleMeasure('none')}
-              className="shrink-0 rounded-md border border-white/10 px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-white/25"
+              className="shrink-0 rounded-md border border-white/10 px-3 py-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-white/25 hover:text-[var(--text-primary)] min-h-[44px]"
             >
               Clear
             </button>
@@ -748,7 +748,7 @@ export const LayersContent = memo(function LayersContent() {
           type="range" min={0} max={1} step={0.05}
           value={layerOpacity}
           onChange={(e) => handleOpacityChange(parseFloat(e.target.value))}
-          className="flex-1 h-1 accent-[#D17B47] cursor-pointer"
+          className="flex-1 h-11 accent-[#D17B47] cursor-pointer"
           aria-label="Layer opacity"
         />
         <span className="text-[10px] text-[var(--text-muted)] font-mono w-8 text-right">{Math.round(layerOpacity * 100)}%</span>
@@ -819,9 +819,9 @@ export const ExportContent = memo(function ExportContent() {
       <SectionLabel>Export Format</SectionLabel>
       <div className="grid grid-cols-3 gap-1 mt-1">
         {(['GeoJSON','KML','DXF','WKT'] as const).map(fmt => (
-          <button key={fmt} onClick={() => exportFeatures(fmt)} className="px-2 py-1.5 rounded-lg border border-white/[0.06] text-[10px] font-medium text-[var(--text-secondary)] hover:bg-white/[0.04] hover:text-[var(--text-primary)] transition-all">{fmt}</button>
+          <button key={fmt} onClick={() => exportFeatures(fmt)} className="min-h-[44px] rounded-lg border border-white/[0.06] px-2 text-xs font-medium text-[var(--text-secondary)] transition-all hover:bg-white/[0.04] hover:text-[var(--text-primary)]">{fmt}</button>
         ))}
-        <button onClick={() => exportFeatures('LandXML')} className="col-span-2 px-2 py-1.5 rounded-lg border border-white/[0.06] text-[10px] font-medium text-[var(--text-secondary)] hover:bg-white/[0.04] hover:text-[var(--text-primary)] transition-all">LandXML</button>
+        <button onClick={() => exportFeatures('LandXML')} className="col-span-2 min-h-[44px] rounded-lg border border-white/[0.06] px-2 text-xs font-medium text-[var(--text-secondary)] transition-all hover:bg-white/[0.04] hover:text-[var(--text-primary)]">LandXML</button>
       </div>
 
       <SectionLabel>Current map</SectionLabel>

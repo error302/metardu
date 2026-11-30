@@ -230,6 +230,20 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
   const [canFinishPath, setCanFinishPath] = useState(false)
   const toolRequest = useRef(0)
   const finishPath = useCallback(() => { activePath.current?.finishIfReady() }, [])
+  /**
+   * The sketch UI finishes an area with a double tap, so OpenLayers'
+   * DoubleClickZoom must stand down while a draw or measure interaction is
+   * live — otherwise finishing a boundary zooms the map instead. Touch and
+   * pointer users get the same protection.
+   */
+  const setDoubleClickZoomActive = useCallback((map: Map | null, enabled: boolean) => {
+    if (!map) return
+    void import('ol/interaction/DoubleClickZoom').then(({ default: DoubleClickZoom }) => {
+      map.getInteractions().forEach(interaction => {
+        if (interaction instanceof DoubleClickZoom) interaction.setActive(enabled)
+      })
+    }).catch(() => undefined)
+  }, [])
   const removeDrawInteraction = useCallback(() => {
     activeSketch.current?.reset()
     activeSketch.current = null
@@ -241,7 +255,8 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
       setCanFinishPath(false)
     }
     p.mapInstance.current?.removeInteraction(draw)
-  }, [p.mapInstance, p.drawInteractionRef])
+    void setDoubleClickZoomActive(p.mapInstance.current, true)
+  }, [p.mapInstance, p.drawInteractionRef, setDoubleClickZoomActive])
   const removeMeasureInteraction = useCallback(() => {
     const draw = p.measureInteractionRef.current
     if (!draw) return
@@ -251,7 +266,8 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
       setCanFinishPath(false)
     }
     p.mapInstance.current?.removeInteraction(draw)
-  }, [p.mapInstance, p.measureInteractionRef])
+    void setDoubleClickZoomActive(p.mapInstance.current, true)
+  }, [p.mapInstance, p.measureInteractionRef, setDoubleClickZoomActive])
   /**
    * Drop whichever geometry-editing interaction is active. Editing modes are
    * exclusive: dragging a whole feature while vertex handles are live would
@@ -315,6 +331,8 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
       ? new PathDraw({ source, type: geomType, style }, setCanFinishPath)
       : null
     const draw = path ?? new Draw({ source, type: geomType, style })
+    // Double tap now means "finish the sketch", never "zoom in".
+    void setDoubleClickZoomActive(p.mapInstance.current, false)
     if (path) {
       activePath.current = path
       activeSketch.current = attachSketchHistory(path, setSketchHistory)
@@ -568,6 +586,7 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
     map.addInteraction(draw)
     p.measureInteractionRef.current = draw
     activePath.current = draw
+    void setDoubleClickZoomActive(map, false)
     p.setMeasureMode(mode)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.drawMode, p.editMode, p.measureMode, epsg, p.setSaveMsg, removeDrawInteraction, removeMeasureInteraction])

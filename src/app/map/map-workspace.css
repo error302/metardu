@@ -248,8 +248,9 @@
 
 .map-workspace .map-mobile-tool-bar {
   display: grid;
-  grid-template-columns: repeat(6, minmax(44px, 1fr));
-  overflow-x: auto;
+  /* Seven buttons (six categories + Hide) fit a 360 px viewport with no
+     horizontal scroll: 7 x 44 px + 8 px padding = 316 px. */
+  grid-template-columns: repeat(7, minmax(44px, 1fr));
   align-items: center;
   gap: 0;
   padding: 4px;
@@ -637,6 +638,32 @@
     min-width: 44px;
     min-height: 44px;
   }
+  /* Every edge-anchored map control meets the 44 px mobile minimum: the
+     pan/GPS/print cluster, stakeout HUD controls and the gesture/fullscreen
+     locks are operated one-handed in the field. */
+  .map-pan-lock,
+  .map-gps-toggle,
+  .map-print-button,
+  .map-stakeout-icon-btn,
+  .map-stakeout-gps-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  /* Phones tuck the page under the browser gesture bar; controls anchored to
+     the workspace edges must clear it. */
+  .map-workspace .map-status-strip {
+    inset: auto 0 calc(var(--map-bottom-clearance) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px));
+  }
+  .map-workspace .map-mobile-tool-bar {
+    padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px));
+  }
+  .map-workspace .map-mobile-tool-panel {
+    right: calc(8px + env(safe-area-inset-right, 0px));
+  }
+  .map-workspace .map-navigation-dock {
+    right: calc(12px + env(safe-area-inset-right, 0px));
+  }
   .map-status-strip {
     min-height: 48px;
     gap: 4px;
@@ -654,21 +681,25 @@
   }
   .map-workspace .map-offline-download {
     bottom: calc(var(--map-bottom-clearance) + 64px);
-    right: 60px;
+    right: calc(60px + env(safe-area-inset-right, 0px));
   }
   .map-workspace .map-gesture-lock {
     bottom: calc(var(--map-bottom-clearance) + 112px) !important;
     left: 8px !important;
   }
+  .map-workspace .map-fullscreen-lock {
+    bottom: calc(var(--map-bottom-clearance) + 164px) !important;
+    left: 8px !important;
+  }
   .map-workspace .ol-scale-line {
-    bottom: calc(var(--map-bottom-clearance) + var(--map-center-clearance, 0px) + 60px);
+    bottom: calc(var(--map-bottom-clearance) + env(safe-area-inset-bottom, 0px) + 84px);
     left: 50%;
     transform: translateX(-50%);
   }
   .map-workspace .ol-attribution {
-    bottom: calc(var(--map-bottom-clearance) + var(--map-center-clearance, 0px) + 60px);
-    left: 116px;
-    max-width: calc(100% - 250px);
+    bottom: calc(var(--map-bottom-clearance) + env(safe-area-inset-bottom, 0px) + 48px);
+    left: 8px;
+    max-width: calc(100% - 16px);
   }
 }
 
@@ -872,4 +903,20 @@
 /* Crosshair while placing a stakeout target on the map */
 .map-workspace .map-picking-cursor {
   cursor: crosshair;
+}
+
+/* Fullscreen field mode: the workspace fills the physical screen. In
+   fullscreen the site bottom nav is not rendered, so edge controls only need
+   to clear the device gesture bar. */
+.map-workspace:fullscreen {
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  border-radius: 0;
+}
+
+.map-workspace:fullscreen .map-status-strip {
+  inset: auto 0 calc(8px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px));
 }

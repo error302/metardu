@@ -44,6 +44,7 @@ import { MapWorkspaceHeader } from '@/app/map/components/MapWorkspaceHeader'
 import { KeyboardShortcutsHelp } from '@/app/map/components/KeyboardShortcutsHelp'
 import { MapToolDock } from '@/app/map/components/MapToolDock'
 import { MapInteractionToggle } from '@/app/map/components/MapInteractionToggle'
+import { MapFullscreenToggle } from '@/app/map/components/MapFullscreenToggle'
 import { StakeoutPanel } from '@/components/map/StakeoutPanel'
 import { IdentifyPanel, type IdentifiedFeature } from '@/app/map/components/IdentifyPanel'
 import { SnappingOptions } from '@/app/map/components/SnappingOptions'
@@ -262,6 +263,8 @@ function MapWorkspace() {
   const [stakeoutPicking, setStakeoutPicking] = useState(false)
   const [audioMuted, setAudioMuted] = useState(false)
   const [saveMsg, setSaveMsg] = useState('')
+  /** Survey-grid change awaiting the operator's in-app confirmation. */
+  const [pendingSurveyCrs, setPendingSurveyCrs] = useState<string | null>(null)
   const [offlineDialogOpen, setOfflineDialogOpen] = useState(false)
   const [showAnnotations, setShowAnnotations] = useState(false)
   const [projectSearch, setProjectSearch] = useState('')
@@ -577,24 +580,24 @@ function MapWorkspace() {
         declaredProjectCrs: null,
         selectedUnlinkedSurveyCrs: targetCrs,
       })
-      const info = describeCrs(targetCrs)
-      const confirmed = window.confirm(
-        `Switch the survey calculation grid to ${info?.name ?? targetCrs} (${targetCrs})?\n\n` +
-        'This recomputes: pointer coordinates, measure results, GNSS positions and any survey mathematics shown on this unlinked map.\n' +
-        'Raw observations are never modified — captured data keeps the CRS it was taken in.\n' +
-        'Map tiles and drawing geometry stay in EPSG:3857 (display only).',
-      )
-      if (!confirmed) return
-      setUnlinkedSurveyCrs(targetCrs)
-      setSurveyGridManuallySet(true)
-      setMeasureMode('none')
-      setMeasureResult('')
+      // Confirm in-app: a native confirm() is a desktop-ism and is blocked
+      // outright in some embedded field browsers.
+      setPendingSurveyCrs(targetCrs)
     } catch (err) {
       logger.warn('[MapClient] Rejected unsupported survey grid:', { error: err })
       setSaveMsg(err instanceof Error ? err.message : 'Choose a supported projected CRS.')
       setTimeout(() => setSaveMsg(''), 3000)
     }
   }, [schemeProjectId])
+
+  const applySurveyGridSelection = useCallback((targetCrs: string) => {
+    setUnlinkedSurveyCrs(targetCrs)
+    setSurveyGridManuallySet(true)
+    setMeasureMode('none')
+    setMeasureResult('')
+    setPendingSurveyCrs(null)
+  }, [])
+
 
   // ── Location-derived survey grid ──
   // An unlinked map should not sit on "Grid needed" when the surveyor's
@@ -995,6 +998,7 @@ function MapWorkspace() {
 
               {/* ── Mobile Gesture Lock (bottom-left, above status bar) ── */}
               <MapInteractionToggle mapInstance={mapInstance} />
+      <MapFullscreenToggle />
 
               {/* ── Snapping Options Panel (top-right, below zoom) ── */}
               <SnappingOptions
@@ -1080,6 +1084,28 @@ function MapWorkspace() {
 
         {/* Keyboard shortcuts modal (global overlay) */}
         <KeyboardShortcutsHelp />
+
+        {/* Survey-grid change confirmation (in-app dialog; replaces window.confirm,
+            which field browsers block or style as a desktop-ism) */}
+        {pendingSurveyCrs && (
+          <div className="fixed inset-0 z-[1002] flex items-center justify-center bg-black/60 p-4" role="presentation">
+            <div role="dialog" aria-modal="true" aria-labelledby="survey-grid-confirm-title" className="w-full max-w-md rounded-2xl border border-[var(--border-color)] bg-[var(--bg-primary)] p-5 shadow-2xl">
+              <h2 id="survey-grid-confirm-title" className="text-base font-semibold text-[var(--text-primary)]">Switch survey calculation grid?</h2>
+              <p className="mt-2 text-sm text-[var(--text-secondary)]">
+                Use {describeCrs(pendingSurveyCrs)?.name ?? pendingSurveyCrs} ({pendingSurveyCrs}) for this unlinked map.
+              </p>
+              <ul className="mt-3 space-y-1 list-disc pl-4 text-xs leading-relaxed text-[var(--text-muted)]">
+                <li>Recomputes pointer coordinates, measure results, GNSS positions and any survey mathematics shown on the map.</li>
+                <li>Raw observations are never modified; captured data keeps the CRS it was taken in.</li>
+                <li>Map tiles and drawing geometry stay in EPSG:3857 (display only).</li>
+              </ul>
+              <div className="mt-4 flex flex-wrap justify-end gap-2">
+                <button type="button" className="btn btn-secondary min-h-11" onClick={() => setPendingSurveyCrs(null)}>Keep current grid</button>
+                <button type="button" className="btn btn-primary min-h-11" onClick={() => applySurveyGridSelection(pendingSurveyCrs)}>Switch grid</button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Global styles */}
         <MapGlobalStyles />

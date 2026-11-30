@@ -396,7 +396,51 @@ Planned (audit first, then one design approval before implementation):
       synthetic proof is not device proof — record what still needs the
       operator's device check.
 
-Design proposals (presented 2026-12-01, pending operator approval):
+Implemented (approved 2026-12-01, same day):
+
+- [x] Map gestures: DoubleClickZoom stands down whenever a draw or measure
+      interaction is live and is restored on removal, so the UI's
+      "double-tap to close the area" instruction can never zoom instead
+      (`useMapInteractions.ts`); the mobile gesture lock now covers panning,
+      wheel zoom and double-click zoom (`MapInteractionToggle.tsx`).
+- [x] Map safe areas: `env(safe-area-inset-bottom/right)` applied on mobile
+      to the status strip, tool bar, tool panel, navigation dock and offline
+      download; attribution repositioned full-width below the scale line so
+      the two cannot overlap at 360 px.
+- [x] Map tool bar: 7 columns fit a 360 px viewport with no horizontal
+      scroll (7 x 44 px + padding = 316 px).
+- [x] Touch targets: 44 px minimum on mobile for the pan/GPS/print cluster,
+      stakeout HUD controls and the gesture/fullscreen locks; dock export
+      buttons, measure Clear and the basemap opacity slider raised to
+      touchable sizes.
+- [x] Fullscreen field mode: `MapFullscreenToggle` (mobile) expands the
+      workspace to the physical screen with safe-area-aware controls and
+      honest `fullscreenchange` state; silent, usable fallback where the
+      browser refuses fullscreen.
+- [x] CRS confirmation replaced the native `window.confirm` with an in-app
+      dialog (accessible, works in embedded field browsers).
+- [x] Checkout redesign (identical payment logic and endpoints): centered
+      header with a secure-payment line, numbered step indicator, order
+      summary rail (sticky on desktop, card on mobile) showing plan, seats,
+      billing and the server-supplied charge, payment methods as large
+      radio cards with icons and per-method server charges, wrapping plan
+      rows, 44 px seat stepper, and a mobile sticky footer carrying the
+      monthly total and the step's primary action.
+- [x] No-emoji guard: `uiGlyphGuard.test.ts` fails on any pictographic
+      emoji codepoint in shipped `src/**/*.{ts,tsx}` while allowing the
+      typographic status glyphs; currently green.
+- [x] Verification: checkout + map suites 92/92, stage/collector suites pass,
+      app and tests typechecks clean, lint clean.
+
+Remaining for P11:
+
+- [ ] Operator device acceptance on the S22 (360-412 px): map gestures under
+      drawing, fullscreen, checkout on a real phone. Browser synthetic proof
+      is not device proof.
+- [ ] Later (not yet approved as scope): EnhancedSplitLayout computation log
+      is unreachable below 768 px; stage pages' mobile audit.
+
+Design proposals (approved 2026-12-01; record kept for reference):
 
 - Mobile map (target: Google Maps-class comfort):
   1. Gestures: disable DoubleClickZoom while a draw interaction is active and

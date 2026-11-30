@@ -709,4 +709,33 @@ describe('regional checkout payment eligibility', () => {
 
     expect(await screen.findByRole('radio', { name: 'Pay with M-Pesa' })).toBeInTheDocument()
   })
+
+  it('keeps one accessible Continue action and shows the order summary with the plan total', async () => {
+    const fetchMock: FetchMock = jest.fn<Promise<Response>, [input: RequestInfo | URL, init?: RequestInit]>()
+      .mockResolvedValue(eligibilityResponse({
+        methods: [{
+          id: 'mpesa',
+          provider: 'mpesa',
+          label: 'M-Pesa',
+          chargeCurrency: 'KES',
+          chargeAmount: 2500,
+        }],
+      }))
+    global.fetch = fetchMock as unknown as typeof fetch
+    setSearchParams({ plan: 'pro', currency: 'KES', countryCode: 'KE' })
+
+    render(<CheckoutPage />)
+
+    expect(screen.getAllByRole('button', { name: 'Continue' })).toHaveLength(1)
+    const summary = screen.getByRole('complementary', { name: 'Order summary' })
+    expect(summary).toHaveTextContent('Order summary')
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+
+    expect(await screen.findByRole('radio', { name: 'Pay with M-Pesa' })).toBeInTheDocument()
+    // The server-supplied charge appears on the method card and in the order
+    // summary; both must show the server amount, not a catalog conversion.
+    expect(screen.getAllByText(/2,500/).length).toBeGreaterThanOrEqual(2)
+    // Step 2's primary action is "Review Order"; no second Continue exists.
+    expect(screen.queryAllByRole('button', { name: 'Continue' })).toHaveLength(0)
+  })
 })

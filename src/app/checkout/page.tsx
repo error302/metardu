@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useSession } from 'next-auth/react'
+import { CreditCard, Lock, ShieldCheck, Smartphone } from 'lucide-react'
 import type { CurrencyCode, PlanId } from '@/lib/subscription/catalog'
 import { PLAN_CATALOG, SUPPORTED_CURRENCIES, getTotalPrice } from '@/lib/subscription/catalog'
 import { resolveSeatSelection, MAX_SELF_SERVE_SEATS } from '@/lib/subscription/seatSelection'
@@ -353,9 +354,14 @@ function CheckoutContent() {
 
   return (
     <div className="min-h-screen">
-      <div className="max-w-4xl mx-auto px-4 py-8 md:py-10">
-        <h1 className="text-2xl md:text-3xl font-bold text-[var(--text-primary)] mb-2">Checkout</h1>
-        <p className="text-[var(--text-secondary)] mb-8">Choose a plan and complete payment.</p>
+      <div className="mx-auto w-full max-w-5xl px-4 py-8 pb-32 md:py-12">
+        <header className="mb-8">
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)] md:text-3xl">Checkout</h1>
+          <p className="mt-1.5 flex items-center gap-1.5 text-sm text-[var(--text-secondary)]">
+            <Lock className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
+            Secure payment via M-Pesa or PayPal.
+          </p>
+        </header>
 
         {requestedMethodUnavailable && (
           <div role="status" className="mb-6 rounded-lg border border-amber-700/40 bg-amber-900/10 px-4 py-3 text-sm text-amber-100">
@@ -384,14 +390,31 @@ function CheckoutContent() {
           </div>
         )}
 
-        <div className="flex gap-2 mb-8">
-          {[1, 2, 3].map((progressStep) => (
-            <div
-              key={progressStep}
-              className={`flex-1 h-2 rounded ${step >= progressStep ? 'bg-[var(--accent)]' : 'bg-[var(--bg-tertiary)]'}`}
-            />
-          ))}
-        </div>
+        <div className="grid gap-6 md:grid-cols-[1fr_320px] md:items-start">
+          <section aria-label="Checkout steps" className="min-w-0">
+            <ol className="mb-6 flex flex-wrap items-center gap-2 text-xs font-medium" aria-label="Checkout progress">
+              {(['Plan', 'Details', 'Review'] as const).map((label, index) => {
+                const value = index + 1
+                return (
+                  <li key={label} className="flex items-center gap-2">
+                    <span
+                      aria-current={step === value ? 'step' : undefined}
+                      className={`flex h-6 w-6 items-center justify-center rounded-full border text-[11px] font-semibold ${
+                        step > value
+                          ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300'
+                          : step === value
+                            ? 'border-[var(--accent)] bg-[var(--accent)] text-black'
+                            : 'border-[var(--border-color)] text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {step > value ? '✓' : value}
+                    </span>
+                    <span className={step >= value ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'}>{label}</span>
+                    {index < 2 && <span className="mx-1 h-px w-6 bg-[var(--border-color)]" aria-hidden="true" />}
+                  </li>
+                )
+              })}
+            </ol>
 
         {error && (
           <div role="alert" className="mb-6 rounded-lg border border-red-900/50 bg-red-900/10 px-4 py-3 text-sm text-red-200">
@@ -436,13 +459,13 @@ function CheckoutContent() {
                     catalogPlan.contactSales ? 'cursor-not-allowed opacity-60' : selectedPlanId === catalogPlan.id ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]' : 'border-[var(--border-color)] hover:border-[var(--border-hover)]'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-4">
-                    <div>
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                    <div className="min-w-0">
                       <div className="text-[var(--text-primary)] font-semibold text-lg">{catalogPlan.name}</div>
-                      <div className="text-[var(--text-muted)] text-sm">{catalogPlan.features.slice(0, 2).join(' • ')}</div>
+                      <div className="text-[var(--text-muted)] text-sm">{catalogPlan.features.slice(0, 2).join(' · ')}</div>
                     </div>
                     <div className="text-right">
-                      <div className="text-[var(--accent)] font-bold text-2xl">{catalogPlan.contactSales ? 'Custom' : formatMoney(getTotalPrice(catalogPlan.id, currency, catalogPlan.id === selectedPlanId ? seatCount : catalogPlan.includedSeats), currency)}</div>
+                      <div className="text-[var(--accent)] font-bold text-xl sm:text-2xl">{catalogPlan.contactSales ? 'Custom' : formatMoney(getTotalPrice(catalogPlan.id, currency, catalogPlan.id === selectedPlanId ? seatCount : catalogPlan.includedSeats), currency)}</div>
                       <div className="text-[var(--text-muted)] text-xs">{catalogPlan.contactSales ? 'Contact sales' : '/month'}</div>
                     </div>
                   </div>
@@ -458,9 +481,9 @@ function CheckoutContent() {
                     <p className="mt-1 text-xs text-[var(--text-muted)]">{plan.includedSeats} included · {formatMoney(plan.perSeatPrices[currency], currency)} per additional seat/month</p>
                   </div>
                   <div className="flex items-center gap-3">
-                    <button type="button" aria-label="Remove one seat" onClick={() => updateSeatCount(Math.max(plan.includedSeats, seatCount - 1))} disabled={seatCount <= plan.includedSeats} className="h-9 w-9 rounded-lg border border-[var(--border-color)] text-lg text-[var(--text-primary)] disabled:opacity-40">−</button>
+                    <button type="button" aria-label="Remove one seat" onClick={() => updateSeatCount(Math.max(plan.includedSeats, seatCount - 1))} disabled={seatCount <= plan.includedSeats} className="h-11 w-11 rounded-lg border border-[var(--border-color)] text-lg text-[var(--text-primary)] disabled:opacity-40">−</button>
                     <output aria-live="polite" className="min-w-8 text-center font-semibold text-[var(--text-primary)]">{seatCount}</output>
-                    <button type="button" aria-label="Add one seat" onClick={() => updateSeatCount(Math.min(MAX_SELF_SERVE_SEATS, seatCount + 1))} disabled={seatCount >= MAX_SELF_SERVE_SEATS} className="h-9 w-9 rounded-lg border border-[var(--border-color)] text-lg text-[var(--text-primary)] disabled:opacity-40">+</button>
+                    <button type="button" aria-label="Add one seat" onClick={() => updateSeatCount(Math.min(MAX_SELF_SERVE_SEATS, seatCount + 1))} disabled={seatCount >= MAX_SELF_SERVE_SEATS} className="h-11 w-11 rounded-lg border border-[var(--border-color)] text-lg text-[var(--text-primary)] disabled:opacity-40">+</button>
                   </div>
                 </div>
                 {seatCount > plan.includedSeats && <p className="mt-3 text-xs text-[var(--text-secondary)]">{seatCount - plan.includedSeats} additional seat{seatCount - plan.includedSeats === 1 ? '' : 's'} · monthly total updates below. For more than {MAX_SELF_SERVE_SEATS} seats, contact METARDU.</p>}
@@ -509,24 +532,37 @@ function CheckoutContent() {
             <fieldset className="mt-6">
               <legend className="block text-sm font-medium text-[var(--text-primary)] mb-2">Payment method</legend>
               <div className="space-y-2">
-                {paymentMethods.map((paymentMethod) => (
-                  <label
-                    key={paymentMethod.id}
-                    className={`flex items-center gap-3 p-3 rounded-lg border cursor-pointer min-h-[44px] ${
-                      method === paymentMethod.id ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]' : 'border-[var(--border-color)]'
-                    }`}
-                  >
-                    <input
-                      aria-label={`Pay with ${paymentMethod.label}`}
-                      type="radio"
-                      name="paymentMethod"
-                      value={paymentMethod.id}
-                      checked={method === paymentMethod.id}
-                      onChange={() => setMethod(paymentMethod.id)}
-                    />
-                    <span className="text-[var(--text-primary)]">{paymentMethod.label}</span>
-                  </label>
-                ))}
+                {paymentMethods.map((paymentMethod) => {
+                  const Icon = paymentMethod.id === 'mpesa' ? Smartphone : CreditCard
+                  return (
+                    <label
+                      key={paymentMethod.id}
+                      className={`flex min-h-[56px] cursor-pointer items-center gap-3 rounded-lg border p-3.5 transition-colors ${
+                        method === paymentMethod.id ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]' : 'border-[var(--border-color)] hover:border-[var(--border-hover)]'
+                      }`}
+                    >
+                      <input
+                        aria-label={`Pay with ${paymentMethod.label}`}
+                        type="radio"
+                        name="paymentMethod"
+                        value={paymentMethod.id}
+                        checked={method === paymentMethod.id}
+                        onChange={() => setMethod(paymentMethod.id)}
+                        className="accent-[var(--accent)]"
+                      />
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--bg-primary)] text-[var(--accent)]">
+                        <Icon className="h-4 w-4" aria-hidden="true" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[var(--text-primary)] font-medium">{paymentMethod.label}</span>
+                        <span className="block text-xs text-[var(--text-muted)]">
+                          {paymentMethod.id === 'mpesa' ? 'STK push to your Safaricom line' : 'Redirects to PayPal approval'}
+                          {' · '}{formatMoney(paymentMethod.chargeAmount, paymentMethod.chargeCurrency)}/month
+                        </span>
+                      </span>
+                    </label>
+                  )
+                })}
                 {availability.status === 'loading' && (
                   <p role="status" className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] px-3 py-3 text-sm text-[var(--text-secondary)]">
                     Checking available payment methods…
@@ -707,7 +743,82 @@ function CheckoutContent() {
             </button>
           </div>
         )}
+          </section>
+
+          {/* Order summary — a sticky rail on desktop, a card above the sticky
+              footer on mobile. The detailed charge breakdown stays in step 3. */}
+          <aside className="md:sticky md:top-8" aria-label="Order summary">
+            <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] p-5">
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--text-muted)]">Order summary</h2>
+              <dl className="mt-4 space-y-2.5 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-x-4">
+                  <dt className="text-[var(--text-secondary)]">Plan</dt>
+                  <dd className="font-semibold text-[var(--text-primary)]">{plan.name}</dd>
+                </div>
+                {plan.isPerSeat && (
+                  <div className="flex flex-wrap items-center justify-between gap-x-4">
+                    <dt className="text-[var(--text-secondary)]">Seats</dt>
+                    <dd className="font-semibold text-[var(--text-primary)]">{seatCount}</dd>
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center justify-between gap-x-4">
+                  <dt className="text-[var(--text-secondary)]">Billing</dt>
+                  <dd className="font-semibold text-[var(--text-primary)]">Monthly</dd>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-x-4">
+                  <dt className="text-[var(--text-secondary)]">Charge currency</dt>
+                  <dd className="font-semibold text-[var(--text-primary)]">{selectedPaymentMethod?.chargeCurrency ?? currency}</dd>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-x-4 border-t border-[var(--border-color)] pt-3">
+                  <dt className="font-semibold text-[var(--text-primary)]">Monthly total</dt>
+                  <dd className="text-lg font-bold text-[var(--accent)]">{formatMoney(selectedPaymentMethod?.chargeAmount ?? catalogMonthlyTotal, selectedPaymentMethod?.chargeCurrency ?? currency)}</dd>
+                </div>
+              </dl>
+              {selectedPaymentMethod?.id === 'paypal' && (
+                <p className="mt-3 text-xs leading-relaxed text-amber-300">
+                  The PayPal charge is a separate amount and is not a conversion of the displayed catalog price.
+                </p>
+              )}
+              <p className="mt-4 flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
+                Payment details are verified before any charge is started.
+              </p>
+            </div>
+          </aside>
+        </div>
       </div>
+
+      {/* Mobile sticky footer: the total and the primary action stay in
+          thumb reach on every step. */}
+      {step < 4 && (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border-color)] bg-[var(--bg-primary)]/95 backdrop-blur px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] pt-3 md:hidden">
+          <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="truncate text-xs text-[var(--text-muted)]">{plan.name}{plan.isPerSeat ? ` · ${seatCount} seats` : ''}</p>
+              <p className="text-base font-bold text-[var(--text-primary)]">{formatMoney(selectedPaymentMethod?.chargeAmount ?? catalogMonthlyTotal, selectedPaymentMethod?.chargeCurrency ?? currency)}<span className="text-xs font-normal text-[var(--text-muted)]">/month</span></p>
+            </div>
+            {step === 1 && (
+              <button
+                onClick={() => setStep(2)}
+                aria-label="Continue to payment details"
+                className="shrink-0 rounded-lg bg-[var(--accent)] px-6 py-3 font-medium text-black min-h-[44px]"
+              >
+                Continue
+              </button>
+            )}
+            {step === 3 && (
+              <button
+                onClick={onStart}
+                aria-label="Pay the monthly total now"
+                disabled={processing || paypalExtraSeatsUnavailable || !selectedPaymentMethod}
+                className="shrink-0 rounded-lg bg-[var(--accent)] px-6 py-3 font-medium text-black min-h-[44px] disabled:opacity-50"
+              >
+                {processing ? 'Starting…' : 'Pay Now'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -15,19 +15,27 @@ export function MapInteractionToggle({ mapInstance }: { mapInstance: React.Mutab
     if (!map || !mapReady || !isMobile) return
     let cancelled = false
     let restore: (() => void) | undefined
-    void import('ol/interaction/DragPan').then(({ default: DragPan }) => {
+    void Promise.all([
+      import('ol/interaction/DragPan'),
+      import('ol/interaction/MouseWheelZoom'),
+      import('ol/interaction/DoubleClickZoom'),
+    ]).then(([dragPan, wheel, doubleClick]) => {
       if (cancelled) return
-      const pans = map.getInteractions().getArray().filter(interaction => interaction instanceof DragPan)
-      const previous = pans.map(pan => pan.getActive())
-      pans.forEach(pan => pan.setActive(!locked))
-      restore = () => pans.forEach((pan, index) => pan.setActive(previous[index]))
-    })
+      const gestures = map.getInteractions().getArray().filter(interaction =>
+        interaction instanceof dragPan.default
+        || interaction instanceof wheel.default
+        || interaction instanceof doubleClick.default,
+      )
+      const previous = gestures.map(gesture => gesture.getActive())
+      gestures.forEach(gesture => gesture.setActive(!locked))
+      restore = () => gestures.forEach((gesture, index) => gesture.setActive(previous[index]))
+    }).catch(() => undefined)
     return () => { cancelled = true; restore?.() }
   }, [mapInstance, mapReady, isMobile, locked])
   if (!isMobile) return null
   return (
     <MapOverlaySlot id="gesture-lock" anchor="bottom-left" order={50} layer="CONTROLS" className="map-gesture-lock">
-      <button type="button" onClick={() => setLocked(value => !value)} aria-label={locked ? 'Enable map panning' : 'Lock map panning'} aria-pressed={locked} title={locked ? 'Enable ordinary dragging' : 'Lock panning while working'} className="map-pan-lock">
+      <button type="button" onClick={() => setLocked(value => !value)} aria-label={locked ? 'Enable map gestures' : 'Lock map gestures'} aria-pressed={locked} title={locked ? 'Enable panning and zooming' : 'Lock gestures while working'} className="map-pan-lock">
         {locked ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}
       </button>
     </MapOverlaySlot>
