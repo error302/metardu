@@ -191,11 +191,12 @@ a reviewed jurisdiction pack for topographic acceptance criteria.
       row on every session read, so grants and revocations take effect without
       waiting for the 7-day token expiry. Six focused tests pass; app typecheck
       is clean.
-- [ ] Sign out and sign in to receive a fresh token with the admin role
-      (immediate unblock; no deployment required for this step).
+- [x] Sign out and sign in to receive a fresh token with the admin role
+      (immediate unblock; also closed by the promotion below, which re-resolves
+      the role on every session read).
 - [x] Committed together with the P8 deliverable-record change as one coherent
-      change; deployment still requires the planned promotion path below.
-- [ ] Include the fix in the next planned production promotion.
+      change.
+- [x] Included in the 2026-11-30 promotion (release `ecd42528…`); live.
 
 ## P10 — One honest path from project to points to deliverables (audit done, design pending approval)
 
@@ -247,8 +248,21 @@ Confirmed gaps:
 
 Planned increment (pending approval; brainstorming gate before implementation):
 
-- [ ] Parity audit: list exactly which observation types and flows exist only
-      in `/mobile/field` (leveling, traverse, photos) versus `/field/collect`.
+- [x] Parity audit complete (code-grounded, 2026-11-30). Both pages submit to
+      the same `POST /api/fieldbook/sync` (`survey_observations` +
+      `observation_batches`) with shared `ProjectPicker`, offline-first
+      IndexedDB, 30s auto-sync and NMEA GNSS over Web Bluetooth. Capabilities
+      that exist only on `/mobile/field` and must be folded into
+      `/field/collect` before it is retired:
+      - leveling staff entry (BS/IS/FS) and traverse entry
+        (`UniversalMobileObservationForm`);
+      - beacon/site photo capture with EXIF GPS (`field_photos`);
+      - `survey_points` queue writes from the mobile sync service;
+      - legacy-device recovery UI for unknown-author records.
+      Only on `/field/collect` already: cadastral/topographic/engineering road
+      workflows, station setup (IH/TH/backsight), Web Serial total-station
+      import, stakeout, supersession, fix-verdict QC, deliverable link.
+      Neither page offers NTRIP today (it lives on `/fieldbook`).
 - [ ] Decide and get approval for: make `/field/collect` the one capture
       surface (folding in whatever is missing), then retire or redirect
       `/mobile/field`; update the legacy workspace link and docs.
@@ -297,3 +311,37 @@ Open after this promotion (not closed by it):
 - P2 NTRIP provenance, P3 client delivery, and a reviewed jurisdiction pack.
 - This record is documentation written after deployment; the deployed artifact
   remains bound to the source hash above, not to the post-deployment tree.
+
+## Promotion record — 2026-11-30 (second promotion, P8 + P9)
+
+Promoted with the source-bound working-tree path; no worktree, no duplicate
+application container, no blanket Docker cleanup.
+
+- Source: c21347e21f1653f6bd2d53f9922699266b643a86facc2a29007d7eaa9c0e2db4
+  (commit 1e937344 — P8 deliverable record + P9 session role refresh;
+  release identity ecd425282762a375d86897cbf2f1a3616865fa22).
+- Image: sha256:cb5aaa90cf46aebfbb5b681ef163b59175d64e199a68ef82b0ad22f3a8912f1d
+  (metardu-metardu-app:candidate, now the running application).
+- Rollback: metardu-metardu-app:rollback-current =
+  sha256:d5ae8cb3960f99db726680625d4236f4bd3f3c809cbd71395fe24040fee13be3
+  (the image that was live before this promotion; prior rollback alias retained).
+- Pre-migration checkpoint: db_20261130_201220.sql.gz and
+  uploads_20261130_201220.tar.gz, produced by the existing backup service and
+  stored only in the existing backup volume; archive digests recorded in the
+  recovery authorization (pairId 278b8563…).
+- Recovery gate: the named pair restored into the disposable rehearsal clone;
+  13/13 mandatory checks passed (133-file registry, archive integrity, database
+  and uploads restore, customer tables unchanged, migration-128 schema
+  evidence, restricted runtime role, org/project RLS, complete cleanup). The
+  live database was never written; the rehearsal container was found exited and
+  restarted before the successful attempt (attempt 1 failed safely at
+  target-binding with full cleanup).
+- Migration: one-shot exited 0; 133/133 ledger, no pending entries. App-only
+  promotion — no schema change.
+- Verification: docker:verify passed after promotion (all required services
+  healthy, exactly one application container, no dated verification images or
+  extra builders); public /api/public/health reports release ecd42528…;
+  /, /login, /demo return 200.
+- Rollback path: re-tag ollback-current (d5ae8cb…) onto the application
+  service with the same compose file; the rehearsal clone and its roles were
+  removed after the proof.
