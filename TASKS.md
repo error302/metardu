@@ -113,3 +113,39 @@ first-visit-per-region and the connection quality set the floor.
       removed blanket accuracy, approval and centimetre-level guarantees.
 - [x] Traverse/onboarding tests and app/tests typechecks pass. Current authority
       requirements still need a reviewed, versioned jurisdiction pack.
+
+## Promotion record — 2026-11-30
+
+Deployed with the source-bound working-tree release path; no worktree or
+duplicate application container was created.
+
+- Source: `de3630abe2b3396a5a7e3f6105a3f5132d9ad5a07de49217bceec5b5e59d8c6a`
+  (release identity `99b53bcab0828676d10306862b7d4578f629aae5`);
+  commit `6a424447` plus the later `ed03e5c4` print fix already in the tree.
+- Image: `sha256:d5ae8cb3960f99db726680625d4236f4bd3f3c809cbd71395fe24040fee13be3`
+  (`metardu-metardu-app:latest` and `:candidate`).
+- Rollback: `metardu-metardu-app:rollback-current` =
+  `sha256:d1315434fae86303000be5364241a355d0d119f40d2220ab99f9058dde1ff05f`
+  (the image that was live before promotion; the prior alias
+  `rollback-a522d8324010a5f9` is retained).
+- Pre-migration checkpoint: `db_20261130_145452.sql.gz` and
+  `uploads_20261130_145452.tar.gz`, stored only in the existing backup volume.
+  The prior application log stream was archived privately as
+  `app-before-working-tree-de3630ab…-attempt-1.log`; no payload was printed.
+- Recovery gate: the `20261130_020001` backup pair restored into the isolated
+  rehearsal clone; all 16 checks passed, including archive integrity, restored
+  fingerprints, unchanged live-database quiescence, and complete cleanup.
+- Verification: one-shot migration exited 0 with a 133/133 ledger and no
+  pending, mutated, ghost or missing entries; runtime role is non-owner,
+  non-superuser, no-bypass-RLS and DDL-free; public health reports release
+  `99b53bca…`; the retired `/till` route returns 404 for GET and POST;
+  `docker:verify` passed after promotion with one application container.
+
+Open after this promotion (not closed by it):
+
+- Operator acceptance of the new A3 practice-plan PDF from a normal browser.
+- Real device, authenticated browser and production-server acceptance of the
+  supersession flow; browser/synthetic proof is not field proof.
+- P2 NTRIP provenance, P3 client delivery, and a reviewed jurisdiction pack.
+- This record is documentation written after deployment; the deployed artifact
+  remains bound to the source hash above, not to the post-deployment tree.
