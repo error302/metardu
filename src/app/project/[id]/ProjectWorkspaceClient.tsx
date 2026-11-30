@@ -377,7 +377,7 @@ export default function ProjectWorkspaceClient({ project, workflow, boundaryData
             {currentStep === 4 && (
               <div className="mt-6 flex justify-end gap-3">
                 <button
-                  onClick={() => router.push(`/mobile/field?project=${project.id}`)}
+                  onClick={() => router.push(`/field/collect?projectId=${project.id}`)}
                   className="px-5 py-2 bg-[var(--bg-tertiary)] border border-[var(--border-color)] text-[var(--text-primary)] text-sm font-medium rounded hover:border-[color-mix(in_srgb,var(--accent)_40%,transparent)] transition-colors flex items-center gap-2"
                 >
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">

@@ -1,24 +1,23 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import MobileFieldPage from './page'
+import MobileFieldPage from '@/app/mobile/field/page'
+import MobileObservationEntry from '../MobileObservationEntry'
 import { syncService } from '@/lib/mobile/syncService'
 import { offlineStorage } from '@/lib/mobile/offlineStorage'
 import { useInstrumentStore } from '@/stores/instrumentStore'
 let mockOwner: string | null = '11111111-1111-4111-8111-111111111111'
-let mockQuery = 'project=synthetic-project'
 const mockReplace = jest.fn()
 jest.mock('next-auth/react', () => ({ useSession: () => ({ status: mockOwner ? 'authenticated' : 'unauthenticated', data: mockOwner ? { user: { id: mockOwner } } : null }) }))
 
-jest.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(mockQuery), useRouter: () => ({ replace: mockReplace }) }))
-jest.mock('@/components/field/ProjectPicker', () => ({ ProjectPicker: ({ onPick, title }: { onPick: (id: string) => void; title: string }) => <>
-  <h1>{title}</h1><button onClick={() => onPick('chosen-project')}>Choose synthetic project</button>
-</> }))
+jest.mock('next/navigation', () => ({
+  redirect: (url: string) => { throw new Error(`NEXT_REDIRECT:${url}`) },
+  useRouter: () => ({ replace: mockReplace }),
+}))
 jest.mock('@/lib/mobile/syncService', () => ({ syncService: {
   startAutoSync: jest.fn(), stopAutoSync: jest.fn(), syncPending: jest.fn(), forceSync: jest.fn(), getSyncStatus: jest.fn(),
 } }))
 jest.mock('@/lib/mobile/offlineStorage', () => ({ offlineStorage: {
   getFieldObservations: jest.fn(), getStorageStats: jest.fn(), saveFieldObservationWithPhotos: jest.fn(),
 } }))
-jest.mock('@/lib/api-client/client', () => ({ createClient: () => ({ from: () => ({ select: () => ({ eq: () => ({ single: async () => ({ data: { name: 'Synthetic road' } }) }) }) }) }) }))
 jest.mock('@/lib/mobile/capturedPhotoData', () => ({ prepareCapturedPhotoData: jest.fn(async () => []) }))
 jest.mock('@/components/gnss/GNSSConnectionPanel', () => ({ GNSSConnectionPanel: () => null }))
 jest.mock('@/lib/logger', () => ({ logger: { error: jest.fn() } }))
@@ -35,7 +34,6 @@ jest.mock('@/components/fieldbook/UniversalMobileObservationForm', () => ({ Univ
 beforeEach(() => {
   jest.clearAllMocks()
   mockOwner = '11111111-1111-4111-8111-111111111111'
-  mockQuery = 'project=synthetic-project'
   mockRow = { station: 'P1', easting: '0', northing: '10' }
   mockPulledReading = undefined
   useInstrumentStore.setState({ status: 'disconnected', latestPoint: null })
@@ -48,22 +46,18 @@ beforeEach(() => {
 })
 afterEach(() => jest.restoreAllMocks())
 
-test('opening the collector without a project selects one before starting local reads or delivery', async () => {
-  mockQuery = 'survey=traverse'
-  render(<MobileFieldPage />)
-  expect(screen.getByRole('heading', { name: 'Choose a field project' })).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'New Traverse Reading' })).not.toBeInTheDocument()
-  expect(offlineStorage.getFieldObservations).not.toHaveBeenCalled()
-  expect(offlineStorage.getStorageStats).not.toHaveBeenCalled()
-  expect(syncService.startAutoSync).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: 'Choose synthetic project' }))
-  expect(mockReplace).toHaveBeenCalledWith('/mobile/field?survey=traverse&project=chosen-project')
+const renderEntry = () => render(<MobileObservationEntry projectId="synthetic-project" />)
+
+test('legacy /mobile/field links redirect into the standard collector with their project and workflow', async () => {
+  await expect(MobileFieldPage({ searchParams: Promise.resolve({ project: 'chosen-project', survey: 'traverse' }) }))
+    .rejects.toThrow('NEXT_REDIRECT:/field/collect?projectId=chosen-project&workflow=traverse')
+  await expect(MobileFieldPage({ searchParams: Promise.resolve({}) })).rejects.toThrow('NEXT_REDIRECT:/field/collect')
 })
 
 test('a paused attempt explains retained records and never labels the attempt as a completed sync', async () => {
   jest.mocked(syncService.getSyncStatus).mockReturnValue({ isOnline: true, isSyncing: false, message: 'Delivery is paused until the retry time. Your device records are retained.', retryAt: Date.now() + 60_000 })
-  render(<MobileFieldPage />)
-  fireEvent.click(screen.getByRole('button', { name: 'Sync' }))
+  renderEntry()
+  fireEvent.click(await screen.findByRole('button', { name: 'Deliver saved readings' }))
   expect(await screen.findByRole('status')).toHaveTextContent('Delivery is paused')
   expect(screen.queryByText(/^Synced:/)).not.toBeInTheDocument()
   expect(screen.getByText(/Needs review:/)).toHaveTextContent('1')
@@ -74,7 +68,7 @@ test('the collector requests only ten recent readings and preserves capture-time
     {id:'new',ownerId:mockOwner??undefined,projectId:'synthetic-project',pointName:'RECENT-NEW',observationType:'manual',timestamp:2000},
     {id:'old',ownerId:mockOwner??undefined,projectId:'synthetic-project',pointName:'RECENT-OLD',observationType:'manual',timestamp:1000},
   ])
-  render(<MobileFieldPage/>)
+  renderEntry()
   await screen.findByText('RECENT-NEW')
   expect(offlineStorage.getFieldObservations).toHaveBeenCalledWith('synthetic-project',mockOwner,10)
   expect(screen.getAllByText(/^RECENT-/).map(element=>element.textContent)).toEqual(['RECENT-NEW','RECENT-OLD'])
@@ -84,14 +78,14 @@ test('an unknown retained capture time is labelled instead of becoming the Unix 
   jest.mocked(offlineStorage.getFieldObservations).mockResolvedValue([
     {id:'unknown',ownerId:mockOwner??undefined,projectId:'synthetic-project',pointName:'UNDATED-RAW',observationType:'manual'},
   ])
-  render(<MobileFieldPage/>)
+  renderEntry()
   await screen.findByText('UNDATED-RAW')
   expect(screen.getByText('Capture time unknown')).toBeInTheDocument()
 })
 
 test('an unavailable device queue is unknown rather than zero and can be reloaded',async()=>{
   jest.mocked(offlineStorage.getStorageStats).mockRejectedValueOnce(new Error('Synthetic storage read aborted'))
-  render(<MobileFieldPage/>)
+  renderEntry()
   expect(await screen.findByRole('alert')).toHaveTextContent('Device queue status is unavailable')
   expect(screen.getByText(/Pending:/)).toHaveTextContent('Unknown')
   fireEvent.click(screen.getByRole('button',{name:'Reload device readings'}))
@@ -101,16 +95,16 @@ test('an unavailable device queue is unknown rather than zero and can be reloade
 
 test('an unreadable device source is visible as a read failure instead of an empty job',async()=>{
   jest.mocked(offlineStorage.getFieldObservations).mockRejectedValueOnce(new Error('Synthetic source read aborted'))
-  render(<MobileFieldPage/>)
+  renderEntry()
   expect(await screen.findByRole('alert')).toHaveTextContent('Device readings could not be loaded')
-  expect(screen.queryByText('No observations yet')).not.toBeInTheDocument()
+  expect(screen.queryByText('No readings on this device yet')).not.toBeInTheDocument()
 })
 
 test('a late old queue read cannot replace the newer reload count',async()=>{
   let finishOld:(value:Awaited<ReturnType<typeof offlineStorage.getStorageStats>>)=>void=()=>undefined
   jest.mocked(offlineStorage.getFieldObservations).mockRejectedValueOnce(new Error('Synthetic initial source failure'))
   jest.mocked(offlineStorage.getStorageStats).mockImplementationOnce(()=>new Promise(resolve=>{finishOld=resolve}))
-  render(<MobileFieldPage/>)
+  renderEntry()
   await screen.findByRole('alert')
   fireEvent.click(screen.getByRole('button',{name:'Reload device readings'}))
   await waitFor(()=>expect(screen.getByText(/Pending:/)).toHaveTextContent('2'))
@@ -120,8 +114,8 @@ test('a late old queue read cannot replace the newer reload count',async()=>{
 })
 
 test('saving a new reading uses ordinary delivery and preserves previously blocked records', async () => {
-  render(<MobileFieldPage />)
-  fireEvent.click(screen.getByRole('button', { name: 'New Traverse Reading' }))
+  renderEntry()
+  fireEvent.click(await screen.findByRole('button', { name: 'New Traverse Reading' }))
   fireEvent.click(screen.getByRole('button', { name: 'Save synthetic reading' }))
   await waitFor(() => expect(offlineStorage.saveFieldObservationWithPhotos).toHaveBeenCalled())
   await waitFor(() => expect(syncService.syncPending).toHaveBeenCalledTimes(1))
@@ -131,7 +125,7 @@ test('saving a new reading uses ordinary delivery and preserves previously block
 
 test('signed-out users cannot open another account’s local observations or start capture', async () => {
   mockOwner = null
-  render(<MobileFieldPage />)
+  renderEntry()
   expect(await screen.findByText(/sign in to access.*device readings/i)).toBeInTheDocument()
   expect(offlineStorage.getFieldObservations).not.toHaveBeenCalled()
   expect(offlineStorage.getStorageStats).not.toHaveBeenCalled()
@@ -140,8 +134,8 @@ test('signed-out users cannot open another account’s local observations or sta
 
 test('delivery failure after durable capture reports a saved device copy rather than a failed capture', async () => {
   jest.mocked(syncService.syncPending).mockRejectedValue(new Error('Queue read interrupted'))
-  render(<MobileFieldPage />)
-  fireEvent.click(screen.getByRole('button', { name: 'New Traverse Reading' }))
+  renderEntry()
+  fireEvent.click(await screen.findByRole('button', { name: 'New Traverse Reading' }))
   fireEvent.click(screen.getByRole('button', { name: 'Save synthetic reading' }))
   expect(await screen.findByRole('status')).toHaveTextContent('Saved on this device')
   expect(window.alert).not.toHaveBeenCalled()
@@ -149,8 +143,8 @@ test('delivery failure after durable capture reports a saved device copy rather 
 
 test('traverse capture retains distance, distinct setup heights, zero angles and original bearing text', async () => {
   mockRow = { station: 'A1', bearing: '45.5056', slopeDist: '125.456', vaDeg: '0', ih: '1.2', th: '2.3', remarks: 'Raw values' }
-  render(<MobileFieldPage />)
-  fireEvent.click(screen.getByRole('button', { name: 'New Traverse Reading' }))
+  renderEntry()
+  fireEvent.click(await screen.findByRole('button', { name: 'New Traverse Reading' }))
   fireEvent.click(screen.getByRole('button', { name: 'Save synthetic reading' }))
   await waitFor(() => expect(offlineStorage.saveFieldObservationWithPhotos).toHaveBeenCalledWith(expect.objectContaining({
     slopeDistance: 125.456, verticalAngle: 0, instrumentHeight: 1.2, rodHeight: 2.3,
@@ -163,8 +157,8 @@ test('traverse capture retains distance, distinct setup heights, zero angles and
 
 test('levelling retains backsight, intermediate and foresight readings including measured zero', async () => {
   mockRow = { station: 'TP1', bs: '0', is: '1.500', fs: '2.25', remarks: 'Original level row' }
-  render(<MobileFieldPage />)
-  fireEvent.click(screen.getByRole('button', { name: 'Leveling' }))
+  renderEntry()
+  fireEvent.click(await screen.findByRole('button', { name: 'Leveling' }))
   fireEvent.click(screen.getByRole('button', { name: 'New Leveling Reading' }))
   fireEvent.click(screen.getByRole('button', { name: 'Save synthetic reading' }))
   await waitFor(() => expect(offlineStorage.saveFieldObservationWithPhotos).toHaveBeenCalledWith(expect.objectContaining({
@@ -174,8 +168,8 @@ test('levelling retains backsight, intermediate and foresight readings including
 
 test('non-finite entered measurements fail visibly before durable capture', async () => {
   mockRow = { station: 'A1', slopeDist: 'Infinity' }
-  render(<MobileFieldPage />)
-  fireEvent.click(screen.getByRole('button', { name: 'New Traverse Reading' }))
+  renderEntry()
+  fireEvent.click(await screen.findByRole('button', { name: 'New Traverse Reading' }))
   fireEvent.click(screen.getByRole('button', { name: 'Save synthetic reading' }))
   await waitFor(() => expect(window.alert).toHaveBeenCalledWith(expect.stringContaining('finite')))
   expect(offlineStorage.saveFieldObservationWithPhotos).not.toHaveBeenCalled()
@@ -184,8 +178,8 @@ test('non-finite entered measurements fail visibly before durable capture', asyn
 test('GNSS coordinates never populate angle/distance fields and zero projected coordinates survive pull', async () => {
   useInstrumentStore.setState({ status: 'connected', latestPoint: { id: 'synthetic-point', pointName: 'P0', latitude: -1.25, longitude: 36.75,
     easting: 0, northing: 0, elevation: 0, timestamp: new Date(), source: 'nmea' } })
-  render(<MobileFieldPage />)
-  fireEvent.click(screen.getByRole('button', { name: 'New Traverse Reading' }))
+  renderEntry()
+  fireEvent.click(await screen.findByRole('button', { name: 'New Traverse Reading' }))
   fireEvent.click(screen.getByRole('button', { name: 'Pull synthetic instrument' }))
   await waitFor(() => expect(mockPulledReading).toBeDefined())
   expect(mockPulledReading).toMatchObject({ easting: '0', northing: '0', elevation: '0' })
@@ -196,8 +190,8 @@ test('GNSS coordinates never populate angle/distance fields and zero projected c
 test('instrument pull retains numerical precision and does not round a measured reading before capture', async () => {
   useInstrumentStore.setState({ status: 'connected', latestPoint: { id: 'synthetic-point', pointName: 'P1',
     easting: 123.123456789, northing: 0.000001, elevation: 0.000009, timestamp: new Date(), source: 'gsi' } })
-  render(<MobileFieldPage />)
-  fireEvent.click(screen.getByRole('button', { name: 'New Traverse Reading' }))
+  renderEntry()
+  fireEvent.click(await screen.findByRole('button', { name: 'New Traverse Reading' }))
   fireEvent.click(screen.getByRole('button', { name: 'Pull synthetic instrument' }))
   await waitFor(() => expect(mockPulledReading).toBeDefined())
   expect(mockPulledReading).toMatchObject({ easting: '123.123456789', northing: '0.000001', elevation: '0.000009' })

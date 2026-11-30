@@ -248,6 +248,20 @@ Confirmed gaps:
 
 Planned increment (pending approval; brainstorming gate before implementation):
 
+- [x] Fold complete (2026-12-01): `MobileObservationEntry`
+      (`src/components/fieldbook/MobileObservationEntry.tsx`) carries the
+      leveling/traverse/control reading entry, photo capture, offline queue,
+      auto-sync, GNSS pull and legacy-device recovery into the standard
+      collector. `/field/collect` offers six workflows; leveling and traverse
+      mount the reading entry, the rest the instrument collector; `?projectId=`
+      deep links now open directly instead of preselecting the picker.
+      `/mobile/field` is a redirect preserving `?project=`/`?survey=` deep
+      links; the legacy workspace "Field Collection" button and the docs page
+      now target the standard collector; orphaned `CSVUploadModal` removed.
+      Its 15 behavior tests were retargeted at the extracted component
+      unchanged in assertions, plus 4 collector tests and 3 observe-stage
+      tests; focused suites (354 tests across field/mobile/workspace), app and
+      tests typechecks, and lint all pass.
 - [x] Parity audit complete (code-grounded, 2026-11-30). Both pages submit to
       the same `POST /api/fieldbook/sync` (`survey_observations` +
       `observation_batches`) with shared `ProjectPicker`, offline-first
@@ -263,18 +277,18 @@ Planned increment (pending approval; brainstorming gate before implementation):
       workflows, station setup (IH/TH/backsight), Web Serial total-station
       import, stakeout, supersession, fix-verdict QC, deliverable link.
       Neither page offers NTRIP today (it lives on `/fieldbook`).
-- [ ] Decide and get approval for: make `/field/collect` the one capture
-      surface (folding in whatever is missing), then retire or redirect
-      `/mobile/field`; update the legacy workspace link and docs.
-- [ ] Surface "Import points from file" as a standard action on the project
-      observe stage (reusing `/api/project/[id]/point-imports`), alongside
-      "Connect instrument", so machine-collected points enter the same
+- [x] Approved by the operator ("one collector + import in project") and
+      implemented — see the fold record above.
+- [x] "Import points from file" is a standard action on the project observe
+      stage (deep link into the existing `/import` flow), next to
+      "Connect instrument & collect"; machine-collected points enter the same
       hash-receipted pipeline without leaving the project.
-- [ ] After project creation, the overview stage shows exactly one collect
-      entry and one import entry; remove the orphaned `CSVUploadModal`.
-- [ ] Verify the end-to-end path project → points (capture or import) →
-      surface revision → review → deliverable with focused tests; no
-      migration expected.
+- [x] Orphaned `CSVUploadModal` removed; the observe stage carries exactly one
+      collect action and one import action.
+- [x] Focused tests, typechecks and lint pass. Remaining: on-device operator
+      acceptance of the unified collector on the S22 (browser synthetic proof
+      is not device proof), and the import entry on the overview stage keeps
+      pointing at `/import` until the checkout of that page moves in-project.
 
 ## Promotion record — 2026-11-30
 
@@ -311,6 +325,57 @@ Open after this promotion (not closed by it):
 - P2 NTRIP provenance, P3 client delivery, and a reviewed jurisdiction pack.
 - This record is documentation written after deployment; the deployed artifact
   remains bound to the source hash above, not to the post-deployment tree.
+
+## P11 — Mobile field experience: layout, map UX, checkout, icon quality (reported 2026-12-01, design pending approval)
+
+Operator report on a Samsung S22 (360–412 px viewports):
+
+- App pages in mobile mode bleed off-screen; the experience does not work as a
+  field book. Content must fit the viewport with one-hand-reachable controls.
+- The map page on mobile is not comfortable. Target: Google Maps-class mobile
+  map UX — smooth one-finger pan/zoom that never traps a gesture, controls
+  (locate, layers, search) within thumb reach, safe-area insets, no accidental
+  double-zoom while scrolling past, and a comfortable baseline map style.
+- Icon quality: use the best icon set consistently (lucide-react is already a
+  dependency) so the product does not look cheap.
+- Upgrade the checkout page look, benchmarked against leading checkout designs
+  (Stripe Checkout / Shopify / Linear-style restrained, focused, trust-first
+  layout: single column, clear price summary, wallet buttons, no clutter).
+- No emojis anywhere in the UI. Scan result 2026-12-01: no emoji codepoints in
+  `src/`; only typographic ✓/✗/✕ status glyphs (standard, not emoji). Add a
+  guard so it stays that way.
+
+Scoping evidence (2026-12-01):
+
+- Mobile-relevant map surfaces: `/map` (public/dash map + `MapToolDock`),
+  `/field/map`, `/project/[id]/map` (+ review), `/project/[id]/scheme/map`,
+  `/survey/[id]/map`. The OpenLayers client lives in
+  `src/components/map/` / `src/app/map/components/`.
+- Checkout: `src/app/checkout/page.tsx` (+ `src/app/account/billing/page.tsx`
+  for the account view). PayPal is the live provider.
+- Emojis: `grep` over `src/` for emoji blocks returns 33 lines, all
+  typographic marks (✓ ✗ ✕ × · —) used as status glyphs; no pictographic
+  emoji found.
+
+Planned (audit first, then one design approval before implementation):
+
+- [ ] Mobile layout audit: enumerate overflow/bleed on 360–412 px widths
+      across the field, project and dashboard surfaces (devtools + source);
+      list touch-target sizes below 44 px and non-responsive fixed widths.
+- [ ] Mobile map design proposal: gesture handling (one-finger pan, pinch
+      zoom, no scroll-trap), thumb-reach control placement, safe areas,
+      fullscreen mode, and the OpenLayers interaction changes needed; get
+      operator approval before implementation.
+- [ ] Checkout redesign: benchmark 2–3 leading checkouts, propose a
+      trust-first single-column layout with the existing PayPal flow
+      unchanged functionally; get operator approval before implementation.
+- [ ] Icon pass: replace any ad-hoc/inline SVG glyph usage with consistent
+      lucide icons at matched sizes; keep status glyphs (✓/✗) typographic.
+- [ ] Emoji guard: lint rule or test asserting no emoji codepoints in
+      user-facing strings; keep the typographic status glyphs allowed.
+- [ ] Verify on a 360 px viewport and a real S22-class device; browser
+      synthetic proof is not device proof — record what still needs the
+      operator's device check.
 
 ## Promotion record — 2026-11-30 (second promotion, P8 + P9)
 

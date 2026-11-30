@@ -61,7 +61,7 @@ const sections = [
   {
     title: 'Mobile',
     items: [
-      { href: '/mobile/field', label: 'Mobile Field Collection' },
+      { href: '/field/collect', label: 'Field Data Collector (incl. leveling & traverse)' },
       { href: '/offline', label: 'Offline Status' },
     ]
   },

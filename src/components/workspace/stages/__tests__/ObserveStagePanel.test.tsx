@@ -20,3 +20,12 @@ it('reports an invalid response instead of presenting it as an empty register', 
   render(<ObserveStagePanel projectId="synthetic-project" />)
   expect(await screen.findByText(/Observation batch response is invalid/)).toBeInTheDocument()
 })
+
+it('offers exactly one instrument path and one file-import path into the project', async () => {
+  global.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ batches: [] }) })
+  render(<ObserveStagePanel projectId="synthetic-project" />)
+  const collect = await screen.findByRole('link', { name: /Connect instrument & collect/ })
+  expect(collect).toHaveAttribute('href', '/field/collect?projectId=synthetic-project')
+  const importLink = screen.getByRole('link', { name: /Import points from a file/ })
+  expect(importLink).toHaveAttribute('href', '/import?projectId=synthetic-project')
+})

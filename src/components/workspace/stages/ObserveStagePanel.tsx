@@ -10,7 +10,8 @@
  */
 
 import React, { useState, useEffect, useCallback } from 'react'
-import { Eye, Plus, FileText, RefreshCw, Hash, Copy, Check, BookOpen } from 'lucide-react'
+import Link from 'next/link'
+import { Eye, Plus, FileText, RefreshCw, Hash, Copy, Check, BookOpen, Crosshair, FileUp } from 'lucide-react'
 import type { ObservationBatch, ObservationSourceType } from '@/lib/observations/observationBatches'
 import type { SurveyType } from '@/types/project'
 import DynamicFieldBook from '@/components/workspace/DynamicFieldBook'
@@ -115,6 +116,37 @@ export default function ObserveStagePanel({ projectId, surveyType = 'cadastral' 
 
   return (
     <div className="space-y-4">
+      {/* How points enter this project: one instrument path, one import path. */}
+      <section
+        aria-label="Add points to this project"
+        className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4"
+      >
+        <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
+          Add points to this project
+        </h3>
+        <p className="mt-1 text-[11px] leading-relaxed text-[var(--text-muted)]">
+          Capture with an instrument in the field, or import the coordinate file
+          you already exported from the controller. Both land in the same
+          retained observation record.
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Link
+            href={`/field/collect?projectId=${encodeURIComponent(projectId)}`}
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-black transition-colors hover:bg-[var(--accent-dim)]"
+          >
+            <Crosshair className="h-4 w-4" aria-hidden="true" />
+            Connect instrument &amp; collect
+          </Link>
+          <Link
+            href={`/import?projectId=${encodeURIComponent(projectId)}`}
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border-color)] px-4 py-2 text-xs font-semibold text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)]"
+          >
+            <FileUp className="h-4 w-4" aria-hidden="true" />
+            Import points from a file
+          </Link>
+        </div>
+      </section>
+
       {/* Sub-navigation Tabs */}
       <div className="flex items-center gap-2 border-b border-[var(--border-color)] pb-2">
         <button
