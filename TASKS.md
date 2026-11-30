@@ -359,16 +359,35 @@ Scoping evidence (2026-12-01):
 
 Planned (audit first, then one design approval before implementation):
 
-- [ ] Mobile layout audit: enumerate overflow/bleed on 360–412 px widths
-      across the field, project and dashboard surfaces (devtools + source);
-      list touch-target sizes below 44 px and non-responsive fixed widths.
+- [x] Mobile layout audit complete (source-level, 2026-12-01). Biggest
+      offenders, ranked:
+      1. Map tool bar: 6-column grid holding 7 buttons forces horizontal
+         scroll at 360 px (`map-workspace.css:251`, `MapToolDock.tsx:1062`).
+      2. Zero `env(safe-area-inset-*)` in `map-workspace.css` while every map
+         control is absolutely anchored to bottom/right edges.
+      3. Double-tap-to-finish drawing guidance while OpenLayers
+         DoubleClickZoom stays armed (`useMapInit.ts:444` never overrides
+         interactions; `useMapInteractions.ts:317` Draw without conditions;
+         `MapToolDock.tsx:998` instructs the double-tap) — a zoom trap
+         mid-draw. Gesture lock (`MapInteractionToggle.tsx:18`) only disables
+         DragPan.
+      4. Sub-44 px map controls: 38 px pan-lock/GPS/print, 36 px stakeout,
+         28 px export/close buttons, 4 px basemap opacity slider; the ≤767 px
+         44 px override covers only the navigation dock.
+      5. `EnhancedSplitLayout` hides the computation log entirely below 768 px
+         and its nowrap status bar scrolls horizontally at 360 px.
+      Also recorded: checkout plan rows do not wrap (`checkout/page.tsx:439`)
+      and the seat stepper is 36 px; the map attribution and scale line
+      overlap at 360 px; `--map-bottom-offset` is set but consumed by no rule.
 - [ ] Mobile map design proposal: gesture handling (one-finger pan, pinch
       zoom, no scroll-trap), thumb-reach control placement, safe areas,
       fullscreen mode, and the OpenLayers interaction changes needed; get
-      operator approval before implementation.
+      operator approval before implementation. Proposal presented 2026-12-01
+      (see below) — awaiting approval.
 - [ ] Checkout redesign: benchmark 2–3 leading checkouts, propose a
       trust-first single-column layout with the existing PayPal flow
       unchanged functionally; get operator approval before implementation.
+      Proposal presented 2026-12-01 (see below) — awaiting approval.
 - [ ] Icon pass: replace any ad-hoc/inline SVG glyph usage with consistent
       lucide icons at matched sizes; keep status glyphs (✓/✗) typographic.
 - [ ] Emoji guard: lint rule or test asserting no emoji codepoints in
@@ -376,6 +395,39 @@ Planned (audit first, then one design approval before implementation):
 - [ ] Verify on a 360 px viewport and a real S22-class device; browser
       synthetic proof is not device proof — record what still needs the
       operator's device check.
+
+Design proposals (presented 2026-12-01, pending operator approval):
+
+- Mobile map (target: Google Maps-class comfort):
+  1. Gestures: disable DoubleClickZoom while a draw interaction is active and
+     restore it on finish/cancel (fixes the double-tap zoom trap the UI
+     itself instructs); keep pinch zoom; gesture lock extended to wheel and
+     double-click, not DragPan only.
+  2. Safe areas: `env(safe-area-inset-bottom/right)` padding on every
+     bottom/right-anchored map control; remove the dead
+     `--map-bottom-offset` or wire it.
+  3. Tool bar: 7 buttons fit 360 px without horizontal scroll (auto-fit
+     columns or collapse "Hide" into overflow).
+  4. Touch targets: extend the ≤767 px 44 px minimum to ALL map controls
+     (pan-lock, GPS, print, stakeout, dock panel buttons); raise the
+     basemap opacity slider track to a touchable height.
+  5. Fullscreen: a map fullscreen action (requestFullscreen +
+     fullscreenchange handling) for one-hand field use.
+  6. Overlaps: attribution/scale-line placement that cannot overlap at 360 px;
+     replace the `window.confirm` CRS dialog with an in-app dialog.
+- Checkout (Stripe/Shopify-class, functionally identical):
+  1. Single centered column (max ~440 px) with a compact trust header.
+  2. Order summary card: plan, billing period, seats, price — wrapping rows,
+     no squeeze; clear total.
+  3. Payment method as large radio cards (M-Pesa, PayPal) with ≥44 px rows
+     and their native logos/icons; wallet-style primary pay button; the
+     M-Pesa STK-push and PayPal redirect flows keep their exact current
+     logic and endpoints.
+  4. Mobile: sticky footer with total + pay button; 44 px seat stepper.
+  5. Reassurance row (secure payment, no auto-charge wording as applicable)
+     — no emojis, lucide icons only.
+- Icons: consistent lucide sizing/stroke pass on the audited surfaces; keep
+  typographic status glyphs; add the no-emoji lint guard.
 
 ## Promotion record — 2026-11-30 (second promotion, P8 + P9)
 
