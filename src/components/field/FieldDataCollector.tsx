@@ -29,6 +29,7 @@ import { useSession } from 'next-auth/react'
 import { Settings, Target, List, Cloud, ChevronRight, X, Volume2, VolumeX, Check } from 'lucide-react'
 import { FieldConnectionBar } from './FieldConnectionBar'
 import { FieldMeasureButton } from './FieldMeasureButton'
+import { ManualPointEntry } from './ManualPointEntry'
 import { FieldObservationList } from './FieldObservationList'
 import { FieldStationSetup } from './FieldStationSetup'
 import { RoadFieldCodeSelector } from './RoadFieldCodeSelector'
@@ -43,7 +44,7 @@ import { buildRoadFieldStations, formatRoadChainage, parseRoadFieldPlan, resolve
 import { appendFieldCorrectionAge, appendFieldCorrectionToken, appendFieldPointCode, appendFieldPointId, appendFieldQualityToken, nextFieldPointNumber } from '@/lib/field/pointIds'
 import { assessFieldFix, verdictToken } from '@/lib/field/fixVerdict'
 import { getCorrectionSnapshot } from '@/lib/gnss/correctionSession'
-import { useInstrumentStore } from '@/stores/instrumentStore'
+import { useInstrumentStore, selectIsConnected } from '@/stores/instrumentStore'
 import { FixVerdictBadge } from './FixVerdictBadge'
 import { apiGet } from '@/lib/api/client'
 import { fieldProjectsSchema } from '@/lib/field/projectContext'
@@ -118,6 +119,7 @@ export function FieldDataCollector({
   // Say whether this fix is good enough before the point is stored, not later
   // in the office: the crew cannot re-walk a boundary from memory.
   const latestReading = useInstrumentStore(state => state.latestPoint)
+  const isConnected = useInstrumentStore(selectIsConnected)
   // The badge reads the correction snapshot too, so a stale app-managed
   // correction stream shows the downgraded verdict before the crew shoots.
   const fixAssessment = useMemo(
@@ -302,29 +304,47 @@ export function FieldDataCollector({
     return startFieldAutoDelivery(session)
   }, [sessionState.isOnline, session])
 
-  const handleCapture = useCallback(async (pointId: string, code?: string): Promise<boolean> => {
+  const handleCapture = useCallback(async (pointId: string, code?: string, manual?: { easting: number; northing: number; elevation?: number }): Promise<boolean> => {
     if (sessionState.measurements.some(measurement => measurement.pointId === pointId)) return false
     const captureNotes = roadSurvey
       ? `ROAD_CODE=${code ?? 'UNCODED'}; CHAINAGE_M=${activeRoadStation ?? 'UNSET'}`
       // `CODE=` (not bare text) so the office can read the code back and send
       // the point to its CAD layer without guessing.
       : appendFieldPointCode(undefined, code)
-    // The verdict and the correction provenance are read at the moment of
-    // capture, not from a rendered badge: the point must carry what was true
-    // when it was stored.
-    const corrections = getCorrectionSnapshot()
-    const captureAssessment = assessFieldFix(latestReading, corrections)
-    // QC= records the fix verdict at capture time, so a stored point remains
-    // traceable to its GNSS quality instead of arriving uncoded in the office.
-    const codedNotes = appendFieldQualityToken(captureNotes || undefined, verdictToken(captureAssessment.verdict))
-    const correctionNotes = appendFieldCorrectionAge(
-      appendFieldCorrectionToken(codedNotes, corrections.active ? corrections.mountpoint : null),
-      corrections.active ? corrections.ageSeconds : null,
-    )
-    const notes = appendFieldPointId(correctionNotes, pointId)
+    let notes: string
+    let captureReading: FieldInstrumentReading | undefined
+    if (manual) {
+      // Keyed coordinates carry no GNSS fix to vouch for them, so no QC
+      // verdict is invented; the manual source is recorded instead.
+      captureReading = {
+        id: crypto.randomUUID(),
+        pointName: pointId,
+        source: 'manual',
+        easting: manual.easting,
+        northing: manual.northing,
+        ...(manual.elevation !== undefined ? { elevation: manual.elevation } : {}),
+        timestamp: new Date(),
+      }
+      notes = appendFieldPointId([captureNotes || undefined, 'INSTRUMENT_SOURCE=manual'].filter(Boolean).join('; '), pointId)
+    } else {
+      // The verdict and the correction provenance are read at the moment of
+      // capture, not from a rendered badge: the point must carry what was true
+      // when it was stored.
+      const corrections = getCorrectionSnapshot()
+      const captureAssessment = assessFieldFix(latestReading, corrections)
+      // QC= records the fix verdict at capture time, so a stored point remains
+      // traceable to its GNSS quality instead of arriving uncoded in the office.
+      const codedNotes = appendFieldQualityToken(captureNotes || undefined, verdictToken(captureAssessment.verdict))
+      const correctionNotes = appendFieldCorrectionAge(
+        appendFieldCorrectionToken(codedNotes, corrections.active ? corrections.mountpoint : null),
+        corrections.active ? corrections.ageSeconds : null,
+      )
+      notes = appendFieldPointId(correctionNotes, pointId)
+    }
     const measurement = await session.captureMeasurement({
       pointId,
       notes,
+      ...(captureReading ? { reading: captureReading } : {}),
       projectCrs: roadSurvey ? roadProjectCrsCode ?? undefined : undefined,
       coordinateCrs: roadSurvey && roadInstrumentCrsConfirmed ? roadProjectCrsCode ?? undefined : undefined,
     })
@@ -656,6 +676,11 @@ export function FieldDataCollector({
             )}
             {instrumentImportStatus && <p role="status" aria-live="polite" className="mb-3 max-w-md text-center text-sm text-[var(--text-secondary)]">{instrumentImportStatus}</p>}
             {!roadSurvey && <FixVerdictBadge assessment={fixAssessment} sunlightMode={isSunlightMode} />}
+            {!isConnected && !roadSurvey && (
+              <div role="status" className="mb-4 w-full max-w-md rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] p-3 text-sm text-[var(--text-secondary)]">
+                No instrument connected. Connect one from the panel below, switch to the Leveling or Traverse workflow for keyed readings, or record points with manual entry.
+              </div>
+            )}
             <FieldMeasureButton
               onCapture={(pointId) => handleCapture(pointId, activeFeatureCode || undefined)}
               disabled={isLoadingMeasurements || measurementsLoadFailed || (roadSurvey && (!roadFieldPlan || roadPlanLoading || !roadProjectCrsCode || activeRoadStation === null || !activeFeatureCode || (roadPlanSource === 'offline_cache' && !offlinePlanAcknowledged)))}
@@ -683,6 +708,15 @@ export function FieldDataCollector({
             {/* Instrument Connection CTA */}
             {!showInstrumentPanel && (
               <InstrumentPanelToggle onShow={() => setShowInstrumentPanel(true)} />
+            )}
+
+            {/* A crew must never be stuck because the instrument did not
+                connect: keyed coordinates ride the same retained pipeline. */}
+            {!roadSurvey && !isLoadingMeasurements && !measurementsLoadFailed && (
+              <ManualPointEntry
+                nextPointId={`${pointIdPrefix}${nextPointNumber}`}
+                onCapture={(reading) => handleCapture(`${pointIdPrefix}${nextPointNumber}`, activeFeatureCode || undefined, reading)}
+              />
             )}
           </div>
         )}

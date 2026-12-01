@@ -9,8 +9,20 @@ jest.mock('@/components/fieldbook/MobileObservationEntry', () => (
   (props: { projectId: string }) => <div data-testid="mobile-entry">{props.projectId}</div>
 ))
 jest.mock('@/components/field/ProjectPicker', () => ({
-  ProjectPicker: ({ onPick, title }: { onPick: (projectId: string, surveyType?: string, projectName?: string) => void; title: string }) => (
-    <><h1>{title}</h1><button onClick={() => onPick('synthetic-project', 'unclassified job', 'Synthetic job')}>Pick project</button></>
+  ProjectPicker: ({ onPick, title, initialProjectId, initialSurveyType }: {
+    onPick: (projectId: string, surveyType?: string, projectName?: string) => void
+    title: string
+    initialProjectId?: string | null
+    initialSurveyType?: string
+  }) => (
+    <>
+      <h1>{title}</h1>
+      <p data-testid="picker-initial">{`${initialProjectId ?? 'none'}:${initialSurveyType ?? 'none'}`}</p>
+      {/* The real picker validates and auto-picks a linked or remembered
+          project with its saved workflow. */}
+      <button onClick={() => onPick(initialProjectId ?? 'synthetic-project', initialSurveyType, 'Remembered job')}>Pick remembered project</button>
+      <button onClick={() => onPick('synthetic-project', 'unclassified job', 'Synthetic job')}>Pick project</button>
+    </>
   ),
 }))
 
@@ -53,4 +65,35 @@ test('a saved workflow query opens the matching entry directly without the choos
 
   openCollector('?projectId=synthetic-project&workflow=cadastral')
   expect(await screen.findByTestId('collector')).toHaveTextContent('cadastral:synthetic-project')
+})
+
+test('a returning device goes straight back into its remembered session and can change project', async () => {
+  window.localStorage.setItem('metardu-collect-last-session', JSON.stringify({ projectId: 'remembered-project', workflow: 'traverse' }))
+  openCollector()
+  expect(await screen.findByTestId('picker-initial')).toHaveTextContent('remembered-project:traverse')
+
+  // The picker validates the remembered project and auto-picks it with its
+  // saved workflow.
+  fireEvent.click(screen.getByRole('button', { name: 'Pick remembered project' }))
+  expect(await screen.findByTestId('mobile-entry')).toHaveTextContent('remembered-project')
+  expect(window.localStorage.getItem('metardu-collect-last-session')).toContain('remembered-project')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Change project' }))
+  expect(screen.getByRole('heading', { name: 'Field Data Collector' })).toBeInTheDocument()
+  expect(window.localStorage.getItem('metardu-collect-last-session')).toBeNull()
+  expect(screen.queryByTestId('mobile-entry')).not.toBeInTheDocument()
+  window.localStorage.removeItem('metardu-collect-last-session')
+})
+
+test('picking a different project from the list does not inherit the remembered workflow', async () => {
+  window.localStorage.setItem('metardu-collect-last-session', JSON.stringify({ projectId: 'remembered-project', workflow: 'traverse' }))
+  openCollector()
+  expect(await screen.findByTestId('picker-initial')).toHaveTextContent('remembered-project:traverse')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Pick project' }))
+  // The chosen project exposes no recognizable workflow, so the chooser asks
+  // instead of silently reusing the remembered one.
+  expect(await screen.findByRole('button', { name: 'topographic' })).toBeInTheDocument()
+  expect(screen.queryByTestId('mobile-entry')).not.toBeInTheDocument()
+  window.localStorage.removeItem('metardu-collect-last-session')
 })

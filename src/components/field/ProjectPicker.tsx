@@ -39,6 +39,8 @@ export function ProjectPicker({ onPick, title, subtitle, initialProjectId, initi
   const [showingOfflinePlans, setShowingOfflinePlans] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  /** A non-blocking explanation shown above the list (e.g. a stale saved project). */
+  const [notice, setNotice] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
@@ -92,8 +94,18 @@ export function ProjectPicker({ onPick, title, subtitle, initialProjectId, initi
         if (!current) return
         if (initialProjectId) {
           const selected=available.find(item=>item.id===initialProjectId)
-          if (!selected) throw new Error('This project is unavailable for field collection.')
-          onPick(selected.id,initialSurveyType||selected.survey_type,selected.name)
+          if (selected) {
+            onPick(selected.id,initialSurveyType||selected.survey_type,selected.name)
+          } else {
+            // A stale deep link or a removed remembered project must fall
+            // back to the live list, never strand the surveyor on an error.
+            setProjects(available)
+            setError(null)
+            setNotice('The project this link pointed to is no longer available for field collection — pick another from the list.')
+            if (available.length === 1) {
+              onPick(available[0].id, available[0].survey_type, available[0].name)
+            }
+          }
         } else {
           setProjects(available)
           setError(null)
@@ -132,6 +144,9 @@ export function ProjectPicker({ onPick, title, subtitle, initialProjectId, initi
 
       {/* Project List */}
       <div className="flex-1 overflow-y-auto p-4">
+        {notice && !loading && !error && (
+          <p role="status" className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-[var(--text-secondary)]">{notice}</p>
+        )}
         {loading ? (
           <div className="flex items-center justify-center py-12">
             <Loader2 className="w-6 h-6 animate-spin text-[var(--accent)]" />
