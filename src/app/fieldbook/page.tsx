@@ -311,7 +311,7 @@ export default function DigitalFieldBookPage() {
     )
   }
 
-  const panelRef = useRef<HTMLDivElement>(null)
+  const panelRef = useRef<HTMLElement>(null)
   const [savedFieldbooks, setSavedFieldbooks] = useState<SavedFieldbook[]>([])
 
   useEffect(() => {
@@ -1153,7 +1153,7 @@ export default function DigitalFieldBookPage() {
         station: r.station,
         bearing: r.bearing,
         slopeDist: r.slopeDist,
-        vaDeg: `${r.vaDeg}Â°${r.vaMin}'${r.vaSec}"`,
+        vaDeg: `${r.vaDeg}°${r.vaMin}'${r.vaSec}"`,
         ih: r.ih,
         th: r.th,
         remarks: r.remarks,
@@ -1491,61 +1491,95 @@ export default function DigitalFieldBookPage() {
     {conflictPrompt && <SyncConflictDialog conflict={conflictPrompt} onResolve={resolveConflict} />}
   </>
 
+  const selectedProject = projects.find((project) => project.id === projectId)
+  const workspaceHeader = (
+    <header className="mb-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-b border-[var(--border-color)] pb-4 lg:mb-6 lg:pb-5">
+      <div className="min-w-0">
+        <h1 className="text-2xl font-semibold tracking-tight lg:text-3xl">{t('field.fieldBook')}</h1>
+        {isMobile && selectedProject && <p className="mt-1 break-words text-sm text-[var(--text-secondary)]">{selectedProject.name}</p>}
+        <p className="mt-1 hidden text-sm text-[var(--text-secondary)] lg:block">{t('field.fieldBookSubtitle')}</p>
+      </div>
+      <nav aria-label="Fieldbook navigation" className="flex flex-wrap items-center gap-2">
+        <a href="#fieldbook-project" className="btn btn-secondary min-h-11 text-sm">Book &amp; files</a>
+        <a href="#fieldbook-entry" className="btn btn-primary min-h-11 text-sm">Observations</a>
+        {!isMobile && (
+          <button type="button" onClick={handleSyncNow} className="btn btn-secondary min-h-11 text-sm">
+            {t('field.syncOffline')}
+          </button>
+        )}
+      </nav>
+    </header>
+  )
+
   if (isMobile) {
+    const canShowCaptureFirst = !projectsError && !!selectedProject
+    const bookTools = (
+      <section key="book" id="fieldbook-project" tabIndex={-1} aria-label="Book and project tools" className="scroll-mt-20">
+        {workspace}
+      </section>
+    )
+    const capture = (
+      <MobileFieldbookShell
+        key="capture"
+        entryRequest={entryRequest}
+        surveyType={type}
+        onSurveyTypeChange={(t) => resetForType(t as FieldbookType)}
+        rows={mobileRows}
+        onAddRow={handleMobileAddRow}
+        onRejectRow={handleMobileRejectRow}
+        onRestoreRow={handleMobileRestoreRow}
+        online={online}
+        lastSaved={saveStatus.kind === 'saved' ? saveStatus.when : null}
+        unsyncedCount={pendingCount}
+        onSync={handleSyncNow}
+        stationName={type === 'control' ? controlStation.name : undefined}
+        onViewAuditLog={() => setAuditDrawerOpen(true)}
+        qualitySummary={qualitySummary}
+        summaryItems={mobileSummary.items}
+        summaryErrors={mobileSummary.errors}
+        openingRL={openingRL}
+        setOpeningRL={setOpeningRL}
+        closingRL={closingRL}
+        setClosingRL={setClosingRL}
+        distanceKm={distanceKm}
+        setDistanceKm={setDistanceKm}
+        closureCoefficient={closureCoefficient}
+        setClosureCoefficient={setClosureCoefficient}
+        levelMethod={levelMethod}
+        setLevelMethod={setLevelMethod}
+        travMode={travMode}
+        setTravMode={setTravMode}
+        startStation={startStation}
+        setStartStation={setStartStation}
+        startE={startE}
+        setStartE={setStartE}
+        startN={startN}
+        setStartN={setStartN}
+        closeE={closeE}
+        setCloseE={setCloseE}
+        closeN={closeN}
+        setCloseN={setCloseN}
+        controlSetups={controlSetups}
+        setControlSetups={setControlSetups}
+        activeControlSetupId={activeControlSetupId}
+        setActiveControlSetupId={setActiveControlSetupId}
+        controlStation={controlStation}
+        setControlStation={setControlStation}
+      />
+    )
+
     return (
       <>
-        <div className="pb-8">
-          {workspace}
-          <div className="mx-4 my-5">{instrumentPanel}</div>
-          <div className="mx-4 mb-4">
+        <div className="mx-auto max-w-3xl space-y-4 pb-8">
+          <div className="px-4 pt-4">{workspaceHeader}</div>
+          {canShowCaptureFirst ? [capture, bookTools] : [bookTools, capture]}
+          <div className="mx-4 space-y-3">
             <FieldbookSessionHeader compact session={session} onChange={updateSession} projectId={projectId} />
+            <details className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)]">
+              <summary className="flex min-h-12 cursor-pointer items-center px-4 text-sm font-semibold">Instrument connection</summary>
+              <div className="px-3 pb-3">{instrumentPanel}</div>
+            </details>
           </div>
-          <MobileFieldbookShell
-            entryRequest={entryRequest}
-            surveyType={type}
-            onSurveyTypeChange={(t) => resetForType(t as FieldbookType)}
-            rows={mobileRows}
-            onAddRow={handleMobileAddRow}
-            onRejectRow={handleMobileRejectRow}
-            onRestoreRow={handleMobileRestoreRow}
-            online={online}
-            lastSaved={saveStatus.kind === 'saved' ? saveStatus.when : null}
-            unsyncedCount={pendingCount}
-            onSync={handleSyncNow}
-            stationName={type === 'control' ? controlStation.name : undefined}
-            onViewAuditLog={() => setAuditDrawerOpen(true)}
-            qualitySummary={qualitySummary}
-            summaryItems={mobileSummary.items}
-            summaryErrors={mobileSummary.errors}
-            openingRL={openingRL}
-            setOpeningRL={setOpeningRL}
-            closingRL={closingRL}
-            setClosingRL={setClosingRL}
-            distanceKm={distanceKm}
-            setDistanceKm={setDistanceKm}
-            closureCoefficient={closureCoefficient}
-            setClosureCoefficient={setClosureCoefficient}
-            levelMethod={levelMethod}
-            setLevelMethod={setLevelMethod}
-            travMode={travMode}
-            setTravMode={setTravMode}
-            startStation={startStation}
-            setStartStation={setStartStation}
-            startE={startE}
-            setStartE={setStartE}
-            startN={startN}
-            setStartN={setStartN}
-            closeE={closeE}
-            setCloseE={setCloseE}
-            closeN={closeN}
-            setCloseN={setCloseN}
-            controlSetups={controlSetups}
-            setControlSetups={setControlSetups}
-            activeControlSetupId={activeControlSetupId}
-            setActiveControlSetupId={setActiveControlSetupId}
-            controlStation={controlStation}
-            setControlStation={setControlStation}
-          />
           <div className="mx-4 mb-8">
             <FieldbookAttachments
               compact
@@ -1566,22 +1600,12 @@ export default function DigitalFieldBookPage() {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 py-8">
-      <div className="flex items-start justify-between gap-4 mb-6">
-        <div>
-          <h1 className="text-3xl font-bold">{t('field.fieldBook')}</h1>
-          <p className="text-sm text-[var(--text-muted)] mt-1">{t('field.fieldBookSubtitle')}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button onClick={handleSyncNow} className="btn btn-secondary">
-            {t('field.syncOffline')}
-          </button>
-        </div>
-      </div>
+    <div className="mx-auto max-w-[100rem] px-4 py-6 xl:px-6">
+      {workspaceHeader}
 
-      <div className="grid lg:grid-cols-12 gap-6">
+      <div className="grid gap-5 lg:grid-cols-[17rem_minmax(0,1fr)] xl:grid-cols-[19rem_minmax(0,1fr)] xl:gap-6">
         {/* Left sidebar â€” organized into collapsible sections */}
-        <div className="lg:col-span-3 space-y-3" ref={panelRef}>
+        <aside id="fieldbook-project" aria-label="Book and project tools" tabIndex={-1} className="min-w-0 space-y-3 scroll-mt-20" ref={panelRef}>
           {workspace}
           {instrumentPanel}
 
@@ -1639,11 +1663,10 @@ export default function DigitalFieldBookPage() {
               </ErrorBoundary>
             </div>
           </details>
-        </div>
+        </aside>
 
-        <div id="fieldbook-entry" className="lg:col-span-9 space-y-4">
-          <FieldbookSessionHeader session={session} onChange={updateSession} projectId={projectId} />
-          <div className="flex gap-2 overflow-x-auto pb-1">
+        <section id="fieldbook-entry" tabIndex={-1} aria-label="Observation entry" className="min-w-0 space-y-4 scroll-mt-20">
+          <div role="group" aria-label="Survey type" className="sticky top-16 z-20 flex flex-wrap gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] p-2">
             <TabButton active={type === 'leveling'} onClick={() => resetForType('leveling')}>
               {t('leveling.title')}
             </TabButton>
@@ -1654,6 +1677,7 @@ export default function DigitalFieldBookPage() {
               {t('field.controlNotes')}
             </TabButton>
           </div>
+          <FieldbookSessionHeader session={session} onChange={updateSession} projectId={projectId} />
 
           {!currentComputed.ok && (() => {
             const hasUserInput =
@@ -1812,7 +1836,7 @@ export default function DigitalFieldBookPage() {
                 </div>
 
                 <div className="text-xs text-[var(--text-muted)]">
-                  A â€œsetupâ€ is one instrument station (HI) with multiple shots/points in the table below. Use <span className="text-[var(--text-primary)] font-semibold">Add Row</span> to record more than one control/detail point.
+                  Each setup groups observations from one instrument station. Use <span className="text-[var(--text-primary)] font-semibold">Add Row</span> to record more points.
                 </div>
               </div>
 
@@ -1837,7 +1861,7 @@ export default function DigitalFieldBookPage() {
           />
 
 
-        </div>
+        </section>
       </div>
     </div>
   )

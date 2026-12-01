@@ -40,10 +40,7 @@ export function FieldbookProjectPanel(props: Props) {
   return (
     <section aria-label="Fieldbook workspace" className="border-b border-[var(--border-color)] bg-[var(--bg-secondary)] px-4 py-5 lg:rounded-xl lg:border lg:p-4">
       <div className="mb-4 flex items-start justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold tracking-wide text-[var(--accent)]">METARDU / FIELDWORK</p>
-          <h1 className="mt-1 text-xl font-semibold tracking-tight text-[var(--text-primary)] lg:text-base">Your fieldbook</h1>
-        </div>
+        <h2 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">Book &amp; project</h2>
         <FolderOpen className="mt-1 h-5 w-5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
       </div>
       <label className="block text-sm font-medium text-[var(--text-secondary)]">

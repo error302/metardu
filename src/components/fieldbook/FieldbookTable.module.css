@@ -18,8 +18,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-.leveling { min-width: 68rem; }
+.leveling { min-width: 62rem; }
 .traverse { min-width: 112rem; }
+.control { min-width: 72rem; }
 
 .table th,
 .table td {
@@ -37,6 +38,11 @@
 }
 
 .table input { min-width: 0; }
+
+.leveling th:nth-last-child(2),
+.leveling td:nth-last-child(2) { min-width: 10rem; }
+
+.rejected input:disabled { text-decoration: line-through; }
 
 .table thead tr:first-child th:first-child,
 .table tbody td:first-child {

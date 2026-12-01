@@ -280,18 +280,30 @@ test('the actual mobile shell displays the same active-book assessment and never
   window.matchMedia = jest.fn(query => ({ matches: query === '(max-width: 1023px)', media: query, onchange: null,
     addListener: jest.fn(), removeListener: jest.fn(), addEventListener: jest.fn(), removeEventListener: jest.fn(), dispatchEvent: jest.fn() }))
   jest.mocked(MobileFieldbookShell).mockImplementation(props => <ActualMobile {...props} />)
+  mockQuery.order.mockResolvedValueOnce({ data: [{ id: project, name: 'Synthetic survey project' }], error: null })
   try {
     await openPage()
+    await screen.findByText('Synthetic survey project')
+    const entry = screen.getByRole('region', { name: 'Observation entry' })
+    const tools = screen.getByRole('region', { name: 'Book and project tools' })
+    expect(entry.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(entry).getByRole('button', { name: 'Add Leveling reading' })).toBeVisible()
     const mobile = () => last(jest.mocked(MobileFieldbookShell).mock.calls)[0]
     await act(async () => { await capture().onPrepare(); await capture().onCreated({ ...book, data: { ...data, openingRL: '100', rows: [
       { id: 'bm', station: 'BM', bs: '1.5', is: '', fs: '', remarks: '' },
       { id: 'tp', station: 'TP1', bs: '', is: '', fs: '1.25', remarks: '' },
     ] } }) })
-    const checks = screen.getByRole('region', { name: 'Active book checks' })
+    fireEvent.click(within(entry).getByText('Results & quality'))
+    const checks = within(entry).getByRole('region', { name: 'Active book checks' })
     expect(within(checks).getByText('Closing RL required')).toBeInTheDocument()
     expect(within(checks).queryByText(/0\.000[0]?\s?m/)).not.toBeInTheDocument()
     act(() => { mobile().setClosingRL('100') })
     expect(within(checks).getByText('0.2500 m')).toBeInTheDocument()
+    fireEvent.click(within(entry).getByRole('button', { name: 'Add Leveling reading' }))
+    const form = screen.getByRole('dialog', { name: 'New Leveling reading' })
+    expect(form).toBeVisible()
+    fireEvent.click(within(form).getByRole('button', { name: 'Close' }))
+    expect(form).not.toBeInTheDocument()
   } finally {
     window.matchMedia = original
     jest.mocked(MobileFieldbookShell).mockImplementation(() => <></>)

@@ -521,3 +521,43 @@ This is source/behavior verification;
 the updated table appearance, scrolling, focus and narrow-view layout still
 require a confirmed source login and native browser checks. The saved screenshot
 captures the pre-change layout and account gate, not an after-change proof.
+
+### Workspace and Control Notes upgrade (1 December 2026)
+
+The desktop and mobile headers link directly to the book tools and observation
+entry. The desktop layout gives the observation table more width, and both
+survey selectors expose their active state to assistive technology. The mobile
+reading count and empty state use the same visible observations as the cards.
+
+The Control Notes table uses the shared observation table styles, including
+keyboard-focusable horizontal scrolling and pinned point IDs and row actions.
+It matches computed coordinates to observation IDs. Rejected shots display their
+recorded reason and no coordinates, and subsequent points keep their own results.
+
+The focused Fieldbook and route run passed 96 tests across 17 suites, including
+the coordinate-matching regression. Application and test type checks and scoped
+ESLint also passed. Neither the host source preview on port 3021 nor its synthetic
+database on port 55433 had a listener during verification.
+Authenticated browser QA, physical field acceptance and production promotion
+remain open for this source change.
+
+### Phone and desktop layout checks (1 December 2026)
+
+On phones, a confirmed project places observations first. The full-width Add
+reading action sits below the survey selector. Results and quality, instrument
+connection, and session metadata use separate disclosures. If project selection
+or retry is needed, the project tools appear first. The desktop keeps the
+project tools beside the table and pins the survey selector while scrolling.
+
+Browser-rendered synthetic snapshots from the source components fit at 320 and
+390 px and kept the 48 px Add reading action within the initial phone viewport.
+The results disclosure opened in the browser. At 1024 and 1440 px the project
+tools and editor stayed side by side, with overflow contained by the table. The
+adjusted Leveling table fit its 1,010 px scroll area at 1440 px. Component tests
+exercise opening and closing the actual mobile reading form.
+
+The authenticated preview could not use its original database because the
+documented synthetic container is absent and a different rehearsal container
+occupies port 55433. Visual checks used isolated sample markup and compiled
+source styles on the owned loopback origin. Authenticated browser and physical
+device acceptance and production promotion remain open.

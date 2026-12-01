@@ -9,7 +9,7 @@
  *
  * Includes:
  *   â€¢ Online/offline status, sync and last-saved information
- *   â€¢ Survey type selector as horizontally scrollable chips
+ *   â€¢ Survey type selector with touch-sized controls
  *   â€¢ Card list of readings with swipe-to-reject (reason required, never deleted)
  *   â€¢ Quick-add control for a new reading
  *   â€¢ Pull-to-refresh-style sync affordance
@@ -180,9 +180,9 @@ export function MobileFieldbookShell({
   const [rejectReason, setRejectReason] = useState('')
   const [rejectError, setRejectError] = useState('')
 
-  const lastStation = rows.length > 0
-    ? String(rows[rows.length - 1].station || rows[rows.length - 1].pointId || '')
-    : ''
+  const visibleRows = rows.filter((row) => String(row.station ?? row.pointId ?? '').trim() !== '')
+  const lastRow = visibleRows.at(-1)
+  const lastStation = String(lastRow?.station ?? lastRow?.pointId ?? '')
 
   // The form only accepts string values. Flags such as `rejected` are audit
   // state, not observation input, so they stay on the stored row instead of
@@ -196,7 +196,7 @@ export function MobileFieldbookShell({
   const cardFields = CARD_FIELDS[surveyType]
 
   return (
-    <div className="flex flex-col min-h-[calc(100dvh-3.5rem)] bg-[var(--bg-primary)]">
+    <section id="fieldbook-entry" tabIndex={-1} aria-label="Observation entry" className="flex min-w-0 scroll-mt-20 flex-col bg-[var(--bg-primary)]">
       {/* â”€â”€â”€ Capture status â”€â”€â”€ */}
       <div className="bg-[var(--bg-secondary)] border-b border-[var(--border-color)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
@@ -249,66 +249,86 @@ export function MobileFieldbookShell({
       </div>
 
       {/* â”€â”€â”€ Survey type chips â”€â”€â”€ */}
-      <div className="bg-[var(--bg-primary)] border-b border-[var(--border-color)] px-4 py-2.5">
-        <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1">
+      <div className="space-y-2 px-4 py-3">
+        <div role="group" aria-label="Survey type" className="grid grid-cols-3 gap-1.5 sm:gap-2">
           {(Object.keys(TYPE_LABELS) as MobileSurveyType[]).map((t) => {
             const meta = TYPE_LABELS[t]
             const active = t === surveyType
             return (
               <button
                 key={t}
+                type="button"
+                aria-pressed={active}
                 onClick={() => onSurveyTypeChange(t)}
                 className={[
-                  'flex items-center gap-1.5 px-3.5 py-2 rounded-full text-sm font-medium whitespace-nowrap transition-all active:scale-95',
+                  'flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-md border px-1 py-2 text-center text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]',
                   active
-                    ? 'bg-[var(--accent)] text-black shadow-md shadow-[color-mix(in_srgb,var(--accent)_25%,transparent)]'
-                    : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border border-[var(--border-color)] hover:border-[color-mix(in_srgb,var(--accent)_40%,transparent)]',
+                    ? 'border-[var(--accent)] bg-[var(--accent)] text-black'
+                    : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[color-mix(in_srgb,var(--accent)_40%,transparent)]',
                 ].join(' ')}
               >
-                <meta.icon className="w-3.5 h-3.5" />
+                <meta.icon aria-hidden="true" className="hidden h-3.5 w-3.5 shrink-0 min-[360px]:block" />
                 <span>{meta.label}</span>
               </button>
             )
           })}
         </div>
+        <button
+          type="button"
+          onClick={() => { setEditingRow(undefined); setShowForm(true) }}
+          className="btn btn-primary min-h-12 w-full gap-2 text-sm font-semibold"
+          aria-label={`Add ${TYPE_LABELS[surveyType].label} reading`}
+        >
+          <Plus aria-hidden="true" className="h-5 w-5" />
+          Add reading
+        </button>
       </div>
 
-      <div className="mx-4 my-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4">
-        <RealTimeQCPanel summary={qualitySummary} />
-      </div>
+      <details className="group mx-4 mb-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)]">
+        <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-4 py-2 text-sm font-semibold">
+          <span>Results &amp; quality</span>
+          <span className="flex items-center gap-2 text-xs font-medium text-[var(--text-secondary)]">
+            {qualitySummary.needsInput && visibleRows.length > 0 && 'Check inputs'}
+            <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 group-open:rotate-180" />
+          </span>
+        </summary>
+        <div className="space-y-3 border-t border-[var(--border-color)] p-3">
+          <RealTimeQCPanel summary={qualitySummary} />
+          {/* Computed values are read-only and separate from the observation cards. */}
+          <div className="rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] p-3">
+            <div className="text-[10px] uppercase tracking-wider font-semibold text-[var(--text-muted)]">
+              Computed · read-only
+            </div>
+            {summaryErrors.length > 0 ? (
+              <ul className="mt-1 space-y-0.5 text-xs text-red-300">
+                {summaryErrors.slice(0, 3).map((message, index) => <li key={`summary-error-${index}`}>{message}</li>)}
+              </ul>
+            ) : summaryItems.length > 0 ? (
+              <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1">
+                {summaryItems.map((item) => (
+                  <div key={item.label} className="min-w-0">
+                    <dt className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] truncate">{item.label}</dt>
+                    <dd className="font-mono text-sm text-[var(--text-primary)] truncate">{item.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <p className="mt-1 text-xs text-[var(--text-muted)]">Enter the setup and observations to compute.</p>
+            )}
+          </div>
 
-      {/* Computed values are read-only and separate from the observation cards. */}
-      <div className="mx-4 mb-3 rounded-xl border border-[var(--border-color)] bg-[color-mix(in_srgb,var(--bg-primary)_40%,transparent)] p-3">
-        <div className="text-[10px] uppercase tracking-wider font-semibold text-[var(--text-muted)]">
-          Computed · read-only
         </div>
-        {summaryErrors.length > 0 ? (
-          <ul className="mt-1 space-y-0.5 text-xs text-red-300">
-            {summaryErrors.slice(0, 3).map((message, index) => <li key={`summary-error-${index}`}>{message}</li>)}
-          </ul>
-        ) : summaryItems.length > 0 ? (
-          <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1">
-            {summaryItems.map((item) => (
-              <div key={item.label} className="min-w-0">
-                <dt className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] truncate">{item.label}</dt>
-                <dd className="font-mono text-sm text-[var(--text-primary)] truncate">{item.value}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : (
-          <p className="mt-1 text-xs text-[var(--text-muted)]">Enter the setup and observations to compute.</p>
-        )}
-      </div>
+      </details>
 
       <OfflineCacheIndicator
         online={online}
-        cachedReadings={rows.length}
+        cachedReadings={visibleRows.length}
         pendingSync={unsyncedCount}
         lastSync={lastSaved}
       />
 
       {/* â”€â”€â”€ Card list â”€â”€â”€ */}
-      <div className="flex-1 overflow-y-auto px-4 py-3 pb-44">
+      <div className="min-w-0 px-4 py-3">
         
         {/* Setup & Coordinates Panel */}
         <div className="mb-4 bg-[var(--bg-card)] rounded-xl border border-[var(--border-color)] overflow-hidden shadow-sm">
@@ -581,30 +601,25 @@ export function MobileFieldbookShell({
           )}
         </div>
 
-        {rows.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-20 text-center">
-            <div className="grid place-items-center w-16 h-16 rounded-full bg-[var(--bg-secondary)] border border-[var(--border-color)] mb-4">
-              <Plus className="w-7 h-7 text-[var(--text-muted)]" />
-            </div>
+        {visibleRows.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-[var(--border-color)] px-4 py-8 text-center">
             <p className="text-base font-medium text-[var(--text-secondary)] mb-1">No readings yet</p>
-            <p className="text-sm text-[var(--text-muted)] max-w-xs">
-              Tap the <span className="text-[var(--accent)] font-semibold">+</span> button below to record your first {TYPE_LABELS[surveyType].label.toLowerCase()} observation.
+            <p className="text-sm text-[var(--text-muted)]">
+              Use Add reading to record your first observation.
             </p>
           </div>
         ) : (
           <div className="space-y-2.5">
             {/* Summary line at top */}
             <div className="flex items-center justify-between px-1 pb-1 text-xs text-[var(--text-muted)]">
-              <span>{rows.length} reading{rows.length !== 1 ? 's' : ''}</span>
+              <span>{visibleRows.length} reading{visibleRows.length !== 1 ? 's' : ''}</span>
               <span className="flex items-center gap-1">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 {lastSaved ? `Last save ${new Date(lastSaved).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Save before leaving site'}
               </span>
             </div>
 
-            {rows
-              .filter((row) => String(row.station ?? row.pointId ?? '').trim() !== '')
-              .map((row, idx) => (
+            {visibleRows.map((row, idx) => (
                 <SwipeableRow
                   key={row.id}
                   id={row.id}
@@ -649,7 +664,7 @@ export function MobileFieldbookShell({
                                 'text-sm truncate',
                                 f.mono ? 'font-mono text-[var(--text-primary)]' : 'font-semibold text-[var(--accent)]',
                               ].join(' ')}>
-                                {val || 'â€”'}
+                                {val || '—'}
                               </div>
                             </div>
                           )
@@ -657,7 +672,7 @@ export function MobileFieldbookShell({
                       </div>
                       {row.remarks && (
                         <p className="mt-2 text-xs text-[var(--text-secondary)] italic line-clamp-2">
-                          â€œ{row.remarks}â€
+                          {row.remarks}
                         </p>
                       )}
                       {row.rejected && (
@@ -684,16 +699,6 @@ export function MobileFieldbookShell({
         )}
 
       </div>
-
-      {/* A full-width entry action stays clear of instrument controls. */}
-      <button
-        onClick={() => { setEditingRow(undefined); setShowForm(true) }}
-        className="mx-4 mb-5 flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 text-sm font-semibold text-black active:scale-[0.98] transition"
-        aria-label={`Add ${TYPE_LABELS[surveyType].label} reading`}
-      >
-        <Plus className="w-6 h-6" strokeWidth={2.5} />
-        <span>Add reading</span>
-      </button>
 
       {/* Reject-with-reason dialog. The observation is never deleted. */}
       {rejectTarget && (
@@ -754,6 +759,6 @@ export function MobileFieldbookShell({
           onClose={() => { setShowForm(false); setEditingRow(undefined) }}
         />
       )}
-    </div>
+    </section>
   )
 }

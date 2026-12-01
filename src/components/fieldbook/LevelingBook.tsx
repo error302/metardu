@@ -94,7 +94,7 @@ export function LevelingBook({
     if (dec(row.bs)) return 'BS must be a number'
     if (dec(row.is)) return 'IS must be a number'
     if (dec(row.fs)) return 'FS must be a number'
-    if (row.bs.trim() && row.fs.trim() && !row.is.trim()) return 'BS and FS on the same row is only valid at a change point with an IS â€” check the booking'
+    if (row.bs.trim() && row.fs.trim() && !row.is.trim()) return 'Check the booking. BS and FS on the same row require a change point with an IS.'
     return null
   }
 
@@ -138,7 +138,10 @@ export function LevelingBook({
           </div>
         </div>
 
-        <div className={styles.scroll} role="region" aria-label="Leveling observations" tabIndex={0}>
+        <p id="leveling-table-scroll-hint" className="text-xs text-[var(--text-secondary)]">
+          Scroll horizontally if needed. Station names and row actions stay visible.
+        </p>
+        <div className={styles.scroll} role="region" aria-label="Leveling observations" aria-describedby="leveling-table-scroll-hint" tabIndex={0}>
           <table className={`${styles.table} ${styles.leveling}`}>
             <caption className="sr-only">Leveling observations</caption>
             <thead className="sticky top-0 z-10">
@@ -192,7 +195,7 @@ export function LevelingBook({
             <p className="text-sm font-semibold">Reject this observation? It stays in the book, struck through, and is excluded from computation.</p>
             <input
               className="input input-sm"
-              placeholder="Reason (required) â€” e.g. staff not on same point"
+              placeholder="Required (e.g. staff not on same point)"
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
               aria-label="Rejection reason"
@@ -222,7 +225,7 @@ export function LevelingBook({
             <summary className="cursor-pointer">Audit trail ({audit.length} entr{audit.length === 1 ? 'y' : 'ies'})</summary>
             <ul className="mt-2 space-y-1 font-mono">
               {audit.map((a) => (
-                <li key={a.id}>{a.at} Â· {a.by} Â· {a.action}{a.reason ? ` Â· ${a.reason}` : ''}</li>
+                <li key={a.id}>{a.at} · {a.by} · {a.action}{a.reason ? ` · ${a.reason}` : ''}</li>
               ))}
             </ul>
           </details>
@@ -230,7 +233,7 @@ export function LevelingBook({
 
         {/* Computed results â€” read-only panel, never mixed into input cells. */}
         <div className="border border-[var(--border-color)] rounded p-3 bg-[color-mix(in_srgb,var(--bg-primary)_40%,transparent)]" aria-label="Computed results (read-only)">
-          <div className="text-xs uppercase tracking-wider text-[var(--text-muted)] mb-2">Computed â€” read-only</div>
+          <div className="text-xs uppercase tracking-wider text-[var(--text-muted)] mb-2">Computed results</div>
           {computed.ok ? (
             <div className="grid md:grid-cols-4 gap-3">
               <div>
@@ -243,13 +246,13 @@ export function LevelingBook({
               </div>
               <div>
                 <div className="text-xs text-[var(--text-muted)]">{t('leveling.allowable')} · k = {closureCoefficient || '10'} mm/√km</div>
-                <div className="font-mono">{computed.calc.allowableMisclosure === undefined ? 'Run length required' : `Â±${Number(computed.calc.allowableMisclosure).toFixed(4)} m`}</div>
+                <div className="font-mono">{computed.calc.allowableMisclosure === undefined ? 'Run length required' : `±${Number(computed.calc.allowableMisclosure).toFixed(4)} m`}</div>
               </div>
               <div>
                 <div className="text-xs text-[var(--text-muted)]">Closure</div>
                 <div className="font-mono">
                   {!computed.calc.closingRLProvided || !hasForwardSight
-                    ? 'â€”'
+                    ? '—'
                     : computed.calc.isAcceptable
                       ? <span className="text-green-500">PASS</span>
                       : <span className="text-red-500">FAIL</span>}
@@ -265,7 +268,7 @@ export function LevelingBook({
 
         {signOff !== undefined && (
           <div className="border border-[var(--border-color)] rounded p-3 space-y-2" aria-label="Sign-off">
-            <div className="text-xs uppercase tracking-wider text-[var(--text-muted)]">Sign-off (not certification â€” the surveyor signs)</div>
+            <div className="text-xs uppercase tracking-wider text-[var(--text-muted)]">Surveyor sign-off (observation acknowledgment only)</div>
             <div className="grid md:grid-cols-3 gap-3">
               <div>
                 <label className="label" htmlFor="lvl-signoff-name">Name</label>
