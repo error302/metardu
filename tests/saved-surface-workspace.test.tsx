@@ -17,7 +17,14 @@ const ids = [1, 2, 3, 4].map(value => `33333333-3333-4333-8333-33333333333${valu
 const reference = { version: 1, prs: { horizontalCrs: 'EPSG:21037', datum: 'Arc 1960', zone: 37, hemisphere: 'S', units: 'metres', distanceMode: 'grid', verticalDatum: 'Synthetic BM', heightType: 'local', coordinatePrecision: 3 }, declaredAt: '2026-10-23T00:00:00Z' }
 const observations = ids.map((id, i) => ({ id, point_name: `P${i}`, easting: 500100 + i * 10, northing: 9850000 + i * 10, elevation: i === 3 ? null : i - 2, code: 'UNK', description: null, horizontal_crs: CRS, vertical_datum: 'Synthetic BM' }))
 const saved = () => ({ projectId, revisionId: REVISION, revision: 1, name: 'Original ground', crs: 'EPSG:21037', verticalDatum: 'Synthetic BM', inputHash: 'b'.repeat(64), fieldVerified: false,
-  contours: [], snapshot: { observations: observations.slice(0, 3).map(point => ({ id: point.id, pointName: point.point_name, x: point.easting - 100, y: point.northing, z: point.elevation, code: point.code })) } })
+  contours: [], snapshot: { observations: observations.slice(0, 3).map(point => ({ id: point.id, pointName: point.point_name, x: point.easting - 100, y: point.northing, z: point.elevation, code: point.code })) },
+  // The surfaces route has returned the plan-identity record since the P8
+  // increment; the workspace schema refuses a saved result without it.
+  deliverableRecord: {
+    surveyDate: null,
+    review: { state: 'unreviewed_draft', current: false, id: null, outcome: null, reviewerId: null, reviewerName: null, reviewerIsk: null, reviewerIskVerified: false, reviewedAt: null, note: null },
+    project: { name: null, clientName: null, surveyorName: null, surveyorIsk: null, surveyorIskVerified: false },
+  } })
 const reply = (body: unknown, ok = true) => ({ ok, json: async () => body })
 const fetchMock = jest.fn<Promise<ReturnType<typeof reply>>, [string, RequestInit?]>()
 beforeEach(() => {
