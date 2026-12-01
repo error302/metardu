@@ -237,6 +237,37 @@ a reviewed jurisdiction pack for topographic acceptance criteria.
       change.
 - [x] Included in the 2026-11-30 promotion (release `ecd42528…`); live.
 
+## Promotion record — 2026-12-02 (fieldbook upgrade + collector fixes)
+
+Promoted with the source-bound working-tree path; no worktree, no duplicate
+application container, no blanket Docker cleanup.
+
+- Source: `f37f56f4ba3c68c796bd20181ff3aca7841a92b64d7feaf9e6ecf61a464380ff`
+  (commits `3cdbc810` fieldbook workspace/control-notes upgrade [Codex],
+  `02543323` saved-surface fixture repair caught by the pre-push gate,
+  `35df9a4c` collector manual entry + mobile session restore; release identity
+  `f821d0005cb9869ded2d672a0b6989c1310ce1e7`). Pushed to
+  `origin/release/mpesa-checkout-2026-11-26` at `35df9a4c`.
+- Image: `sha256:823f94d345d6a6e98bd09b7bfe624fe77e796e21eb4f76e9b29cb780e834ee00`
+  (`metardu-metardu-app:candidate` = `:latest`, now the running application).
+- Rollback: `metardu-metardu-app:rollback-current` =
+  `sha256:aa331b9328bcf0fc039c7a61c1466d44b51ede40a0f39c48377ea8f18a83d453`
+  (the release that was live before this promotion, `27dd6fc9…`).
+- Pre-promotion checkpoint: `db_20261201_234142.sql.gz` and
+  `uploads_20261201_234142.tar.gz` in the existing backup volume; digests
+  recorded in the recovery authorization (`pairId ffd93484…`).
+- Recovery gate: the named pair restored into the disposable rehearsal clone;
+  13/13 mandatory checks passed, complete cleanup; the live database was never
+  written.
+- Migration: one-shot exited 0; 133/133 ledger, no pending entries. App-only
+  promotion — no schema change.
+- Verification: `docker:verify` passed (all required services healthy, exactly
+  one application container); public `/api/public/health` reports release
+  `f821d000…`; `/`, `/field/collect`, `/fieldbook` return 200.
+- Operator follow-ups on the S22: the collector no longer dead-ends when no
+  instrument connects (manual point entry + explicit options banner), and the
+  last project + workflow are offered back on the next visit.
+
 ## P10 — One honest path from project to points to deliverables (audit done, design pending approval)
 
 Goal: a surveyor creates a project and sees exactly one way to get points in —
