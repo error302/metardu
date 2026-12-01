@@ -262,6 +262,7 @@ Planned increment (pending approval; brainstorming gate before implementation):
       unchanged in assertions, plus 4 collector tests and 3 observe-stage
       tests; focused suites (354 tests across field/mobile/workspace), app and
       tests typechecks, and lint all pass.
+- [x] Deployed in the 2026-12-01 promotion (release `31b5adc3…`); live.
 - [x] Parity audit complete (code-grounded, 2026-11-30). Both pages submit to
       the same `POST /api/fieldbook/sync` (`survey_observations` +
       `observation_batches`) with shared `ProjectPicker`, offline-first
@@ -431,6 +432,7 @@ Implemented (approved 2026-12-01, same day):
       typographic status glyphs; currently green.
 - [x] Verification: checkout + map suites 92/92, stage/collector suites pass,
       app and tests typechecks clean, lint clean.
+- [x] Deployed in the 2026-12-01 promotion (release `31b5adc3…`); live.
 
 Remaining for P11:
 
@@ -506,3 +508,35 @@ application container, no blanket Docker cleanup.
 - Rollback path: re-tag ollback-current (d5ae8cb…) onto the application
   service with the same compose file; the rehearsal clone and its roles were
   removed after the proof.
+
+## Promotion record — 2026-12-01 (P10 + P11)
+
+Promoted with the source-bound working-tree path; no worktree, no duplicate
+application container, no blanket Docker cleanup.
+
+- Source: `971490af9b174aed12271a4d62ddb6864e6380c5edf4351cd64efe390d23b500`
+  (commits `918ffd4b` unified collector + import entry, `531951a4` mobile map,
+  checkout redesign, emoji guard; release identity
+  `31b5adc3b096c0f9665be421128ac8cf6f1e3fa7`).
+- Image: `sha256:e7a2e67a4deb57ac10f57c525edfce305d6542ce27844e95012a61a733f83cdd`
+  (`metardu-metardu-app:candidate`, now the running application).
+- Rollback: `metardu-metardu-app:rollback-current` =
+  `sha256:cb5aaa90cf46aebfbb5b681ef163b59175d64e199a68ef82b0ad22f3a8912f1d`
+  (the release that was live before this promotion, `ecd42528…`).
+- Pre-promotion checkpoint: `db_20261201_001031.sql.gz` and
+  `uploads_20261201_001031.tar.gz`, produced by the existing backup service in
+  the existing backup volume; digests recorded in the recovery authorization
+  (`pairId 0cde120a…`).
+- Recovery gate: the named pair restored into the disposable rehearsal clone;
+  13/13 mandatory checks passed (133-file registry, archive integrity, restore,
+  customer tables unchanged, migration-128 schema evidence, restricted runtime
+  role, org/project RLS, complete cleanup). The live database was never
+  written.
+- Migration: one-shot exited 0; 133/133 ledger, no pending entries. App-only
+  promotion — no schema change.
+- Verification: `docker:verify` passed (all required services healthy, exactly
+  one application container); public `/api/public/health` reports release
+  `31b5adc3…`; `/`, `/login`, `/checkout`, `/field/collect`, `/map` return 200.
+- Open after this promotion: operator device acceptance of the mobile map,
+  fullscreen, drawing gestures and checkout on the S22; P2 NTRIP provenance
+  (scoped 2026-12-01); P3 client delivery; jurisdiction pack.
