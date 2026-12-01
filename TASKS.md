@@ -77,6 +77,7 @@ first-visit-per-region and the connection quality set the floor.
       full field/gnss/deliverables/workspace sweep passes (341 tests),
       typechecks and lint clean. Real-device acceptance of the downgrade
       behaviour remains with the operator.
+- [x] Deployed in the 2026-12-01 promotion (release `27dd6fc9…`); live.
 
 ## P3 — Client delivery action (implemented 2026-12-01)
 
@@ -101,6 +102,7 @@ first-visit-per-region and the connection quality set the floor.
       flow tests (share, copy, email, QA-blocked refusal, mail-service
       failure), all green in the 341-test sweep; typechecks and lint clean.
       Real-email and client-side acceptance remain with the operator.
+- [x] Deployed in the 2026-12-01 promotion (release `27dd6fc9…`); live.
 
 ## P4 — Guided demo presentation
 
@@ -577,3 +579,31 @@ application container, no blanket Docker cleanup.
 - Open after this promotion: operator device acceptance of the mobile map,
   fullscreen, drawing gestures and checkout on the S22; P2 NTRIP provenance
   (scoped 2026-12-01); P3 client delivery; jurisdiction pack.
+
+## Promotion record — 2026-12-01 (P2 + P3)
+
+Promoted with the source-bound working-tree path; no worktree, no duplicate
+application container, no blanket Docker cleanup.
+
+- Source: `5d9dd49c0572dd2a14a5e3823676555fcf3988714852876f8c747f9fa66e75b0`
+  (commit `69f5fb1a` — P2 correction provenance, P3 client delivery; release
+  identity `27dd6fc92bd75cde4a6bd4fbe274e7aa128fb4e1`).
+- Image: `sha256:aa331b9328bcf0fc039c7a61c1466d44b51ede40a0f39c48377ea8f18a83d453`
+  (`metardu-metardu-app:candidate`, now the running application).
+- Rollback: `metardu-metardu-app:rollback-current` =
+  `sha256:e7a2e67a4deb57ac10f57c525edfce305d6542ce27844e95012a61a733f83cdd`
+  (the release that was live before this promotion, `31b5adc3…`).
+- Pre-promotion checkpoint: `db_20261201_183301.sql.gz` and
+  `uploads_20261201_183301.tar.gz` in the existing backup volume; digests
+  recorded in the recovery authorization (`pairId ac48f760…`).
+- Recovery gate: the named pair restored into the disposable rehearsal clone;
+  13/13 mandatory checks passed, complete cleanup; the live database was never
+  written.
+- Migration: one-shot exited 0; 133/133 ledger, no pending entries. App-only
+  promotion — no schema change.
+- Verification: `docker:verify` passed (all required services healthy, exactly
+  one application container); public `/api/public/health` reports release
+  `27dd6fc9…`; `/`, `/login`, `/field/collect`, `/checkout` return 200.
+- Open after this promotion: field acceptance of the CORR tokens and verdict
+  downgrade on a real rover/NTRIP session; a real client-package email
+  delivery end to end; P2/P3 device acceptance on the S22.
