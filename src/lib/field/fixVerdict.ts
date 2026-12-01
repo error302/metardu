@@ -8,6 +8,9 @@
  *
  * Thresholds mirror the ones the field GNSS report uses (RTK Fixed required for
  * cadastral; HDOP < 2 and ≥ 6 satellites before the fix is treated as usable).
+ * When the caller supplies an app-managed correction state, an RTK Fixed
+ * verdict carried by stale or missing corrections is downgraded to RTK Float;
+ * corrections the app cannot see (a radio base) are recorded, never punished.
  */
 
 export type FixVerdict = 'rtk-fixed' | 'rtk-float' | 'dgps' | 'single' | 'no-fix' | 'total-station'
@@ -33,6 +36,9 @@ export interface FixReading {
   satellites?: number
 }
 
+/** Seconds beyond which an app-managed correction stream counts as stale. */
+export const STALE_CORRECTION_SECONDS = 10
+
 const NMEA_VERDICTS: Record<number, FixVerdict> = {
   0: 'no-fix',
   1: 'single',
@@ -55,7 +61,23 @@ export function verdictToken(verdict: FixVerdict): string {
   return verdict.toUpperCase().replace(/-/g, '_')
 }
 
-export function assessFieldFix(reading: FixReading | null | undefined): FixAssessment {
+/**
+ * What the app knows about the correction stream feeding the rover, read at
+ * capture time. `active` is true only for an app-managed session (for example
+ * NTRIP); corrections delivered outside the app (a radio base) are invisible
+ * here and are never treated as absent.
+ */
+export interface CorrectionState {
+  active: boolean
+  mountpoint?: string | null
+  /** Age of the newest correction in seconds; null when none has arrived. */
+  ageSeconds: number | null
+}
+
+export function assessFieldFix(
+  reading: FixReading | null | undefined,
+  corrections?: CorrectionState | null,
+): FixAssessment {
   if (!reading) {
     return {
       verdict: 'no-fix',
@@ -81,9 +103,29 @@ export function assessFieldFix(reading: FixReading | null | undefined): FixAsses
   }
 
   const reasons: string[] = []
-  const verdict: FixVerdict = reading.quality === undefined
+  let verdict: FixVerdict = reading.quality === undefined
     ? 'single'
     : NMEA_VERDICTS[reading.quality] ?? 'single'
+
+  // A receiver reports RTK Fixed because its corrections were live when the
+  // fix resolved. When the app manages the correction stream, it also knows
+  // when that stream has gone quiet: a Fixed verdict carried by corrections
+  // that stopped more than STALE_CORRECTION_SECONDS ago is downgraded to
+  // Float so a stale point can never masquerade as survey grade. Corrections
+  // delivered outside the app (a radio base) are not visible here, so their
+  // absence is recorded, never punished.
+  if (verdict === 'rtk-fixed' && corrections?.active) {
+    if (corrections.ageSeconds === null) {
+      verdict = 'rtk-float'
+      reasons.push('The app-managed correction stream has delivered nothing yet — RTK Fixed is downgraded to RTK Float until corrections arrive.')
+    } else if (corrections.ageSeconds > STALE_CORRECTION_SECONDS) {
+      verdict = 'rtk-float'
+      reasons.push(`The newest app-managed correction is ${Math.round(corrections.ageSeconds)} s old (stale beyond ${STALE_CORRECTION_SECONDS} s) — RTK Fixed is downgraded to RTK Float until corrections recover.`)
+    }
+  }
+  if (corrections && !corrections.active) {
+    reasons.push('No app-managed correction session. RTK corrections from a radio base are still valid; the receiver\u2019s own fix report stands.')
+  }
 
   if (reading.quality === undefined) {
     reasons.push('The receiver did not report a fix type.')

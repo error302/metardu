@@ -1,4 +1,4 @@
-import { appendFieldPointCode, appendFieldPointId, appendFieldQualityToken, nextFieldPointNumber, readFieldPointCode, readFieldPointId, readFieldQuality } from '../pointIds'
+import { appendFieldCorrectionAge, appendFieldCorrectionToken, appendFieldPointCode, appendFieldPointId, appendFieldQualityToken, nextFieldPointNumber, readFieldCorrection, readFieldCorrectionAge, readFieldPointCode, readFieldPointId, readFieldQuality } from '../pointIds'
 
 describe('field point ID persistence', () => {
   it('preserves existing notes and writes a replaceable point ID marker', () => {
@@ -35,5 +35,24 @@ describe('field point ID persistence', () => {
     expect(nextFieldPointNumber('RD', ['RD1', 'RD5'])).toBe(6)
     expect(nextFieldPointNumber('RD', ['BP99', 'RD02'])).toBe(3)
     expect(nextFieldPointNumber('BP', ['', '', ''])).toBe(4)
+  })
+
+  it('writes a replaceable correction source token and records NONE when the app has no session', () => {
+    const withCorr = appendFieldCorrectionToken('QC=RTK_FIXED', 'RTCM32_NR_MUYA')
+    expect(withCorr).toBe('CORR=RTCM32_NR_MUYA; QC=RTK_FIXED')
+    expect(readFieldCorrection(withCorr)).toBe('RTCM32_NR_MUYA')
+    expect(appendFieldCorrectionToken(withCorr, 'OTHER_MP')).toBe('CORR=OTHER_MP; QC=RTK_FIXED')
+    expect(readFieldCorrection(appendFieldCorrectionToken(undefined, null))).toBe('NONE')
+    // Mountpoint characters that would break the token grammar are sanitised.
+    expect(readFieldCorrection(appendFieldCorrectionToken(undefined, 'mp; x'))).toBe('MP__X')
+  })
+
+  it('writes the correction age as a replaceable whole-second token and omits it when unknown', () => {
+    const withAge = appendFieldCorrectionAge('CORR=RTCM32_TEST; QC=RTK_FIXED', 4.6)
+    expect(withAge).toBe('CORR_AGE=5; CORR=RTCM32_TEST; QC=RTK_FIXED')
+    expect(readFieldCorrectionAge(withAge)).toBe(5)
+    expect(appendFieldCorrectionAge(withAge, 30)).toBe('CORR_AGE=30; CORR=RTCM32_TEST; QC=RTK_FIXED')
+    expect(appendFieldCorrectionAge('QC=RTK_FIXED', null)).toBe('QC=RTK_FIXED')
+    expect(readFieldCorrectionAge('QC=RTK_FIXED')).toBeNull()
   })
 })

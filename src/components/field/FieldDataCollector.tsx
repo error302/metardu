@@ -40,8 +40,9 @@ import type { FieldInstrumentReading, FieldSessionState, SurveyType } from '@/li
 import { startFieldAutoDelivery } from '@/lib/field/autoDelivery'
 import type { RoadFieldFeatureCode, RoadFieldPlan } from '@/types/engineering'
 import { buildRoadFieldStations, formatRoadChainage, parseRoadFieldPlan, resolveRoadFieldPlanCrsCode, roadFieldPlanCrsIsBoundToProject, summarizeRoadStationCaptures } from '@/lib/engineering/roadFieldPlan'
-import { appendFieldPointCode, appendFieldPointId, appendFieldQualityToken, nextFieldPointNumber } from '@/lib/field/pointIds'
+import { appendFieldCorrectionAge, appendFieldCorrectionToken, appendFieldPointCode, appendFieldPointId, appendFieldQualityToken, nextFieldPointNumber } from '@/lib/field/pointIds'
 import { assessFieldFix, verdictToken } from '@/lib/field/fixVerdict'
+import { getCorrectionSnapshot } from '@/lib/gnss/correctionSession'
 import { useInstrumentStore } from '@/stores/instrumentStore'
 import { FixVerdictBadge } from './FixVerdictBadge'
 import { apiGet } from '@/lib/api/client'
@@ -117,7 +118,12 @@ export function FieldDataCollector({
   // Say whether this fix is good enough before the point is stored, not later
   // in the office: the crew cannot re-walk a boundary from memory.
   const latestReading = useInstrumentStore(state => state.latestPoint)
-  const fixAssessment = useMemo(() => assessFieldFix(latestReading), [latestReading])
+  // The badge reads the correction snapshot too, so a stale app-managed
+  // correction stream shows the downgraded verdict before the crew shoots.
+  const fixAssessment = useMemo(
+    () => assessFieldFix(latestReading, getCorrectionSnapshot()),
+    [latestReading],
+  )
 
   // The checklist should reflect a real saved point, not an honour-system tick.
   useEffect(() => {
@@ -303,10 +309,19 @@ export function FieldDataCollector({
       // `CODE=` (not bare text) so the office can read the code back and send
       // the point to its CAD layer without guessing.
       : appendFieldPointCode(undefined, code)
+    // The verdict and the correction provenance are read at the moment of
+    // capture, not from a rendered badge: the point must carry what was true
+    // when it was stored.
+    const corrections = getCorrectionSnapshot()
+    const captureAssessment = assessFieldFix(latestReading, corrections)
     // QC= records the fix verdict at capture time, so a stored point remains
     // traceable to its GNSS quality instead of arriving uncoded in the office.
-    const codedNotes = appendFieldQualityToken(captureNotes || undefined, verdictToken(fixAssessment.verdict))
-    const notes = appendFieldPointId(codedNotes, pointId)
+    const codedNotes = appendFieldQualityToken(captureNotes || undefined, verdictToken(captureAssessment.verdict))
+    const correctionNotes = appendFieldCorrectionAge(
+      appendFieldCorrectionToken(codedNotes, corrections.active ? corrections.mountpoint : null),
+      corrections.active ? corrections.ageSeconds : null,
+    )
+    const notes = appendFieldPointId(correctionNotes, pointId)
     const measurement = await session.captureMeasurement({
       pointId,
       notes,
@@ -314,7 +329,7 @@ export function FieldDataCollector({
       coordinateCrs: roadSurvey && roadInstrumentCrsConfirmed ? roadProjectCrsCode ?? undefined : undefined,
     })
     return measurement !== null
-  }, [session, sessionState.measurements, roadSurvey, activeRoadStation, roadProjectCrsCode, roadInstrumentCrsConfirmed, fixAssessment])
+  }, [session, sessionState.measurements, roadSurvey, activeRoadStation, roadProjectCrsCode, roadInstrumentCrsConfirmed, latestReading])
 
   const handleImportPoints = useCallback(async (points: FieldInstrumentReading[]) => {
     if (isLoadingMeasurements || measurementsLoadFailed || !sessionState.setup) {
@@ -352,10 +367,16 @@ export function FieldDataCollector({
         ? `ROAD_CODE=${activeFeatureCode}; CHAINAGE_M=${activeRoadStation}`
         : appendFieldPointCode(undefined, activeFeatureCode || undefined)
       // Imported readings keep their own per-point fix verdict rather than the
-      // live instrument badge shown on the collector.
-      const codedNotes = appendFieldQualityToken(captureNotes || undefined, verdictToken(assessFieldFix(point).verdict))
+      // live instrument badge shown on the collector; the correction state is
+      // the live session at import time.
+      const corrections = getCorrectionSnapshot()
+      const codedNotes = appendFieldQualityToken(captureNotes || undefined, verdictToken(assessFieldFix(point, corrections).verdict))
+      const correctionNotes = appendFieldCorrectionAge(
+        appendFieldCorrectionToken(codedNotes, corrections.active ? corrections.mountpoint : null),
+        corrections.active ? corrections.ageSeconds : null,
+      )
       const notes = appendFieldPointId(
-        [codedNotes, `INSTRUMENT_READING_ID=${safeReadingId}`, `INSTRUMENT_POINT_NAME=${safePointName}`, `INSTRUMENT_SOURCE=${point.source}`]
+        [correctionNotes, `INSTRUMENT_READING_ID=${safeReadingId}`, `INSTRUMENT_POINT_NAME=${safePointName}`, `INSTRUMENT_SOURCE=${point.source}`]
           .filter(Boolean)
           .join('; '),
         pointId,

@@ -14,6 +14,8 @@
  * - Stream quality monitoring
  */
 
+import { useCorrectionSessionStore } from './correctionSession';
+
 export type NTRIPVersion = 1 | 2;
 
 export interface NTRIPConnectionConfig {
@@ -189,6 +191,8 @@ export class NTRIPClient {
   // ─── Getters ─────────────────────────────────────────────────────────
 
   get currentStatus(): NTRIPStatus { return this.status; }
+  /** The live socket, for diagnostics and tests; null when disconnected. */
+  get getSocket(): WebSocket | null { return this.socket; }
   get isConnected(): boolean {
     return this.status === 'connected' || this.status === 'streaming';
   }
@@ -243,6 +247,12 @@ export class NTRIPClient {
         this.setStatus('connected');
         this.connectedAt = new Date();
         this.reconnectAttempts = 0;
+        // Publish the session so capture paths can record correction
+        // provenance with each point.
+        useCorrectionSessionStore.getState().startSession({
+          caster: this.config.host,
+          mountpoint: this.config.mountpoint,
+        });
 
         // Send initial VRS position if enabled
         if (this.config.vrsEnabled && this.config.roverPosition) {
@@ -259,6 +269,7 @@ export class NTRIPClient {
         this.bytesReceived += bytes.length;
         this.messagesReceived++;
         this.lastCorrectionAt = new Date();
+        useCorrectionSessionStore.getState().recordCorrection();
 
         this.setStatus('streaming');
         this.emitCorrection(bytes, new Date());
@@ -330,6 +341,7 @@ export class NTRIPClient {
 
     this.connectedAt = null;
     this.lastCorrectionAt = null;
+    useCorrectionSessionStore.getState().stopSession();
     this.setStatus('disconnected');
   }
 

@@ -54,16 +54,53 @@ answers (the app itself answers in 10 ms). After the two dashboard changes,
 repeat visits should see edge-served HTML + JS and a materially higher score;
 first-visit-per-region and the connection quality set the floor.
 
-## P2 — NTRIP correction provenance per point (in flight)
+## P2 — NTRIP correction provenance per point (implemented 2026-12-01)
 
-- [ ] Correction-session store (caster, mountpoint, last RTCM age) readable at capture.
-- [ ] Capture writes parseable correction tokens with the point.
-- [ ] Fix verdict downgrades RTK Fixed when corrections are absent or stale.
+- [x] Correction-session store: `src/lib/gnss/correctionSession.ts` publishes
+      caster, mountpoint and the throttled newest-RTCM timestamp; the NTRIP
+      client starts/records/stops it on connect, message and disconnect, and
+      `getCorrectionSnapshot()` computes the age at the moment of reading.
+- [x] Capture tokens: every point now carries `CORR=<mountpoint>` (or
+      `CORR=NONE`) and `CORR_AGE=<seconds>` next to the existing `QC=` token —
+      both live capture and instrument imports, stamped at the moment of
+      capture, not from the rendered badge.
+- [x] Verdict honesty (design refinement, conservative): an RTK Fixed verdict
+      is downgraded to RTK Float only when the app *manages* the correction
+      stream and it is stale (age > 10 s, matching the field GNSS report
+      thresholds) or has delivered nothing. When no app-managed session
+      exists, the point records `CORR=NONE` with an advisory reason —
+      corrections from a radio base are real but invisible to the app, so
+      their absence is recorded, never punished. Downgrading that case would
+      have mislabelled legitimate radio-RTK work.
+- [x] Tests: fix-verdict downgrade/advisory cases, session store lifecycle and
+      age computation, CORR token round-trips, NTRIP publish/unpublish; the
+      full field/gnss/deliverables/workspace sweep passes (341 tests),
+      typechecks and lint clean. Real-device acceptance of the downgrade
+      behaviour remains with the operator.
 
-## P3 — Client delivery action
+## P3 — Client delivery action (implemented 2026-12-01)
 
-- [ ] Send the client-ready package link by email/WhatsApp from the Deliver
-      stage (package route already returns a 7-day signed URL).
+- [x] `POST /api/project/[id]/client-package`: assembles the QA-gated
+      submission package, stores the exact ZIP, registers it as a
+      `submission_package` deliverable revision, and returns an HMAC-signed
+      download link valid for 7 days. A QA-blocked package is refused with
+      its blockers — nothing is issued to a client.
+- [x] `GET /api/public/client-package/[token]`: verifies the signature and
+      expiry, streams the stored bytes only when the SHA-256 still matches
+      the issued record; wrong, tampered or expired tokens are
+      indistinguishable from a missing package.
+- [x] `POST /api/project/[id]/client-package/email`: verifies the token
+      server-side, then sends the link with honest copy (expiry date, no
+      account needed, "computed draft — internal review is not professional
+      approval"). An unconfigured mail service returns a 502 that keeps the
+      link usable rather than losing it.
+- [x] Deliver stage: a "Send to client" card — prepare, copy link, WhatsApp
+      share (wa.me with the prefilled link and expiry), and email send to a
+      typed address; blockers and mail failures are surfaced as alerts.
+- [x] Tests: token sign/verify/tamper/expiry/shape cases (5), Deliver stage
+      flow tests (share, copy, email, QA-blocked refusal, mail-service
+      failure), all green in the 341-test sweep; typechecks and lint clean.
+      Real-email and client-side acceptance remain with the operator.
 
 ## P4 — Guided demo presentation
 

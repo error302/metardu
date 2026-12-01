@@ -281,6 +281,153 @@ export default function DeliverStagePanel({ projectId, projectName }: Props) {
           </Link>
         </div>
       </div>
+
+      <ClientPackageCard projectId={projectId} projectName={projectName} />
+    </div>
+  )
+}
+
+const clientPackageResponseSchema = z.object({ data: z.object({
+  url: z.string().url(), expiresAt: z.string(), ref: z.string(),
+}) })
+
+/**
+ * Client package handover: assemble the QA-gated package, then hand the
+ * client a signed link by email or WhatsApp. The link works for seven days
+ * without an account and carries the exact stored ZIP (SHA-256-verified on
+ * every download), never a re-computed draft.
+ */
+function ClientPackageCard({ projectId, projectName }: { projectId: string; projectName: string }) {
+  const [preparing, setPreparing] = useState(false)
+  const [issuing, setIssuing] = useState(false)
+  const [issue, setIssue] = useState<{ url: string; expiresAt: string; ref: string } | null>(null)
+  const [recipient, setRecipient] = useState('')
+  const [sending, setSending] = useState(false)
+  const [message, setMessage] = useState<{ tone: 'info' | 'error'; text: string } | null>(null)
+
+  const prepare = async () => {
+    setPreparing(true); setIssuing(true); setMessage(null)
+    try {
+      const res = await fetch(`/api/project/${projectId}/client-package`, { method: 'POST' })
+      const body = await res.json() as unknown
+      if (!res.ok) {
+        const detail = body && typeof body === 'object' && 'error' in body && typeof body.error === 'string'
+          ? body.error
+          : 'The client package could not be prepared.'
+        const blockers = body && typeof body === 'object' && 'blockers' in body && Array.isArray(body.blockers)
+          ? ` Blockers: ${body.blockers.join(' ')}`
+          : ''
+        throw new Error(`${detail}${blockers}`)
+      }
+      const parsed = clientPackageResponseSchema.parse(body)
+      setIssue(parsed.data)
+    } catch (err: unknown) {
+      setMessage({ tone: 'error', text: err instanceof Error ? err.message : 'The client package could not be prepared.' })
+    } finally {
+      setPreparing(false); setIssuing(false)
+    }
+  }
+
+  const sendEmail = async () => {
+    if (!issue) return
+    const token = issue.url.split('/api/public/client-package/')[1]
+    if (!token) { setMessage({ tone: 'error', text: 'The issued link is missing its share token.' }); return }
+    setSending(true); setMessage(null)
+    try {
+      const res = await fetch(`/api/project/${projectId}/client-package/email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ recipient: recipient.trim(), token }),
+      })
+      const body = await res.json() as unknown
+      if (!res.ok) {
+        throw new Error(body && typeof body === 'object' && 'error' in body && typeof body.error === 'string'
+          ? body.error
+          : 'The email could not be sent.')
+      }
+      setMessage({ tone: 'info', text: `Sent to ${recipient.trim()}. The link expires on ${issue.expiresAt.slice(0, 10)}.` })
+      setRecipient('')
+    } catch (err: unknown) {
+      setMessage({ tone: 'error', text: err instanceof Error ? err.message : 'The email could not be sent.' })
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const shareText = issue
+    ? `Survey package for ${projectName}: download it here (link valid until ${issue.expiresAt.slice(0, 10)}): ${issue.url}`
+    : ''
+
+  return (
+    <div className="pt-2 border-t border-[var(--border-color)]">
+      <h4 className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2">
+        Send to client
+      </h4>
+      <div className="p-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] space-y-3">
+        <p className="text-[11px] text-[var(--text-muted)]">
+          Assembles the QA-gated package and issues a signed download link that works for 7 days without an account. The link carries the exact issued ZIP; the package is a computed draft unless its plan shows APPROVED in the register above.
+        </p>
+        {!issue ? (
+          <button
+            onClick={() => void prepare()}
+            disabled={preparing}
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-black transition-colors hover:bg-[var(--accent-dim)] disabled:opacity-50"
+          >
+            <Package className="h-4 w-4" aria-hidden="true" />
+            {preparing ? 'Preparing package…' : 'Prepare client package'}
+          </button>
+        ) : (
+          <>
+            <div className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] p-3 space-y-2">
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                Package <span className="font-mono">{issue.ref}</span> · link expires {issue.expiresAt.slice(0, 10)}
+              </p>
+              <p className="break-all font-mono text-[10px] text-[var(--text-muted)]">{issue.url}</p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => { void navigator.clipboard.writeText(issue.url).then(() => setMessage({ tone: 'info', text: 'Link copied.' })) }}
+                  className="min-h-11 rounded-lg border border-[var(--border-color)] px-3 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)]"
+                >
+                  Copy link
+                </button>
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex min-h-11 items-center rounded-lg border border-[var(--border-color)] px-3 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)]"
+                >
+                  Share on WhatsApp
+                </a>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="email"
+                value={recipient}
+                onChange={(event) => setRecipient(event.target.value)}
+                placeholder="client@example.com"
+                aria-label="Client email address"
+                className="min-h-11 min-w-0 flex-1 rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] px-3 text-sm text-[var(--text-primary)]"
+              />
+              <button
+                type="button"
+                onClick={() => void sendEmail()}
+                disabled={sending || !recipient.trim()}
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--accent)] px-4 text-xs font-semibold text-black transition-colors hover:bg-[var(--accent-dim)] disabled:opacity-50"
+              >
+                {sending ? 'Sending…' : 'Send by email'}
+              </button>
+            </div>
+          </>
+        )}
+        {issuing && !preparing && <p role="status" className="text-[11px] text-[var(--text-muted)]">Assembling and storing the package…</p>}
+        {message && (
+          <p role={message.tone === 'error' ? 'alert' : 'status'} className={`text-[11px] ${message.tone === 'error' ? 'text-rose-400' : 'text-emerald-400'}`}>
+            {message.text}
+          </p>
+        )}
+      </div>
     </div>
   )
 }

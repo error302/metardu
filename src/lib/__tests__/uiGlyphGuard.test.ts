@@ -30,9 +30,12 @@ it('keeps pictographic emoji out of shipped UI source', () => {
   for (const file of walk(SRC_ROOT)) {
     const content = readFileSync(file, 'utf8')
     for (const match of content.matchAll(EMOJI_PATTERN)) {
+      const glyph = match[0]
+      if (glyph === undefined) continue
       // Typographic glyphs are permitted; real emoji never are.
-      if (ALLOWED.test(match[0])) continue
-      offenders.push(`${file}: U+${match[0].codePointAt(0)!.toString(16).toUpperCase()}`)
+      if (ALLOWED.test(glyph)) continue
+      const codePoint = glyph.codePointAt(0) ?? 0
+      offenders.push(`${file}: U+${codePoint.toString(16).toUpperCase()}`)
     }
   }
   expect(offenders).toEqual([])
