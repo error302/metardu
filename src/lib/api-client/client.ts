@@ -10,7 +10,6 @@
  * DB methods (.from()) are actively used and safe.
  * Storage methods should use /api/storage endpoint instead.
  */
-import { logger } from '@/lib/logger'
 
 // ponytail: Phase 6 Batch 5 — auth/storage/rpc return types moved to `unknown`
 // (deprecated stubs). FilterOp union, unknown params, typed catch applied.
@@ -19,7 +18,7 @@ import { logger } from '@/lib/logger'
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export interface QueryResult<T = any> {
   data: T | null
-  error: { message: string; code: string; details?: string } | null
+  error: { message: string; code: string; details?: string; retryAfter?: string } | null
   count?: number | null
 }
 
@@ -41,16 +40,6 @@ export interface BrowserSession {
   }
 }
 
-// ponytail: minimal channel surface returned by the deprecated channel() stub.
-// Realtime is handled by @/lib/realtime; this exists only for legacy callers.
-interface LegacyRealtimeChannel {
-  on(...args: unknown[]): this
-  subscribe(): this
-  track(): Promise<void>
-  untrack(): Promise<void>
-  presenceState(): Record<string, unknown>
-}
-
 // ponytail: auth methods are deprecated migration artifacts; return types use
 // `unknown` because consumers should not depend on their shape (use
 // `useSession()` / `getServerSession()` instead).
@@ -62,21 +51,8 @@ export interface BrowserClient {
     signUp(params: unknown): Promise<{ data: { user: unknown | null }; error: unknown }>
     signOut(): Promise<void>
     updateUser(params: unknown): Promise<{ data: { user: unknown | null }; error: unknown }>
-    exchangeCodeForSession(code: string): Promise<{ data: { session: unknown | null }; error: unknown }>
     onAuthStateChange(callback: (event: string, session: unknown) => void): { data: { subscription: { unsubscribe(): void } } }
   }
-  storage: {
-    from(bucket: string): {
-      upload(path: string, file: unknown, opts?: unknown): Promise<{ data: unknown; error: unknown }>
-      getPublicUrl(path: string): { data: { publicUrl: string } }
-      createSignedUrl(path: string, expiresIn: number): Promise<{ data: { signedUrl: string } | null; error: unknown }>
-      download(path: string): Promise<{ data: unknown; error: unknown }>
-      remove(paths: string[]): Promise<{ data: unknown; error: unknown }>
-    }
-  }
-  rpc(fn: string, args?: Record<string, unknown>): Promise<{ data: unknown; error: unknown }>
-  channel(name: string): LegacyRealtimeChannel
-  removeChannel(channel: unknown): Promise<void>
 }
 
 
@@ -104,12 +80,13 @@ class ClientQueryBuilder<T = any> {
   private payload: Record<string, unknown> | Record<string, unknown>[] | null = null
   private onConflict: string | null = null
 
-  constructor(table: string) {
+  constructor(table: string, private expectedUserId?: string) {
     this.table = table
   }
 
   select(columns: string = '*', options?: { count?: string; head?: boolean }): this {
-    this.operation = 'select'
+    // Selecting return columns must not turn a pending mutation into a read.
+    // The default operation is already select, matching the server builder.
     this.selectColumns = columns
     if (options?.count === 'exact') this.countMode = true
     if (options?.head) this.headMode = true
@@ -179,7 +156,7 @@ class ClientQueryBuilder<T = any> {
     try {
       const res = await fetch('/api/db', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(this.expectedUserId ? { 'X-Metardu-Expected-User': this.expectedUserId } : {}) },
         body: JSON.stringify({
           table: this.table,
           operation: this.operation,
@@ -200,7 +177,8 @@ class ClientQueryBuilder<T = any> {
 
       if (!res.ok) {
         const err = (await res.json().catch(() => ({ error: res.statusText }))) as { error?: string }
-        return { data: null, error: { message: err.error || 'Query failed', code: String(res.status) } }
+        const retryAfter = res.headers?.get('Retry-After')
+        return { data: null, error: { message: err.error || 'Query failed', code: String(res.status), ...(retryAfter ? { retryAfter } : {}) } }
       }
 
       return await res.json() as QueryResult<T>
@@ -212,15 +190,16 @@ class ClientQueryBuilder<T = any> {
   }
 }
 
-export function createClient(): BrowserClient {
+export function createClient(options: { expectedUserId?: string } = {}): BrowserClient {
   return {
     from(table: string): ClientQueryBuilder {
-      return new ClientQueryBuilder(table)
+      return new ClientQueryBuilder(table, options.expectedUserId)
     },
     auth: {
       async getUser() {
         try {
-          const res = await fetch('/api/auth/session')
+          const res = await fetch('/api/auth/session', { cache: 'no-store', signal: AbortSignal.timeout(15_000) })
+          if (!res.ok) throw new Error('Session check failed')
           const session = (await res.json()) as SessionPayload | null
           if (session?.user) {
             return {
@@ -241,7 +220,8 @@ export function createClient(): BrowserClient {
       },
       async getSession() {
         try {
-          const res = await fetch('/api/auth/session')
+          const res = await fetch('/api/auth/session', { cache: 'no-store', signal: AbortSignal.timeout(15_000) })
+          if (!res.ok) throw new Error('Session check failed')
           const session = (await res.json()) as SessionPayload | null
           if (session?.user) {
             return {
@@ -271,15 +251,18 @@ export function createClient(): BrowserClient {
         } catch {}
       },
       async updateUser(_params: unknown) {
-        const params = _params as { password?: string } | undefined
+        const params = _params as { password?: string; currentPassword?: string } | undefined
         if (!params?.password) {
           return { data: { user: null }, error: { message: 'Only password updates are supported.' } }
+        }
+        if (!params.currentPassword) {
+          return { data: { user: null }, error: { message: 'Current password is required. Change your password in Account Settings, or use password recovery.' } }
         }
         try {
           const res = await fetch('/api/auth/update-password', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ password: params.password }),
+            body: JSON.stringify({ currentPassword: params.currentPassword, password: params.password }),
           })
           const json = (await res.json().catch(() => ({}))) as { error?: string; user?: unknown | null }
           if (!res.ok) {
@@ -289,9 +272,6 @@ export function createClient(): BrowserClient {
         } catch {
           return { data: { user: null }, error: { message: 'Password update failed' } }
         }
-      },
-      async exchangeCodeForSession(_code: string) {
-        return { data: { session: null }, error: null }
       },
       onAuthStateChange(callback: (event: string, session: unknown) => void) {
         let lastSession: string | null = null
@@ -316,32 +296,6 @@ export function createClient(): BrowserClient {
         }
       },
     },
-    channel(_name: string) {
-      return {
-        on(..._args: unknown[]) { return this },
-        subscribe() { return this },
-        track() { return Promise.resolve() },
-        untrack() { return Promise.resolve() },
-        presenceState() { return {} },
-      }
-    },
-    async removeChannel(_channel: unknown) {},
-    // Storage stubs — use /api/storage endpoint (GCS-backed) instead
-    storage: {
-      from(_bucket: string) {
-        return {
-          upload: async () => ({ data: null, error: { message: 'Use /api/storage endpoint (GCS-backed) instead.' } }),
-          getPublicUrl: () => ({ data: { publicUrl: '' }, error: { message: 'Use /api/storage endpoint (GCS-backed) instead.' } }),
-          createSignedUrl: async () => ({ data: null, error: { message: 'Use /api/storage endpoint (GCS-backed) instead.' } }),
-          download: async () => ({ data: null, error: { message: 'Use /api/storage endpoint (GCS-backed) instead.' } }),
-          remove: async () => ({ data: null, error: { message: 'Use /api/storage endpoint (GCS-backed) instead.' } }),
-        }
-      }
-    },
-    rpc: async (fn: string, _args?: Record<string, unknown>) => {
-      logger.warn(`[db/client] rpc(${fn}) called but not implemented.`)
-      return { data: null, error: { message: 'RPC not implemented' } }
-    }
   }
 }
 

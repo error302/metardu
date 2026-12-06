@@ -8,7 +8,8 @@ import { encode } from 'next-auth/jwt'
  * page was always redirected to /login before it could render. Producing the
  * cookie with next-auth's own `encode` (same AUTH_SECRET the server uses)
  * keeps middleware, server components and /api/auth/session in agreement
- * without needing a real database.
+ * against the seeded CI user and its version 1 session contract. Missing or
+ * stale versions still fail the normal server revocation check.
  */
 async function mockAuthSession(page: import('@playwright/test').Page) {
   const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET
@@ -19,11 +20,12 @@ async function mockAuthSession(page: import('@playwright/test').Page) {
     secret,
     maxAge: 60 * 60, // 1 hour
     token: {
-      sub: 'test-user-id',
+      sub: '00000000-0000-0000-0000-000000000001',
       id: '00000000-0000-0000-0000-000000000001',
       name: 'Test Surveyor',
       email: 'test@metardu.test',
       role: 'surveyor',
+      sessionVersion: 1,
       picture: null,
       jti: 'e2e-session',
     },
@@ -94,15 +96,14 @@ test.describe('Project CRUD — Create Project', () => {
     await expect(submitBtn).toBeVisible({ timeout: 8000 })
   })
 
-  test('new project form shows breadcrumb navigation', async ({ page }) => {
+  test('new project breadcrumb opens the project register', async ({ page }) => {
     await page.goto('/project/new', { waitUntil: 'domcontentloaded' })
-    await page.waitForTimeout(2000)
-
-    // Breadcrumb should link back to dashboard. Scope to <main>: the global
-    // navbar also contains a /dashboard link whose desktop variant is
-    // display:none on mobile, so an unscoped .first() can resolve to a
-    // hidden element now that the top navbar renders on all app routes.
-    await expect(page.locator('main a[href="/dashboard"]').first()).toBeVisible({ timeout: 8000 })
+    const projects = page.locator('main').getByRole('link', { name: 'Projects', exact: true })
+    await expect(projects).toHaveAttribute('href', '/projects')
+    await projects.click()
+    await expect(page).toHaveURL(/\/projects$/)
+    await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
+    await expect(page.getByRole('alert').filter({ hasText: 'Projects could not be loaded' })).toHaveCount(0)
   })
 })
 
@@ -111,11 +112,11 @@ test.describe('Project CRUD — View Project List', () => {
     await mockAuthSession(page)
   })
 
-  test('projects route redirects to dashboard', async ({ page }) => {
-    // /projects redirects to /dashboard (see projects/page.tsx)
+  test('projects route loads the owner project register', async ({ page }) => {
     await page.goto('/projects', { waitUntil: 'domcontentloaded' })
-    // Should either redirect to dashboard or show dashboard content
-    await page.waitForTimeout(2000)
+    await expect(page).toHaveURL(/\/projects$/)
+    await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
+    await expect(page.getByRole('alert').filter({ hasText: 'Projects could not be loaded' })).toHaveCount(0)
   })
 
   test('dashboard page loads (project list)', async ({ page }) => {

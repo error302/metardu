@@ -1,11 +1,11 @@
+import { logger } from '../logger'
+
 /**
  * METARDU — Shared export utilities for PDF and CSV downloads
  *
  * Provides reusable helpers for generating and triggering downloads
  * of computation results as PDF or CSV files.
  */
-
-import jsPDF from 'jspdf'
 
 // ── CSV helpers ───────────────────────────────────────────────────────────────
 
@@ -58,11 +58,15 @@ export interface PdfExportMeta {
  * Generate and download a PDF using jsPDF with METARDU branding.
  * Supports sections with key-value rows and tabular data.
  */
-export function generatePDF(
+export async function generatePDF(
   meta: PdfExportMeta,
   sections: PdfSection[],
   tables: PdfTableSection[] = [],
-): void {
+): Promise<void> {
+  try {
+  // Load the PDF engine only when the user requests a PDF export. CSV-only
+  // tools reuse this module but should not pay the jsPDF startup cost.
+  const { default: jsPDF } = await import('jspdf')
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
   const pageWidth = doc.internal.pageSize.getWidth()
   const margin = 15
@@ -113,12 +117,25 @@ export function generatePDF(
       if (y > 275) { doc.addPage(); y = margin }
       doc.setFontSize(9)
       doc.setFont('helvetica', 'normal')
-      doc.setTextColor(80, 80, 80)
-      doc.text(row.label, margin, y)
+      const labelLines = doc.splitTextToSize(row.label, 56) as string[]
       doc.setFont('courier', 'bold')
-      doc.setTextColor(0, 0, 0)
-      doc.text(row.value, margin + 60, y)
-      y += 5
+      const valueLines = doc.splitTextToSize(row.value, contentWidth - 60) as string[]
+      // Keep complete labels/values inside their own columns, including when
+      // a retained evidence statement continues onto another page.
+      for (let line = 0; line < Math.max(labelLines.length, valueLines.length, 1); line++) {
+        if (y > 275) { doc.addPage(); y = margin }
+        if (labelLines[line] !== undefined) {
+          doc.setFont('helvetica', 'normal')
+          doc.setTextColor(80, 80, 80)
+          doc.text(labelLines[line], margin, y)
+        }
+        if (valueLines[line] !== undefined) {
+          doc.setFont('courier', 'bold')
+          doc.setTextColor(0, 0, 0)
+          doc.text(valueLines[line], margin + 60, y)
+        }
+        y += 5
+      }
     }
     y += 3
   }
@@ -193,4 +210,13 @@ export function generatePDF(
   // ── Save ────────────────────────────────────────────────────────────────
   const filename = `${meta.title.toLowerCase().replace(/\s+/g, '-')}-${new Date().toISOString().slice(0, 10)}.pdf`
   doc.save(filename)
+  } catch (error) {
+    logger.error('[METARDU] PDF export failed to load or render', { error: error })
+    try {
+      const { toast } = await import('sonner')
+      toast.error('Could not create the PDF. Please try again.')
+    } catch {
+      if (typeof window !== 'undefined') window.alert('Could not create the PDF. Please try again.')
+    }
+  }
 }

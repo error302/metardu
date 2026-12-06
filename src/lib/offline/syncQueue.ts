@@ -1,19 +1,10 @@
 import { logger } from '@/lib/logger'
-import { openDB, DBSchema, IDBPDatabase } from 'idb'
+import { getDB, type SyncOperation, type ConflictRecord } from './offlineDatabase'
+export { getDB, type SyncOperation, type ConflictRecord, type METARDUDB } from './offlineDatabase'
 
-const DB_NAME = 'metardu-offline'
-const DB_VERSION = 3
 const MAX_RETRIES = 3
 const SYNC_INTERVAL = 30000 // 30 seconds
 
-// ponytail: Phase 6 Batch 7 — typed minimal DB client interface for the
-// offline sync queue. Mirrors the legacy DB proxy client surface (see
-// src/lib/api-client/client.ts). The queue only uses .from()/.select()/.insert()
-// .update()/.delete()/.eq()/.single(), so a structural interface is enough.
-// Fields are required (but nullable) to match the QueryResult shape exactly,
-// and `single()` returns PromiseLike (not Promise) so that the legacy
-// ClientQueryBuilder — whose single() returns PromiseLike<...> & this — is
-// structurally assignable.
 interface SyncDbResult {
   data: Record<string, unknown> | null
   error: { message: string; code: string; details?: string } | null
@@ -23,11 +14,11 @@ interface SyncDbResult {
 interface SyncDbQuery {
   select(columns?: string, options?: { count?: string; head?: boolean }): SyncDbQuery
   insert(data: Record<string, unknown> | Record<string, unknown>[]): SyncDbQuery
+  upsert?(data: Record<string, unknown> | Record<string, unknown>[]): SyncDbQuery
   update(data: Record<string, unknown>): SyncDbQuery
   delete(): SyncDbQuery
   eq(column: string, value: unknown): SyncDbQuery
   single(): PromiseLike<SyncDbResult>
-  // ponytail: thenable — `await dbClient.from(t).insert(d)` resolves to SyncDbResult
   then<TResult1 = SyncDbResult, TResult2 = never>(
     resolve?: ((v: SyncDbResult) => TResult1 | PromiseLike<TResult1>) | null,
     reject?: ((e: unknown) => TResult2 | PromiseLike<TResult2>) | null,
@@ -36,113 +27,9 @@ interface SyncDbQuery {
 
 interface SyncDbClient {
   from(table: string): SyncDbQuery
+  auth?: { getSession(): Promise<{ data: { session: { user?: { id?: string } } | null } }> }
 }
 
-interface METARDUDB extends DBSchema {
-  sync_queue: {
-    key: number
-    value: SyncOperation
-    indexes: { 'by-project': string; 'by-timestamp': string }
-  }
-  projects: {
-    key: string
-    value: Record<string, unknown>
-  }
-  survey_points: {
-    key: string
-    value: Record<string, unknown>
-    indexes: { 'by-project': string }
-  }
-  traverse_obs: {
-    key: string
-    value: Record<string, unknown>
-    indexes: { 'by-project': string }
-  }
-  leveling_obs: {
-    key: string
-    value: Record<string, unknown>
-    indexes: { 'by-project': string }
-  }
-  fieldbooks: {
-    key: string
-    value: Record<string, unknown>
-  }
-  conflicts: {
-    key: number
-    value: ConflictRecord
-  }
-}
-
-let dbPromise: Promise<IDBPDatabase<METARDUDB>> | null = null
-
-export async function getDB(): Promise<IDBPDatabase<METARDUDB>> {
-  if (!dbPromise) {
-    dbPromise = openDB<METARDUDB>(DB_NAME, DB_VERSION, {
-      upgrade(db, _oldVersion, _newVersion) {
-        // Sync queue with indexes
-        if (!db.objectStoreNames.contains('sync_queue')) {
-          const store = db.createObjectStore('sync_queue', { keyPath: 'id', autoIncrement: true })
-          store.createIndex('by-project', 'projectId')
-          store.createIndex('by-timestamp', 'timestamp')
-        }
-        // Projects store
-        if (!db.objectStoreNames.contains('projects')) {
-          db.createObjectStore('projects', { keyPath: 'id' })
-        }
-        // Survey points with project index
-        if (!db.objectStoreNames.contains('survey_points')) {
-          const store = db.createObjectStore('survey_points', { keyPath: 'id' })
-          store.createIndex('by-project', 'project_id')
-        }
-        // Traverse observations
-        if (!db.objectStoreNames.contains('traverse_obs')) {
-          const store = db.createObjectStore('traverse_obs', { keyPath: 'id' })
-          store.createIndex('by-project', 'project_id')
-        }
-        // Leveling observations
-        if (!db.objectStoreNames.contains('leveling_obs')) {
-          const store = db.createObjectStore('leveling_obs', { keyPath: 'id' })
-          store.createIndex('by-project', 'project_id')
-        }
-        // Field books
-        if (!db.objectStoreNames.contains('fieldbooks')) {
-          db.createObjectStore('fieldbooks', { keyPath: 'id' })
-        }
-        // Conflict resolution store
-        if (!db.objectStoreNames.contains('conflicts')) {
-          db.createObjectStore('conflicts', { keyPath: 'id', autoIncrement: true })
-        }
-      }
-    })
-  }
-  return dbPromise
-}
-
-export interface SyncOperation {
-  id?: number
-  type: 'INSERT' | 'UPDATE' | 'DELETE'
-  table: string
-  data: Record<string, unknown>
-  timestamp: string
-  projectId: string
-  retries: number
-  priority: 'high' | 'normal' | 'low'
-}
-
-export interface ConflictRecord {
-  id?: number
-  localOp: SyncOperation
-  remoteData: Record<string, unknown> | null
-  /** Common-ancestor snapshot (the state of the row when the local edit began). */
-  baseData?: Record<string, unknown> | null
-  resolved: boolean
-  resolution?: 'local' | 'remote' | 'merged' | 'manual'
-  /** After three-way merge, which fields need manual resolution (both sides changed them). */
-  conflictingFields?: string[]
-  /** After three-way merge, the proposed merged data (auto-resolvable fields only). */
-  mergedData?: Record<string, unknown> | null
-  createdAt: string
-}
 
 // Queue operations with priority
 export async function queueOperation(op: Omit<SyncOperation, 'id' | 'retries'>): Promise<void> {
@@ -178,16 +65,38 @@ export async function removeSyncedOperation(id: number): Promise<void> {
   await db.delete('sync_queue', id)
 }
 
+/** A queued edit whose server copy moved on and nobody has chosen a winner yet. */
+export interface UnresolvedConflict {
+  table: string
+  recordId: string
+  projectId?: string
+  /** The device timestamp of the retained local edit. */
+  localTimestamp: string
+}
+
 // Enhanced sync with conflict resolution
 export async function syncPendingOperations(
   dbClient: SyncDbClient,
   options: { onConflict?: (conflict: ConflictRecord) => Promise<'local' | 'remote' | 'merged'> } = {}
-): Promise<{ synced: number; failed: number; conflicts: number }> {
+): Promise<{ synced: number; failed: number; conflicts: number; unresolved: UnresolvedConflict[] }> {
   const pending = await getPendingOperations()
-  const results = { synced: 0, failed: 0, conflicts: 0 }
-
+  const results = { synced: 0, failed: 0, conflicts: 0, unresolved: [] as UnresolvedConflict[] }
+  let retainedOwner: string | undefined
+  if (pending.some(op => op.table === 'fieldbooks' && op.fieldbookRecovery !== undefined)) {
+    try { retainedOwner = (await dbClient.auth?.getSession())?.data.session?.user?.id } catch { /* An unconfirmed account keeps recovery pending. */ }
+  }
   for (const op of pending) {
     try {
+      // Legacy records lack a reviewed revision. Never auto-rebase, discard or
+      // generic-upsert them; the Fieldbook recovery inventory retains review.
+      if (op.table === 'fieldbooks') {
+        if (retainedOwner && op.data.user_id === retainedOwner) {
+          const { verifiedLegacyBookDelivery } = await import('./legacyBookRecovery')
+          if (await verifiedLegacyBookDelivery(retainedOwner, op.projectId, op)) continue
+        }
+        results.failed++
+        continue
+      }
       if (op.retries >= MAX_RETRIES) {
         results.failed++
         continue
@@ -196,6 +105,21 @@ export async function syncPendingOperations(
       // Check for conflicts using timestamp
       const timestamp = op.data.updated_at || op.timestamp
       const existing = await checkRemoteVersion(dbClient, op.table, String(op.data.id), String(timestamp))
+
+      // No way to ask? Then do not answer for the surveyor. Upserting here used
+      // to overwrite a newer server copy with whichever device synced last, and
+      // nobody was ever told. Keep the local edit queued and report it instead:
+      // the work stays on the device until a person chooses a winner.
+      if (existing.hasConflict && !options.onConflict) {
+        results.conflicts++
+        results.unresolved.push({
+          table: op.table,
+          recordId: String(op.data.id),
+          projectId: op.projectId,
+          localTimestamp: String(timestamp),
+        })
+        continue
+      }
 
       if (existing.hasConflict && options.onConflict) {
         // AUDIT FIX (H4, 2026-07-02): Retrieve the base snapshot for
@@ -267,7 +191,7 @@ export async function syncPendingOperations(
   return results
 }
 
-async function checkRemoteVersion(dbClient: SyncDbClient, table: string, id: string, localTimestamp: string): Promise<{ hasConflict: boolean; data: Record<string, unknown> | null }> {
+async function checkRemoteVersion(dbClient: SyncDbClient, table: string, id: string, localTimestamp: string): Promise<{ hasConflict: boolean; data: Record<string, unknown> | null; verified: boolean }> {
   try {
     const result = await dbClient
       .from(table)
@@ -277,7 +201,7 @@ async function checkRemoteVersion(dbClient: SyncDbClient, table: string, id: str
 
     const data = result.data ?? null
     const error = result.error
-    if (error || !data) return { hasConflict: false, data: null }
+    if (error || !data) return { hasConflict: false, data: null, verified: !error || error.code === 'PGRST116' }
 
     const remoteUpdatedAt = data.updated_at
     const remoteTime = new Date((remoteUpdatedAt as string | number) || 0).getTime()
@@ -285,15 +209,22 @@ async function checkRemoteVersion(dbClient: SyncDbClient, table: string, id: str
 
     return {
       hasConflict: remoteTime > localTime,
-      data
+      data,
+      verified: Number.isFinite(remoteTime) && Number.isFinite(localTime),
     }
   } catch {
-    return { hasConflict: false, data: null }
+    return { hasConflict: false, data: null, verified: false }
   }
 }
 
 async function attemptSync(dbClient: SyncDbClient, op: SyncOperation): Promise<boolean> {
   try {
+    if (op.type === 'UPSERT') {
+      const query = dbClient.from(op.table)
+      if (!query.upsert) return false
+      const { data, error } = await query.upsert(op.data).select('id').single()
+      return !error && data?.id === op.data.id
+    }
     if (op.type === 'INSERT') {
       const { error } = await dbClient.from(op.table).insert(op.data)
       return !error
@@ -506,6 +437,7 @@ export async function resolveConflict(
   const db = await getDB()
   const conflict = await db.get('conflicts', conflictId)
   if (!conflict) throw new Error(`Conflict ${conflictId} not found`)
+  if (conflict.localOp.table === 'fieldbooks') throw new Error('Review retained Fieldbook work in device recovery. Generic conflict resolution cannot supply revision authority.')
 
   if (resolution === 'local') {
     await forceLocalUpdate(dbClient, conflict.localOp)

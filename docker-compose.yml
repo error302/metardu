@@ -1,5 +1,3 @@
-version: '3.8'
-
 # AUDIT FIX (H8, 2026-07-02):
 #   Previously hardcoded credentials were committed to version control:
 #     POSTGRES_PASSWORD=metardu_secure_2024
@@ -23,8 +21,8 @@ services:
   metardu-postgres:
     image: postgis/postgis:15-3.3-alpine
     container_name: metardu-postgres
-    # No host port mapping — only accessible within Docker network.
-    # For local debugging, temporarily add: ports: ["127.0.0.1:5432:5432"]
+    ports:
+      - "127.0.0.1:5432:5432"
     expose:
       - "5432"
     environment:
@@ -47,6 +45,30 @@ services:
           cpus: '0.25'
           memory: 512M
     restart: unless-stopped
+
+  # Database administration is isolated to this short-lived service. The web
+  # container connects through the restricted APP_DB_* credentials below.
+  metardu-db-migrate:
+    image: ${METARDU_APP_IMAGE:-metardu-metardu-app:latest}
+    container_name: metardu-db-migrate
+    entrypoint: ["node"]
+    command: ["/app/provision-runtime-db-role.mjs"]
+    environment:
+      - MIGRATION_DB_HOST=metardu-postgres
+      - MIGRATION_DB_PORT=5432
+      - MIGRATION_DB_NAME=${POSTGRES_DB:-metardu}
+      - MIGRATION_DB_USER=${POSTGRES_USER:-metardu}
+      - MIGRATION_DB_PASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      - APP_DB_HOST=metardu-postgres
+      - APP_DB_PORT=5432
+      - APP_DB_NAME=${POSTGRES_DB:-metardu}
+      - APP_DB_USER=${APP_DB_USER:-metardu_app}
+      - APP_DB_PASSWORD=${APP_DB_PASSWORD:?APP_DB_PASSWORD must be set in .env}
+      - NODE_ENV=production
+    depends_on:
+      metardu-postgres:
+        condition: service_healthy
+    restart: "no"
 
   # Redis for caching, rate limiting, session store, and real-time pub/sub.
   metardu-redis:
@@ -79,6 +101,7 @@ services:
     restart: unless-stopped
 
   metardu-worker:
+    image: ${METARDU_WORKER_IMAGE:-metardu-metardu-worker:latest}
     build:
       context: ./python_worker
     container_name: metardu-worker
@@ -104,12 +127,11 @@ services:
     restart: unless-stopped
 
   metardu-app:
+    image: ${METARDU_APP_IMAGE:-metardu-metardu-app:latest}
     build:
       context: .
       dockerfile: Dockerfile
       args:
-        DATABASE_URL: postgresql://build:build@localhost/build
-        AUTH_SECRET: build-placeholder-not-used-at-runtime
         NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-https://metardu.space}
         NEXT_PUBLIC_PAYPAL_CLIENT_ID: ${NEXT_PUBLIC_PAYPAL_CLIENT_ID:-}
         # Inlined into the client bundle; must be a public URL, never localhost.
@@ -129,8 +151,17 @@ services:
     volumes:
       - uploads_data:/app/upload
     environment:
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-metardu}:${POSTGRES_PASSWORD}@metardu-postgres:5432/${POSTGRES_DB:-metardu}
+      - DB_HOST=metardu-postgres
+      - DB_PORT=5432
+      - DB_NAME=${POSTGRES_DB:-metardu}
+      - DB_USER=${APP_DB_USER:-metardu_app}
+      - DB_PASSWORD=${APP_DB_PASSWORD:?APP_DB_PASSWORD must be set in .env}
+      - METARDU_BUILD_SHA=${METARDU_BUILD_SHA:-unknown}
       - AUTH_SECRET=${AUTH_SECRET:?AUTH_SECRET must be set in .env}
+      - VAPID_PUBLIC_KEY=${VAPID_PUBLIC_KEY:-}
+      - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY:-}
+      - VAPID_SUBJECT=${VAPID_SUBJECT:-}
+      - METARDU_SURVEY_REMINDERS_ENABLED=${METARDU_SURVEY_REMINDERS_ENABLED:-false}
       - NEXTAUTH_URL=${NEXTAUTH_URL:-http://localhost:3000}
       - NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
       # MEMORY: the image caps the v8 heap at 400MB (Dockerfile). If this
@@ -146,11 +177,31 @@ services:
       - HOSTNAME=0.0.0.0
       - DISABLE_PWA=${DISABLE_PWA:-false}
       - NODE_ENV=production
+      # Daraja credentials are supplied only to the application at runtime.
+      - MPESA_CONSUMER_KEY=${MPESA_CONSUMER_KEY:-}
+      - MPESA_CONSUMER_SECRET=${MPESA_CONSUMER_SECRET:-}
+      - MPESA_SHORT_CODE=${MPESA_SHORT_CODE:-}
+      - MPESA_TILL_NUMBER=${MPESA_TILL_NUMBER:-}
+      - MPESA_PASSKEY=${MPESA_PASSKEY:-}
+      - MPESA_ENV=${MPESA_ENV:-sandbox}
+      - MPESA_CALLBACK_IP_WHITELIST=${MPESA_CALLBACK_IP_WHITELIST:-}
       # PayPal recurring subscriptions (server-side; hydrated from .env)
       - PAYPAL_CLIENT_ID=${PAYPAL_CLIENT_ID:-}
       - PAYPAL_CLIENT_SECRET=${PAYPAL_CLIENT_SECRET:-}
       - PAYPAL_MODE=${PAYPAL_MODE:-sandbox}
       - PAYPAL_WEBHOOK_ID=${PAYPAL_WEBHOOK_ID:-}
+      - PAYPAL_PLAN_PRO_USD=${PAYPAL_PLAN_PRO_USD:-}
+      - PAYPAL_PLAN_PRO_EUR=${PAYPAL_PLAN_PRO_EUR:-}
+      - PAYPAL_PLAN_PRO_GBP=${PAYPAL_PLAN_PRO_GBP:-}
+      - PAYPAL_PLAN_PRO_AUD=${PAYPAL_PLAN_PRO_AUD:-}
+      - PAYPAL_PLAN_TEAM_USD=${PAYPAL_PLAN_TEAM_USD:-}
+      - PAYPAL_PLAN_TEAM_EUR=${PAYPAL_PLAN_TEAM_EUR:-}
+      - PAYPAL_PLAN_TEAM_GBP=${PAYPAL_PLAN_TEAM_GBP:-}
+      - PAYPAL_PLAN_TEAM_AUD=${PAYPAL_PLAN_TEAM_AUD:-}
+      - PAYPAL_PLAN_FIRM_USD=${PAYPAL_PLAN_FIRM_USD:-}
+      - PAYPAL_PLAN_FIRM_EUR=${PAYPAL_PLAN_FIRM_EUR:-}
+      - PAYPAL_PLAN_FIRM_GBP=${PAYPAL_PLAN_FIRM_GBP:-}
+      - PAYPAL_PLAN_FIRM_AUD=${PAYPAL_PLAN_FIRM_AUD:-}
       - PAYPAL_PLAN_PRO=${PAYPAL_PLAN_PRO:-}
       - PAYPAL_PLAN_TEAM=${PAYPAL_PLAN_TEAM:-}
       - PAYPAL_PLAN_FIRM=${PAYPAL_PLAN_FIRM:-}
@@ -161,11 +212,30 @@ services:
       - PLATFORM_OWNER_EMAIL=${PLATFORM_OWNER_EMAIL:-}
       # Cron job auth (trial reminders, M-Pesa reconciliation)
       - API_ADMIN_KEY=${API_ADMIN_KEY:-}
+      # Branded transactional email (welcome, verification, password reset,
+      # receipts). Support both SMTP_PASS and SMTP_PASSWORD in deployments.
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-465}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASS=${SMTP_PASS:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - EMAIL_FROM=${EMAIL_FROM:-}
+      - EMAIL_REPLY_TO=${EMAIL_REPLY_TO:-}
+      - SUPPORT_EMAIL=${SUPPORT_EMAIL:-}
+      - RESEND_FROM_EMAIL=${RESEND_FROM_EMAIL:-}
+      - RESEND_API_KEY=${RESEND_API_KEY:-}
       # NVIDIA NIM AI (Survey Assistant, report generation, field-photo OCR)
       - NVIDIA_API_KEY=${NVIDIA_API_KEY:-}
+      # OAuth sign-in providers (NextAuth enables each only when both ID and Secret are set)
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
+      - AZURE_AD_CLIENT_ID=${AZURE_AD_CLIENT_ID:-}
+      - AZURE_AD_CLIENT_SECRET=${AZURE_AD_CLIENT_SECRET:-}
     depends_on:
       metardu-postgres:
         condition: service_healthy
+      metardu-db-migrate:
+        condition: service_completed_successfully
       metardu-worker:
         condition: service_healthy
       metardu-redis:
@@ -199,9 +269,10 @@ services:
       - AUTH_SECRET=${AUTH_SECRET:?AUTH_SECRET must be set in .env}
       - NODE_ENV=production
       - PORT=3001
+      - COLLAB_ALLOWED_ORIGINS=${COLLAB_ALLOWED_ORIGINS:-${NEXT_PUBLIC_APP_URL:-https://metardu.space}}
       - REDIS_URL=redis://metardu-redis:6379
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3001/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/health"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -232,7 +303,11 @@ services:
       dockerfile: Dockerfile.backup
     container_name: metardu-backup
     environment:
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-metardu}:${POSTGRES_PASSWORD}@metardu-postgres:5432/${POSTGRES_DB:-metardu}
+      - PGHOST=metardu-postgres
+      - PGPORT=5432
+      - PGDATABASE=${POSTGRES_DB:-metardu}
+      - PGUSER=${POSTGRES_USER:-metardu}
+      - PGPASSWORD=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
       - BACKUP_DIR=/backups
       - BACKUP_CRON=${BACKUP_CRON:-0 2 * * *}
       - BACKUP_RETENTION=${BACKUP_RETENTION:-30}

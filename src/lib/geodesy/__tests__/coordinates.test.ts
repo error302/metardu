@@ -1,4 +1,6 @@
-import { geographicToUTM, utmToGeographic } from '../coordinates'
+import { geographicToUTM, utmToGeographic, latLonToMGRS, mgrsToLatLon } from '../coordinates'
+import { requiredValue } from '@/test-utils/requiredValue'
+
 
 describe('geographicToUTM', () => {
   it('Nairobi is in UTM Zone 37S', () => {
@@ -53,3 +55,34 @@ describe('utmToGeographic round-trip', () => {
     })
   })
 })
+
+describe('MGRS conversions', () => {
+
+  it('converts Nairobi coordinates to MGRS and round-trips back', () => {
+    const lat = -1.2921
+    const lon = 36.8219
+    const mgrs = latLonToMGRS(lat, lon, 5)
+    expect(typeof mgrs).toBe('string')
+    expect(mgrs.startsWith('37M')).toBe(true)
+
+    const pt = mgrsToLatLon(mgrs)
+    expect(pt).not.toBeNull()
+    expect(requiredValue(pt).lat).toBeCloseTo(lat, 3)
+    expect(requiredValue(pt).lon).toBeCloseTo(lon, 3)
+  })
+
+  it('handles spaces in MGRS inputs gracefully', () => {
+    const originalMgrs = latLonToMGRS(-1.2921, 36.8219, 5)
+    // insert spaces into format: e.g. "37M CV 12345 67890"
+    const withSpaces = `${originalMgrs.slice(0, 3)} ${originalMgrs.slice(3, 5)} ${originalMgrs.slice(5, 10)} ${originalMgrs.slice(10)}`
+    const pt = mgrsToLatLon(withSpaces)
+    expect(pt).not.toBeNull()
+    expect(requiredValue(pt).lat).toBeCloseTo(-1.2921, 3)
+    expect(requiredValue(pt).lon).toBeCloseTo(36.8219, 3)
+  })
+
+  it('returns null on invalid MGRS string', () => {
+    expect(mgrsToLatLon('NOT_A_VALID_MGRS')).toBeNull()
+  })
+})
+

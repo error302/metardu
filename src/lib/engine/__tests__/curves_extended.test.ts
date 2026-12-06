@@ -36,12 +36,11 @@ describe('verticalCurve', () => {
     expect(approxEqual(pts[0].rl, 150.0, 10 ** -3)).toBe(true)
   })
 
-  it('crest curve is lower in the middle than at start', () => {
+  it('symmetric crest rises to its middle and returns to the start level', () => {
     // g1=+2%, g2=-2% → crest curve, highest at apex
     const pts = verticalCurve(2, -2, 200, 100.0, 20)
-    const last = pts[pts.length - 1]
-    // End point should be below first point due to change in grade
-    expect(Number.isFinite(last.rl)).toBe(true)
+    expect(pts.find(point => point.chainage === 100)?.rl).toBe(101)
+    expect(pts[pts.length - 1].rl).toBe(100)
   })
 })
 
@@ -57,15 +56,14 @@ describe('compoundCurveElements', () => {
 
 describe('reverseCurveApprox', () => {
   it('returns commonTangent and totalLength', () => {
-    const r = reverseCurveApprox({ R1: 200, R2: 150, AB: 500 })
+    const r = reverseCurveApprox({ R1: 200, R2: 150, AB: 500, delta1: 30, delta2: 45 })
     expect(Number.isFinite(r.commonTangent)).toBe(true)
     expect(Number.isFinite(r.totalLength)).toBe(true)
     expect(r.commonTangent).toBeGreaterThan(0)
     expect(r.totalLength).toBeGreaterThan(0)
   })
 
-  it('totalLength = π(R1 + R2)', () => {
-    const r = reverseCurveApprox({ R1: 200, R2: 200, AB: 600 })
-    expect(approxEqual(r.totalLength, Math.PI * 400, 10 ** -3)).toBe(true)
+  it('refuses legacy missing-angle requests rather than inventing two semicircles', () => {
+    expect(() => reverseCurveApprox({ R1: 200, R2: 200, AB: 600 })).toThrow(/angle|deflection/i)
   })
 })

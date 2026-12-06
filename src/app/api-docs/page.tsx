@@ -14,10 +14,9 @@ const API_GROUPS = [
   {
     title: 'Coordinate Transformation',
     routes: [
-      { method: 'POST', path: '/api/geo/transform', desc: 'Transform coordinates between CRS (WGS84, UTM, Arc 1960, Cassini-Soldner). Bursa-Wolf datum shifts.' },
-      { method: 'POST', path: '/api/convert-datum', desc: 'Convert between datums (WGS84 ↔ Arc 1960). Wrapper around the geo transform engine.' },
-      { method: 'POST', path: '/api/coordinates/transform', desc: 'Alternative coordinate transform endpoint.' },
-      { method: 'POST', path: '/api/coordinates/batch', desc: 'Batch transform up to 5,000 coordinates.' },
+      { method: 'POST', path: '/api/geo/transform', desc: 'Transform horizontal coordinates between declared, registered CRS. Heights are preserved without vertical conversion; operation applicability requires review.' },
+      { method: 'POST', path: '/api/coordinates/transform', desc: 'Explicit registered fromCRS/toCRS with named coordinates; inadmissible references or measurements return 422. Heights are preserved, not transformed; accuracy is not established. GET discovers available references. Legacy compatibility is limited to WGS84 identity and explicit-grid UTM inverse.' },
+      { method: 'POST', path: '/api/coordinates/batch', desc: 'Transform 1–1,000 rows using one common explicit CRS pair. Ordered indexed outcomes retain source rows, per-row errors and unchanged heights; common reference errors return 422. Legacy UTM batches require explicit CRS codes.' },
     ],
   },
   {
@@ -67,7 +66,7 @@ const API_GROUPS = [
   {
     title: 'Land Registry',
     routes: [
-      { method: 'GET', path: '/api/nlims/lookup?parcel=X&county=Y', desc: 'Look up a parcel in personal vault, shared vault, NLIMS cache, or live NLIMS API.' },
+      { method: 'GET', path: '/api/nlims/lookup?parcel=X&county=Y', desc: 'Search the authenticated user vault, shared references, and recent cache. A local miss returns registry-access-unavailable; this endpoint does not query the government portal.' },
       { method: 'GET', path: '/api/benchmarks/search?query=X', desc: 'Search for benchmarks by name or location.' },
       { method: 'GET', path: '/api/benchmarks/nearby?lat=X&lon=Y', desc: 'Find benchmarks near a coordinate.' },
     ],
@@ -83,8 +82,8 @@ const API_GROUPS = [
     title: 'Engineering',
     routes: [
       { method: 'POST', path: '/api/engineering/compute/volume', desc: 'Compute earthwork volume.' },
-      { method: 'POST', path: '/api/engineering/compute/curve', desc: 'Compute horizontal curve geometry.' },
-      { method: 'POST', path: '/api/engineering/compute/vertical-curve', desc: 'Compute vertical curve with AASHTO K-factor compliance.' },
+      { method: 'POST', path: '/api/engineering/compute/curve', desc: 'Compute horizontal geometry, or explicit VPI/length-or-K vertical and PI/spiral transition geometry. Geometry only; no standard or datum verification.' },
+      { method: 'POST', path: '/api/engineering/compute/vertical-curve', desc: 'Compute vertical geometry from supplied PVI, grades and length. Design-standard compliance is not assessed.' },
       { method: 'POST', path: '/api/engineering/stations', desc: 'Save cross-section station data.' },
       { method: 'POST', path: '/api/engineering/vips', desc: 'Save vertical intersection points.' },
     ],
@@ -100,10 +99,9 @@ const API_GROUPS = [
   {
     title: 'Payments',
     routes: [
+      { method: 'GET/POST', path: '/api/payments', desc: 'Start or query a supported subscription payment.' },
       { method: 'POST', path: '/api/payments/mpesa/initiate', desc: 'Initiate M-Pesa STK Push.' },
       { method: 'POST', path: '/api/payments/mpesa/callback', desc: 'M-Pesa callback handler (called by Safaricom).' },
-      { method: 'POST', path: '/api/payments', desc: 'Create a payment intent (Stripe/PayPal).' },
-      { method: 'POST', path: '/api/webhooks/stripe', desc: 'Stripe webhook handler.' },
       { method: 'POST', path: '/api/webhooks/paypal', desc: 'PayPal webhook handler.' },
     ],
   },

@@ -6,25 +6,37 @@
 
 
 import { useState, useEffect } from 'react'
-import { performanceMonitor } from '@/lib/performance/monitor'
+import { performanceMonitor, type PerformanceReport } from '@/lib/performance/monitor'
 import { PERFORMANCE_BUDGETS } from '@/lib/performance/config'
 import { logger } from '@/lib/logger'
 
-interface PerformanceReport {
-  webVitals?: {
-    FCP?: number
-    LCP?: number
-    FID?: number
-    CLS?: number
-    TTFB?: number
-  }
-  customMetrics?: Record<string, number>
-  errors?: { message: string; timestamp: number }[]
+function NavigationBreakdown() {
+  const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
+  if (!navigation || navigation.requestStart <= 0 || navigation.responseStart < navigation.requestStart) return null
+
+  const redirects = Math.max(0, navigation.redirectEnd - navigation.redirectStart)
+  const worker = navigation.workerStart > 0 ? Math.max(0, navigation.fetchStart - navigation.workerStart) : 0
+  const dns = Math.max(0, navigation.domainLookupEnd - navigation.domainLookupStart)
+  const connection = Math.max(0, navigation.connectEnd - navigation.connectStart)
+  const wait = navigation.responseStart - navigation.requestStart
+  const other = Math.max(0, navigation.requestStart - navigation.startTime - redirects - worker - dns - connection)
+  const phases = [['Redirects', redirects], ['Service worker startup', worker], ['DNS', dns],
+    ['Connection and TLS', connection], ['Other before request', other], ['Request to first byte', wait]] as const
+  const measuredPath = new URL(navigation.name, window.location.origin).pathname
+
+  return (
+    <div className="mt-4 border-t border-gray-700 pt-4">
+      <h3 className="font-medium">First-byte timing</h3>
+      <p className="mt-1 text-sm text-gray-300">Measured document <code>{measuredPath}</code> ({navigation.type}).</p>
+      <dl className="mt-2 grid grid-cols-2 gap-2 text-sm text-gray-300 md:grid-cols-4">
+        {phases.map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="tabular-nums">{Math.round(value)} ms</dd></div>)}
+      </dl>
+    </div>
+  )
 }
 
 export default function PerformanceDashboard() {
   const [report, setReport] = useState<PerformanceReport | null>(null)
-  const [dbStats, setDbStats] = useState<Record<string, { avg: number; count: number }>>({})
   const [isOptimizing, setIsOptimizing] = useState(false)
   const [optimizationResult, setOptimizationResult] = useState<Record<string, unknown> | null>(null)
 
@@ -36,22 +48,22 @@ export default function PerformanceDashboard() {
 
   const loadStats = () => {
     setReport(performanceMonitor.getReport())
-    // In real implementation, fetch from server
-    setDbStats({})
   }
 
-  const runOptimization = async () => {
+  const analyzeQueries = async () => {
     setIsOptimizing(true)
     try {
       const res = await fetch('/api/admin/optimize', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'full_optimization' }),
+        body: JSON.stringify({ action: 'analyze_queries' }),
       })
+      if (!res.ok) throw new Error('Query diagnostics were unavailable.')
       const result = (await res.json()) as Record<string, unknown>
       setOptimizationResult(result)
     } catch (error) {
-      logger.error('Optimization failed:', { error: error })
+      setOptimizationResult({ error: 'Query diagnostics were unavailable.' })
+      logger.error('Query diagnostics failed:', { error })
     } finally {
       setIsOptimizing(false)
     }
@@ -63,7 +75,7 @@ export default function PerformanceDashboard() {
     return 'text-red-500'
   }
 
-  const score = performanceMonitor.getScore()
+  const score = report ? performanceMonitor.getScore(report) : null
 
   return (
     <div className="min-h-screen bg-gray-900 text-white p-8">
@@ -75,10 +87,10 @@ export default function PerformanceDashboard() {
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-xl font-semibold mb-2">Performance Score</h2>
-              <p className="text-gray-400">Based on Web Vitals and custom metrics</p>
+              <p className="text-gray-400">Based on this browser document's load, interactions and errors. Reload for a fresh sample.</p>
             </div>
-            <div className={`text-5xl font-bold ${getScoreColor(score)}`}>
-              {score}
+            <div className={`text-5xl font-bold ${score === null ? 'text-gray-400' : getScoreColor(score)}`}>
+              {score ?? 'Pending'}
             </div>
           </div>
         </div>
@@ -88,9 +100,9 @@ export default function PerformanceDashboard() {
           <div className="bg-gray-800 rounded-xl p-6 mb-6">
             <h2 className="text-xl font-semibold mb-4">Web Vitals</h2>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              {Object.entries(report.webVitals).map(([name, value]) => {
+              {Object.entries(report.webVitals).filter(([name]) => name !== 'FID' || report.webVitals.INP === undefined).map(([name, value]) => {
                 const budget = PERFORMANCE_BUDGETS[name as keyof typeof PERFORMANCE_BUDGETS]
-                const isGood = budget && (value as number) < budget
+                const isGood = budget && (value as number) <= budget
                 return (
                   <div key={name} className="bg-gray-700 rounded-lg p-4">
                     <p className="text-sm text-gray-400 uppercase">{name}</p>
@@ -104,6 +116,7 @@ export default function PerformanceDashboard() {
                 )
               })}
             </div>
+            <NavigationBreakdown />
           </div>
         )}
 
@@ -122,37 +135,22 @@ export default function PerformanceDashboard() {
           </div>
         )}
 
-        {/* Database Stats */}
-        {Object.keys(dbStats).length > 0 && (
-          <div className="bg-gray-800 rounded-xl p-6 mb-6">
-            <h2 className="text-xl font-semibold mb-4">Database Performance</h2>
-            <div className="space-y-2">
-              {Object.entries(dbStats).map(([query, stats]) => (
-                <div key={query} className="flex justify-between items-center py-2 border-b border-gray-700">
-                  <span className="text-gray-300 font-mono text-sm">{query}</span>
-                  <div className="text-right">
-                    <span className="font-mono text-blue-400">{stats.avg.toFixed(2)}ms</span>
-                    <span className="text-gray-500 text-sm ml-2">({stats.count} queries)</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Optimization Actions */}
+        {/* Diagnostics */}
         <div className="bg-gray-800 rounded-xl p-6 mb-6">
-          <h2 className="text-xl font-semibold mb-4">Optimization Actions</h2>
+          <h2 className="text-xl font-semibold mb-4">Diagnostics</h2>
           <div className="flex gap-4">
             <button
-              onClick={runOptimization}
+              onClick={analyzeQueries}
               disabled={isOptimizing}
               className="px-6 py-3 bg-blue-600 rounded-lg font-semibold disabled:opacity-50"
             >
-              {isOptimizing ? 'Running...' : 'Run Full Optimization'}
+              {isOptimizing ? 'Checking…' : 'Analyze query stats'}
             </button>
             <button
-              onClick={() => performanceMonitor.clearStats()}
+              onClick={() => {
+                performanceMonitor.clearStats()
+                loadStats()
+              }}
               className="px-6 py-3 bg-gray-700 rounded-lg font-semibold"
             >
               Clear Stats
@@ -161,7 +159,7 @@ export default function PerformanceDashboard() {
 
           {optimizationResult && (
             <div className="mt-4 p-4 bg-gray-700 rounded-lg">
-              <h3 className="font-semibold mb-2">Optimization Result</h3>
+              <h3 className="font-semibold mb-2">Query diagnostic result</h3>
               <pre className="text-sm text-green-400 overflow-auto">
                 {JSON.stringify(optimizationResult, null, 2)}
               </pre>

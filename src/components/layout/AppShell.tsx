@@ -1,9 +1,10 @@
-﻿'use client'
+'use client'
 
 import { usePathname } from 'next/navigation'
-import { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import dynamic from 'next/dynamic'
 import NavBar from '@/components/NavBar'
+import { isWebsiteRoute } from '@/lib/navigation-shell'
 import Footer from '@/components/Footer'
 import { ProjectionInit } from '@/components/layout/ProjectionInit'
 import FieldModeToggle from '@/components/shared/FieldModeToggle'
@@ -12,6 +13,8 @@ import { CountryProvider } from '@/lib/country'
 import { SubscriptionProvider } from '@/lib/subscription/subscriptionContext'
 import SkipToContent from '@/components/shared/SkipToContent'
 import { OfflineIndicator } from '@/components/app/OfflineIndicator'
+import { ChatGPTNoticeBanner } from '@/components/chatgpt/NoticeBanner'
+import {CadWorkspaceShell,isCadWorkspaceRoute} from '@/components/cad-editor/CadWorkspaceShell'
 
 // Heavy / route-specific overlays are code-split so their JS chunks only
 // download when the component is actually rendered (never on the landing
@@ -29,7 +32,7 @@ const NotificationToast = dynamic(
   { ssr: false }
 )
 
-/* â”€â”€ Route classification â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Route classification ─────────────────────────────────────────── */
 
 function isFullScreenRoute(pathname: string): boolean {
   return pathname === '/field/map' || pathname.startsWith('/field/map/')
@@ -52,14 +55,14 @@ function isFieldbookRoute(pathname: string): boolean {
 }
 
 // Marketing routes get a minimal shell: no LoadingScreen, no global
-// overlays (QuickCompute, CommandPalette, onboarding, install bannersâ€¦).
-// This is a large performance win â€” those overlays are the biggest JS
+// overlays (QuickCompute, CommandPalette, onboarding, install banners…).
+// This is a large performance win — those overlays are the biggest JS
 // chunks and the 1.5s branded splash directly inflates LCP/FCP on the
 // first visit (the landing page is what Lighthouse scores).
 function isMarketingRoute(pathname: string): boolean {
-  return pathname === '/' || pathname === '/pricing' || pathname === '/enterprise'
+  return isWebsiteRoute(pathname) || pathname === '/offline'
 }
-/* â”€â”€ Shell Component â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
+/* ── Shell Component ─────────────────────────────────────────────── */
 
 export default function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname()
@@ -68,19 +71,27 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const auth = isAuthRoute(pathname)
   const mapPage = isMapRoute(pathname)
   const fieldbookPage = isFieldbookRoute(pathname)
+  const collectorPage = pathname === '/field/collect'
   const marketing = isMarketingRoute(pathname)
-  // Map and fieldbook are full-data-entry surfaces â€” the global overlays
-  // (Footer, FeedbackWidget, QuickCompute, MobileNav, CommandPalette)
-  // overlap the entry form and steal taps from the surveyor on a phone.
-  const hideGlobalOverlays = mapPage || fieldbookPage
+  const cadPage=isCadWorkspaceRoute(pathname)
+  // Map and fieldbook are full-data-entry surfaces. Keep the global mobile
+  // navigation on the map so surveyors can switch pages without leaving it;
+  // hide the other overlays that compete with map and fieldbook controls.
+  const hideGlobalOverlays = mapPage || fieldbookPage || pathname === '/schedule' || pathname.startsWith('/field/')
 
-  // Auth routes (login/register): bare page, no chrome
+  // Capability views have their own responsive shell. No account overlays,
+  // location watchers, survey defaults or feedback capture on recipient pages.
+  if (pathname.startsWith('/p/')) return <><SkipToContent />{children}</>
+
+  // Auth routes (login/register): bare page, no chrome.
+  // ProjectionInit is deliberately omitted: no map renders pre-auth, so
+  // downloading + registering proj4/ol projections here is pure waste —
+  // every map surface awaits registerProjections() itself on init.
   if (auth) {
     return (
       <>
         <SkipToContent />
         <OfflineIndicator />
-        <ProjectionInit />
         <LanguageProvider>
           <CountryProvider>
             <SubscriptionProvider>
@@ -95,26 +106,35 @@ export default function AppShell({ children }: { children: ReactNode }) {
     )
   }
 
-  // Marketing routes (landing, pricing, enterprise): minimal chrome â€”
+  // Marketing routes (landing, pricing, enterprise): minimal chrome —
   // NavBar + Footer only. No LoadingScreen splash, no compute/search/
   // onboarding overlays, no PWA/update banners. Their code-split chunks
   // never download here, cutting the landing page's JS by ~50%.
+  // Marketing routes: ProjectionInit is deliberately omitted. No map renders
+  // here, and mounting it triggers registerProjections() → dynamic import of
+  // proj4 + ol/proj/proj4 → ~46 OpenLayers chunks (~600 KB) on a marketing page.
   if (marketing) {
+    const isHome = pathname === '/'
+    const content = (
+      <>
+        <NavBar />
+        <main id="main-content" className="min-h-screen max-w-full overflow-x-hidden">
+          {isHome && <ChatGPTNoticeBanner />}
+          {children}
+        </main>
+        <Footer />
+        <NotificationToast />
+      </>
+    )
+
     return (
       <>
         <SkipToContent />
         <OfflineIndicator />
-        <ProjectionInit />
         <LanguageProvider>
           <CountryProvider>
-            <SubscriptionProvider>
-              <NavBar />
-              <main id="main-content" className="min-h-screen max-w-full overflow-x-hidden">
-                {children}
-              </main>
-              <Footer />
-              <NotificationToast />
-            </SubscriptionProvider>
+            {/* The home page renders static pricing. NavBar already resolves the session. */}
+            {isHome ? content : <SubscriptionProvider>{content}</SubscriptionProvider>}
           </CountryProvider>
         </LanguageProvider>
       </>
@@ -128,11 +148,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
         <SkipToContent />
         <AppUpdateBanner />
         <OfflineIndicator />
-        <PWAInstallBanner />
         <ProjectionInit />
         <LanguageProvider>
           <CountryProvider>
             <SubscriptionProvider>
+              <PWAInstallBanner />
               <main id="main-content" className="overflow-hidden">
                 {children}
               </main>
@@ -152,25 +172,21 @@ export default function AppShell({ children }: { children: ReactNode }) {
     )
   }
 
-  // Admin routes: hide NavBar, Footer, QuickCompute, FeedbackWidget, MobileNav
+  // AdminLayout owns its header controls; keep this shell free of floating duplicates.
   if (admin) {
     return (
       <>
         <SkipToContent />
         <AppUpdateBanner />
         <OfflineIndicator />
-        <PWAInstallBanner />
         <ProjectionInit />
         <LanguageProvider>
           <CountryProvider>
             <SubscriptionProvider>
+              <PWAInstallBanner />
               <main id="main-content" className="min-h-screen max-w-full overflow-x-hidden">
                 {children}
               </main>
-              <div className="fixed top-4 right-4 z-50 flex items-center gap-2">
-                <NotificationBell />
-                <FieldModeToggle />
-              </div>
               <CommandPalette />
               <HotkeyHelpOverlay />
               <NotificationToast />
@@ -181,39 +197,56 @@ export default function AppShell({ children }: { children: ReactNode }) {
     )
   }
 
+  if(cadPage) {
+    return <><SkipToContent/><OfflineIndicator/><ProjectionInit/>
+      <LanguageProvider><CountryProvider><SubscriptionProvider>
+        <CadWorkspaceShell>{children}</CadWorkspaceShell><MobileNav/><NotificationToast/>
+      </SubscriptionProvider></CountryProvider></LanguageProvider>
+    </>
+  }
+
   // Default: full app shell
+  // Give the map the space left after the actual navigation and banner heights.
+  // The mobile dock is fixed, so reserve its space inside the map's main area.
+  const ShellFrame = mapPage ? 'div' : Fragment
+  const frameProps = mapPage ? { className: 'flex h-dvh min-w-0 flex-col overflow-hidden' } : {}
+  const showMobileDock = !fieldbookPage && !collectorPage
+  const mainClass = mapPage
+    ? 'min-h-0 min-w-0 flex-1 overflow-hidden pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-0'
+    : 'min-h-screen max-w-full overflow-x-hidden' + (showMobileDock ? ' mobile-nav-spacer' : '')
   return (
-    <>
+    <ShellFrame {...frameProps}>
       <SkipToContent />
       <AppUpdateBanner />
       <OfflineIndicator />
-      <PWAInstallBanner />
       <ProjectionInit />
       <LanguageProvider>
         <CountryProvider>
           <SubscriptionProvider>
+            {!hideGlobalOverlays && <PWAInstallBanner />}
             {/* NavBar renders on ALL app routes. (An earlier audit hid it on
-                /dashboard because that group used the AppSidebar layout â€” that
+                /dashboard because that group used the AppSidebar layout — that
                 layout is gone, so hiding it here left the dashboard with no
-                navigation at all.) NOTE: do NOT wrap NavBar in <Suspense> â€”
+                navigation at all.) NOTE: do NOT wrap NavBar in <Suspense> —
                 an explicit boundary here deterministically breaks SSR of
                 sibling content on /project/new (breadcrumb link never renders,
                 E2E project-crud shard fails). NavBar's SSR bailout recovers
                 fine client-side without it. */}
-            <NavBar />
-            <main id="main-content" className="min-h-screen max-w-full overflow-x-hidden pb-40 md:pb-0 mobile-nav-spacer">
+            <NavBar hasMobileDock={showMobileDock} />
+            <main id="main-content" className={mainClass}>
+              {['/','/dashboard','/projects','/account','/fieldbook'].includes(pathname) && <ChatGPTNoticeBanner />}
               {children}
             </main>
-            <Footer />
+            {!hideGlobalOverlays && <Footer />}
             {!hideGlobalOverlays && <FeedbackWidget />}
-            <HotkeyHelpOverlay />
-            {!hideGlobalOverlays && <MobileNav />}
-            {!hideGlobalOverlays && <CommandPalette />}
+            {!hideGlobalOverlays && <HotkeyHelpOverlay />}
+            {showMobileDock && <MobileNav />}
+            <CommandPalette />
             <NotificationToast />
-            <OnboardingTour />
+            {!hideGlobalOverlays && <OnboardingTour />}
           </SubscriptionProvider>
         </CountryProvider>
       </LanguageProvider>
-    </>
+    </ShellFrame>
   )
 }

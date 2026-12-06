@@ -1,10 +1,11 @@
 import { apiHandler, apiSuccess } from '@/lib/apiHandler'
-import { db } from '@/lib/db'
+import { db, setCurrentRlsServiceRole } from '@/lib/db'
 import { z } from 'zod'
 import { NextResponse } from 'next/server'
 import { sendEmail } from '@/lib/email'
 import { paymentReceiptEmail } from '@/lib/email-templates/paymentReceipt'
 import { getPlan } from '@/lib/subscription/catalog'
+import { resolveSeatSelection, seatCountFromPaymentMetadata } from '@/lib/subscription/seatSelection'
 import { logger } from '@/lib/logger'
 import { getMpesaTillNumber } from '@/lib/payments/mpesaConfig'
 
@@ -18,7 +19,7 @@ interface ClaimRow {
   amount: string | null
   currency: string | null
   transaction_id: string | null
-  metadata: { planId?: string; tillNumber?: string; phoneNumber?: string } | null
+  metadata: { planId?: string; tillNumber?: string; phoneNumber?: string; seatCount?: number } | null
   created_at: Date | string
 }
 
@@ -33,7 +34,7 @@ interface UserRow {
 }
 
 const ActionSchema = z.object({
-  paymentId: z.string().uuid(),
+  paymentId: z.string().guid(),
   action: z.enum(['approve', 'reject']),
   // Optional rejection reason — shown to the admin in the claims history
   // and useful when the customer asks why their claim failed.
@@ -43,13 +44,15 @@ const ActionSchema = z.object({
 /**
  * GET /api/admin/payments/till-claims
  *
- * SECURITY (audit C-03, 2026-08-30): lists M-Pesa Till claims waiting for
- * manual review. Claims are created by /api/payments/mpesa/verify-till in
- * status 'pending_review' and grant nothing until approved here.
+ * SECURITY (audit C-03, 2026-08-30): lists legacy M-Pesa Till claims waiting
+ * for manual review. The retired customer manual-till endpoint no longer
+ * creates new claims; existing rows with status 'pending_review' grant
+ * nothing until approved here.
  */
 export const GET = apiHandler(
   { auth: true, roles: ['super_admin', 'admin'], rateLimit: { max: 60, windowMs: 60000 } },
   async (_req, _ctx) => {
+    setCurrentRlsServiceRole('platform_admin')
     const res = await db.query<ClaimRow>(
       `SELECT ph.id, ph.user_id, u.email AS user_email,
               COALESCE(u.full_name, SPLIT_PART(u.email, '@', 1)) AS user_name,
@@ -71,6 +74,7 @@ export const GET = apiHandler(
       currency: row.currency || 'KES',
       mpesaCode: row.transaction_id,
       planId: row.metadata?.planId || 'pro',
+      seatCount: seatCountFromPaymentMetadata(row.metadata?.planId || 'pro', row.metadata),
       phoneNumber: row.metadata?.phoneNumber || 'N/A',
       tillNumber: row.metadata?.tillNumber || getMpesaTillNumber(),
       submittedAt: row.created_at,
@@ -92,6 +96,7 @@ export const GET = apiHandler(
 export const POST = apiHandler(
   { auth: true, roles: ['super_admin', 'admin'], rateLimit: { max: 60, windowMs: 60000 }, schema: ActionSchema },
   async (_req, ctx) => {
+    setCurrentRlsServiceRole('platform_admin')
     const { paymentId, action, reason } = ctx.body as z.infer<typeof ActionSchema>
 
     const claimRes = await db.query<ClaimRow>(
@@ -114,6 +119,10 @@ export const POST = apiHandler(
 
     const planId = (claim.metadata?.planId || 'pro') as string
     const plan = getPlan(planId)
+    const seatSelection = resolveSeatSelection(planId, claim.metadata?.seatCount)
+    if (!plan || !seatSelection.ok) {
+      return NextResponse.json({ error: 'This payment claim contains an invalid plan or seat count and needs manual correction.' }, { status: 409 })
+    }
     const planDisplayName = plan?.name || (planId.toUpperCase() + ' Plan')
 
     if (action === 'reject') {
@@ -153,17 +162,17 @@ export const POST = apiHandler(
         `UPDATE user_subscriptions
             SET plan_id = $1, status = 'active', payment_method = 'mpesa_till',
                 currency = 'KES', current_period_start = $2, current_period_end = $3,
-                updated_at = NOW()
+                seat_count = $5, updated_at = NOW()
           WHERE id = $4`,
-        [planId, periodStart.toISOString(), periodEnd.toISOString(), existingSub.rows[0].id],
+        [planId, periodStart.toISOString(), periodEnd.toISOString(), existingSub.rows[0].id, seatSelection.extraSeats],
       )
     } else {
       await db.query<never>(
         `INSERT INTO user_subscriptions
            (user_id, plan_id, status, payment_method, currency,
-            current_period_start, current_period_end)
-         VALUES ($1, $2, 'active', 'mpesa_till', 'KES', $3, $4)`,
-        [claim.user_id, planId, periodStart.toISOString(), periodEnd.toISOString()],
+            current_period_start, current_period_end, seat_count)
+         VALUES ($1, $2, 'active', 'mpesa_till', 'KES', $3, $4, $5)`,
+        [claim.user_id, planId, periodStart.toISOString(), periodEnd.toISOString(), seatSelection.extraSeats],
       )
     }
 

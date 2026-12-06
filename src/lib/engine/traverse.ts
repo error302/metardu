@@ -2,7 +2,7 @@
  * Calculation standard: N.N. Basak — Surveying and Levelling
  * Source: N.N. Basak, Surveying and Levelling, Chapters 10-11
  * Source: Ghilani & Wolf, Elementary Surveying 16th Ed., Chapters 10, 12
- * Source: Survey Regulations 1994, Cap 299, Regulation 97
+ * Precision defaults below are screening targets, not statutory minima.
  * - No intermediate rounding
  * - Full floating point precision throughout
  * - Round only at final display layer
@@ -14,9 +14,9 @@
 import { NamedPoint2D, TraverseResult, TraverseLeg } from './types';
 import { toRadians, bearingToString } from './angles';
 
-// Kenya Survey Regulations 1994 - Traverse precision standards
+// Screening defaults only. A project must declare its applicable tolerance.
 export const TRAVERSE_PRECISION_STANDARDS = {
-  cadastral: 5000,      // 1:5000 minimum — Kenya Survey Regulations 1994
+  cadastral: 5000,      // 1:5000 screening target; not a universal legal minimum
   engineering: 3000,    // 1:3000 minimum
   topographic: 1000,   // 1:1000 minimum
   geodetic: 10000,     // 1:10000 minimum
@@ -38,11 +38,11 @@ export function angularClosureTolerance(stationCount: number): number {
 }
 
 /**
- * Evaluates whether a traverse meets the minimum precision for the given survey type.
+ * Evaluates whether a traverse meets the configured screening target.
  * @param linearMisclosure - Total linear misclosure in metres
  * @param perimeter - Total traverse perimeter in metres
  * @param surveyType - Must match one of the 8 locked survey types
- * @returns precision ratio (e.g. 5000 means 1:5000), and whether it meets the standard
+ * @returns precision ratio (e.g. 5000 means 1:5000), and whether it meets the screening target
  */
 export function evaluateTraverseClosure(
   linearMisclosure: number,
@@ -90,8 +90,7 @@ export interface ForwardTraverseResult {
 /**
  * Classifies traverse precision based on the precision ratio.
  * ratio = perimeter / linearMisclosure (e.g. 5000 means 1:5000)
- * Source: Kenya Survey Regulations 1994, Regulation 97
- * Source: RDM 1.1 Kenya 2025, Table 2.4
+ * Grade bands are presentation guides, not jurisdiction-specific acceptance.
  * FIXED: Previous version incorrectly compared ratio against 1/N (reciprocals),
  * causing ALL traverses to be graded 'excellent'. The ratio is already a large
  * number (e.g. 5000 for 1:5000), not a small fraction.
@@ -392,3 +391,127 @@ export function transitAdjustment(input: TraverseInput): TraverseResult {
     isClosed: precisionRatio >= 1000 // 1:1000 or better
   };
 }
+
+export function crandallAdjustment(input: TraverseInput): TraverseResult {
+  const { points, distances, bearings, closingPoint } = input;
+  
+  // Source: N.N. Basak — Surveying and Levelling, Chapter 11
+  // Source: Ghilani & Wolf, Elementary Surveying 16th Ed., Chapter 12
+  // Crandall's Method: distributes angular misclosure first (assumed done),
+  // then adjusts distances minimizing Σ(correction²/distance²)
+  let sumLat = 0;
+  let sumDep = 0;
+  let totalDistance = 0;
+  
+  const legs: TraverseLeg[] = [];
+  
+  for (let i = 0; i < bearings.length; i++) {
+    const bearing = bearings[i];
+    const distance = distances[i];
+    const rad = toRadians(bearing);
+    
+    const deltaN = distance * Math.cos(rad);
+    const deltaE = distance * Math.sin(rad);
+    
+    sumLat += deltaN;
+    sumDep += deltaE;
+    totalDistance += distance;
+    
+    legs.push({
+      from: points[i]?.name || (i === 0 ? points[0]?.name || 'P1' : `P${i + 1}`),
+      to: points[i + 1]?.name || `P${i + 2}`,
+      distance,
+      bearing,
+      bearingDMS: bearingToString(bearing),
+      rawDeltaE: deltaE,
+      rawDeltaN: deltaN,
+      correctionE: 0,
+      correctionN: 0,
+      adjDeltaE: deltaE,
+      adjDeltaN: deltaN,
+      adjEasting: 0,
+      adjNorthing: 0
+    });
+  }
+  
+  const start = points[0];
+  const computedEndNorthing = start.northing + sumLat;
+  const computedEndEasting = start.easting + sumDep;
+
+  const closingErrorN = closingPoint
+    ? (closingPoint.northing - computedEndNorthing)
+    : -sumLat;
+  const closingErrorE = closingPoint
+    ? (closingPoint.easting - computedEndEasting)
+    : -sumDep;
+  const linearError = Math.sqrt(closingErrorN * closingErrorN + closingErrorE * closingErrorE);
+  const precisionRatio = totalDistance > 0 ? totalDistance / linearError : Infinity;
+  
+  // Crandall's Least Squares System
+  // [A B] [λ₁] = [closingErrorE]
+  // [B C] [λ₂] = [closingErrorN]
+  let A = 0;
+  let B = 0;
+  let C = 0;
+  
+  for (const leg of legs) {
+    A += leg.rawDeltaE * leg.rawDeltaE;
+    B += leg.rawDeltaE * leg.rawDeltaN;
+    C += leg.rawDeltaN * leg.rawDeltaN;
+  }
+  
+  const det = A * C - B * B;
+  
+  let lambda1 = 0;
+  let lambda2 = 0;
+  
+  if (Math.abs(det) > 1e-12) {
+    lambda1 = (closingErrorE * C - closingErrorN * B) / det;
+    lambda2 = (A * closingErrorN - B * closingErrorE) / det;
+  }
+  
+  let currentEasting = start.easting;
+  let currentNorthing = start.northing;
+  
+  for (let i = 0; i < legs.length; i++) {
+    const leg = legs[i];
+    
+    let correctionE = 0;
+    let correctionN = 0;
+    
+    if (Math.abs(det) > 1e-12) {
+      correctionE = lambda1 * leg.rawDeltaE * leg.rawDeltaE + lambda2 * leg.rawDeltaE * leg.rawDeltaN;
+      correctionN = lambda1 * leg.rawDeltaE * leg.rawDeltaN + lambda2 * leg.rawDeltaN * leg.rawDeltaN;
+    } else {
+      // Fallback for linear traverses where det is 0 (Bowditch proportional)
+      if (totalDistance > 0) {
+        correctionE = (leg.distance / totalDistance) * closingErrorE;
+        correctionN = (leg.distance / totalDistance) * closingErrorN;
+      }
+    }
+    
+    leg.correctionE = correctionE;
+    leg.correctionN = correctionN;
+    
+    leg.adjDeltaE = leg.rawDeltaE + correctionE;
+    leg.adjDeltaN = leg.rawDeltaN + correctionN;
+    
+    currentEasting += leg.adjDeltaE;
+    currentNorthing += leg.adjDeltaN;
+    
+    leg.adjEasting = currentEasting;
+    leg.adjNorthing = currentNorthing;
+  }
+  
+  return {
+    legs,
+    closingErrorE,
+    closingErrorN,
+    linearError,
+    precisionRatio,
+    precisionGrade: calculatePrecisionGrade(precisionRatio),
+    totalDistance,
+    isClosed: precisionRatio >= 1000
+  };
+}
+

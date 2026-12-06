@@ -1,5 +1,6 @@
 'use client';
-import { useState, useEffect, use } from 'react'
+import { useParams } from 'next/navigation'
+import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/api-client/client'
 import { generateContours, SpotHeight, ContourLine } from '@/lib/engine/contours'
 import MobileDesktopNotice from '@/components/MobileDesktopNotice'
@@ -24,7 +25,8 @@ interface SpotHeightRow {
   elevation?: number | null
 }
 
-export default function ContoursPage({ params }: { params: { id: string } }) {
+export default function ContoursPage() {
+  const params = useParams<{ id: string }>()
   const { id: projectId } = params
   const dbClient = createClient()
 

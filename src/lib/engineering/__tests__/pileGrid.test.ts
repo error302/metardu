@@ -8,6 +8,7 @@ import {
   generatePileGridDXF,
 } from '@/lib/engineering/pileGrid';
 import { defined } from '@/test-utils/defined'
+import Papa from 'papaparse'
 
 // ─── Test fixtures ──────────────────────────────────────────────────────────
 
@@ -25,13 +26,14 @@ const basicDef: PileGridDefinition = {
   labelRowsAs: 'alpha',
   labelColumnsAs: 'numeric',
   pileType: 'pile',
-  coordinateSystem: 'Local Grid',
+  coordinateSystem: 'EPSG:32737',
 };
 
 const numericDef: PileGridDefinition = {
   ...basicDef,
   labelRowsAs: 'numeric',
   labelColumnsAs: 'numeric',
+  startLabel: '1-1',
 };
 
 // ─── generatePileGrid ──────────────────────────────────────────────────────
@@ -63,9 +65,9 @@ describe('generatePileGrid()', () => {
   it('label generation works for numeric-numeric (e.g. 1-1, 1-2, 2-1)', () => {
     const result = generatePileGrid(numericDef);
     const labels = result.piles.map(p => p.label);
-    expect(labels).toContain('11');
-    expect(labels).toContain('12');
-    expect(labels).toContain('21');
+    expect(labels).toContain('1-1');
+    expect(labels).toContain('1-2');
+    expect(labels).toContain('2-1');
   });
 
   it('rotation 90° swaps E/N offsets', () => {
@@ -110,6 +112,15 @@ describe('generatePileGrid()', () => {
     expect(result.totalPiles).toBe(1);
     expect(result.area).toBe(0); // (1-1)*spacing * (1-1)*spacing = 0
   });
+
+  it('rejects grids that exceed the set-out persistence limit', () => {
+    expect(() => generatePileGrid({ ...basicDef, rows: 101, columns: 50 })).toThrow(/cannot exceed/);
+  });
+
+  it('rejects non-finite design values instead of persisting fabricated coordinates', () => {
+    expect(() => generatePileGrid({ ...basicDef, originEasting: Number.NaN })).toThrow(/finite coordinates/);
+    expect(() => generatePileGrid({ ...basicDef, originRL: Number.POSITIVE_INFINITY })).toThrow(/Design RL/);
+  });
 });
 
 // ─── computeSettingOut ─────────────────────────────────────────────────────
@@ -135,6 +146,12 @@ describe('computeSettingOut()', () => {
     for (const item of so) {
       expect(item.targetHeight).toBeCloseTo(designRL - stationRL - HI, 4);
     }
+  });
+
+  it('leaves target height unknown when no design level is supplied', () => {
+    const result = generatePileGrid({ ...basicDef, originRL: null });
+    const [settingOut] = computeSettingOut(result.piles, 1000, 2000, 1245, 1.5);
+    expect(settingOut.targetHeight).toBeNull();
   });
 
   it('bearing to due East is 90°', () => {
@@ -222,7 +239,7 @@ describe('pileGridToCSV()', () => {
     expect(lines[0]).toContain('Northing');
 
     // Check a data row
-    const dataRow = lines[1].split(',');
+    const dataRow = Papa.parse<string[]>(csv).data[1];
     expect(dataRow[0]).toBe('A1');
   });
 });

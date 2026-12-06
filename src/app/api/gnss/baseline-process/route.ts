@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { apiHandler } from '@/lib/apiHandler'
 import { callPythonCompute } from '@/lib/compute/pythonService'
+import { RelativeBaselineResultSchema } from '@/lib/gnss/baselineResult'
 
 /**
  * POST /api/gnss/baseline-process
@@ -19,20 +20,20 @@ import { callPythonCompute } from '@/lib/compute/pythonService'
  *   baseRinex:   string — Base station RINEX observation file content
  *   roverRinex:  string — Rover station RINEX observation file content
  *   navRinex:    string — RINEX navigation file content (broadcast ephemeris)
+ *   basePosition: known geographic latitude/longitude and ellipsoidal height
  *   options?: {
  *     mode?: 'static' | 'kinematic'         (default 'static')
- *     frequency?: 'l1' | 'l2' | 'l1+l2'     (default 'l1+l2')
+ *     frequency?: 'l1' | 'l1+l2' | 'l1+l2+l5' (default 'l1+l2')
  *     elevationMask?: number                 (default 15, degrees)
- *     ambiguityResolution?: 'fix' | 'float' | 'off'  (default 'fix')
+ *     ambiguityResolution?: 'off' | 'continuous' | 'instantaneous' | 'fix-and-hold'
  *   }
  *
  * Response:
  *   {
  *     rover_latitude, rover_longitude, rover_height,
  *     sigma_north, sigma_east, sigma_up,
- *     quality: 'FIX' | 'FLOAT' | 'SINGLE' | ...,
+ *     quality: 'FIX' | 'FLOAT',
  *     sat_count, ratio,
- *     raw_output (last 2KB for debugging)
  *   }
  *
  * Note: RTKLIB must be installed in the Python worker container.
@@ -40,15 +41,20 @@ import { callPythonCompute } from '@/lib/compute/pythonService'
  */
 
 const BaselineProcessSchema = z.object({
-  baseRinex: z.string().min(100, 'Base RINEX file content is too short — check the file was uploaded correctly'),
-  roverRinex: z.string().min(100, 'Rover RINEX file content is too short — check the file was uploaded correctly'),
-  navRinex: z.string().min(100, 'Navigation RINEX file content is too short — check the file was uploaded correctly'),
+  baseRinex: z.string().min(100, 'Base RINEX file content is too short — check the file was uploaded correctly').max(25 * 1024 * 1024, 'Each RINEX file must be 25 MiB or smaller'),
+  roverRinex: z.string().min(100, 'Rover RINEX file content is too short — check the file was uploaded correctly').max(25 * 1024 * 1024, 'Each RINEX file must be 25 MiB or smaller'),
+  navRinex: z.string().min(100, 'Navigation RINEX file content is too short — check the file was uploaded correctly').max(25 * 1024 * 1024, 'Each RINEX file must be 25 MiB or smaller'),
+  basePosition: z.object({
+    latitude: z.number().min(-90).max(90),
+    longitude: z.number().min(-180).max(180),
+    ellipsoidalHeight: z.number().min(-12000).max(100000),
+  }),
   options: z.object({
-    mode: z.enum(['static', 'kinematic']).default('static'),
-    frequency: z.enum(['l1', 'l2', 'l1+l2']).default('l1+l2'),
-    elevationMask: z.number().min(0).max(90).default(15),
-    ambiguityResolution: z.enum(['fix', 'float', 'off']).default('fix'),
-  }).default({}),
+    mode: z.enum(['static', 'kinematic']).prefault('static'),
+    frequency: z.enum(['l1', 'l1+l2', 'l1+l2+l5']).prefault('l1+l2'),
+    elevationMask: z.number().min(0).max(90).prefault(15),
+    ambiguityResolution: z.enum(['off', 'continuous', 'instantaneous', 'fix-and-hold']).prefault('continuous'),
+  }).prefault({}),
 })
 
 export const POST = apiHandler(
@@ -58,24 +64,13 @@ export const POST = apiHandler(
     rateLimit: { max: 5, windowMs: 60000 }, // 5/min — GNSS processing is CPU-intensive
   },
   async (_req, ctx) => {
-    const { baseRinex, roverRinex, navRinex, options } = ctx.body as z.infer<
+    const { baseRinex, roverRinex, navRinex, basePosition, options } = ctx.body as z.infer<
       typeof BaselineProcessSchema
     >
 
     // Dispatch to Python worker (RTKLIB subprocess)
     // 5-minute timeout for RTKLIB processing
-    const result = await callPythonCompute<{
-      rover_latitude: number
-      rover_longitude: number
-      rover_height: number
-      sigma_north: number
-      sigma_east: number
-      sigma_up: number
-      quality: string
-      sat_count: number
-      ratio: number
-      raw_output: string
-    }>(
+    const result = await callPythonCompute<unknown>(
       '/compute',
       {
         task: 'gnss_baseline_process',
@@ -83,6 +78,11 @@ export const POST = apiHandler(
           base_rinex: baseRinex,
           rover_rinex: roverRinex,
           nav_rinex: navRinex,
+          base_position: {
+            latitude: basePosition.latitude,
+            longitude: basePosition.longitude,
+            ellipsoidal_height: basePosition.ellipsoidalHeight,
+          },
           options: {
             mode: options.mode,
             frequency: options.frequency,
@@ -105,14 +105,23 @@ export const POST = apiHandler(
       )
     }
 
+    const measurements = RelativeBaselineResultSchema.safeParse(result.value)
+    if (!measurements.success) {
+      return NextResponse.json({
+        error: 'GNSS worker returned invalid measurements or a non-relative solution.',
+        code: 'INVALID_WORKER_RESULT',
+      }, { status: 502 })
+    }
+
     return NextResponse.json({
-      baseline: result.value,
+      baseline: measurements.data,
       meta: {
         processedBy: 'RTKLIB (rnx2rtkp)',
         mode: options.mode,
         frequency: options.frequency,
         elevationMask: options.elevationMask,
         ambiguityResolution: options.ambiguityResolution,
+        basePosition,
         processedAt: new Date().toISOString(),
       },
     })

@@ -594,7 +594,7 @@ docker compose up -d
 | SRVY2025-1 | Survey Submission Requirements (2025) | Submission number format, output structure, declarations |
 | Survey Regulations 1994 | Survey Regulations under Cap 299 | Legal framework for cadastral surveys in Kenya |
 | Cap 299 | Survey Act, Chapter 299, Laws of Kenya | Governing legislation for survey practice |
-| Survey Regulations 1994, Reg. 97 | Specific regulation references | Accuracy and method requirements |
+| Survey Regulations 1994, Reg. 97 | Plan certificate requirements | Certificate context only; not a universal traverse precision threshold |
 | BIVA | Kenya real survey report template | Industry-standard report format reference |
 | Cadastral Survey Standards Manual | Government cadastral standards manual | Control marks, beacon types, field procedures |
 

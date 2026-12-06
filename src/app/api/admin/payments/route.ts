@@ -1,5 +1,7 @@
 import { apiHandler, apiSuccess } from '@/lib/apiHandler'
-import { db } from '@/lib/db'
+import { db, setCurrentRlsServiceRole } from '@/lib/db'
+import { PLATFORM_ADMIN_API_ROLES } from '@/lib/auth/rbac'
+import { normalizePaymentCurrency, type PaymentCurrencyTotal } from '@/lib/admin/paymentCurrency'
 
 export const dynamic = 'force-dynamic'
 
@@ -21,8 +23,19 @@ interface CountRow {
   count: number
 }
 
-interface TotalRow {
-  total: number
+interface CurrencyTotalRow {
+  currency: string | null
+  total: number | string
+}
+
+function mapCurrencyTotals(rows: CurrencyTotalRow[]): PaymentCurrencyTotal[] {
+  return rows.map((row) => {
+    const total = Number(row.total)
+    return {
+      currency: normalizePaymentCurrency(row.currency),
+      total: Number.isFinite(total) ? total : 0,
+    }
+  })
 }
 
 /**
@@ -32,8 +45,9 @@ interface TotalRow {
  * Requires auth + admin role.
  */
 export const GET = apiHandler(
-  { auth: true, roles: ['super_admin', 'admin', 'org_admin'] , rateLimit: { max: 60, windowMs: 60000 } },
+  { auth: true, roles: PLATFORM_ADMIN_API_ROLES, rateLimit: { max: 60, windowMs: 60000 } },
   async (req, _ctx) => {
+    setCurrentRlsServiceRole('platform_admin')
     const { searchParams } = new URL(req.url)
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10))
     const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '25', 10)))
@@ -71,29 +85,29 @@ export const GET = apiHandler(
     const totalPages = Math.ceil(total / limit)
 
     // ── Summary stats ──
-    const [totalRevenueRes, thisMonthRes, pendingRes] = await Promise.all([
-      db.query<TotalRow>(
-        `SELECT COALESCE(SUM(amount), 0)::float AS total
-         FROM payment_history
-         WHERE status = 'completed'`,
-      ),
-      db.query<TotalRow>(
-        `SELECT COALESCE(SUM(amount), 0)::float AS total
+    const [totalRevenueRes, thisMonthRes] = await Promise.all([
+      db.query<CurrencyTotalRow>(
+        `SELECT COALESCE(NULLIF(UPPER(currency), ''), 'KES') AS currency,
+                COALESCE(SUM(amount), 0)::float AS total
          FROM payment_history
          WHERE status = 'completed'
-           AND created_at >= date_trunc('month', CURRENT_DATE)`,
+         GROUP BY COALESCE(NULLIF(UPPER(currency), ''), 'KES')
+         ORDER BY currency`,
       ),
-      db.query<TotalRow>(
-        `SELECT COALESCE(SUM(amount), 0)::float AS total
+      db.query<CurrencyTotalRow>(
+        `SELECT COALESCE(NULLIF(UPPER(currency), ''), 'KES') AS currency,
+                COALESCE(SUM(amount), 0)::float AS total
          FROM payment_history
-         WHERE status = 'pending'`,
+         WHERE status = 'completed'
+           AND created_at >= date_trunc('month', CURRENT_DATE)
+         GROUP BY COALESCE(NULLIF(UPPER(currency), ''), 'KES')
+         ORDER BY currency`,
       ),
     ])
 
     const summary = {
-      totalRevenue: totalRevenueRes.rows[0]?.total ?? 0,
-      thisMonth: thisMonthRes.rows[0]?.total ?? 0,
-      pendingPayouts: pendingRes.rows[0]?.total ?? 0,
+      totalRevenueByCurrency: mapCurrencyTotals(totalRevenueRes.rows),
+      thisMonthByCurrency: mapCurrencyTotals(thisMonthRes.rows),
     }
 
     return apiSuccess({

@@ -4,12 +4,11 @@
  * StatutoryGatePanel
  * ==================
  *
- * A self-contained panel that fetches the statutory validation result
+ * A self-contained panel that fetches the configured METARDU check result
  * for a project and displays it inline on the submission page.
  *
  * The surveyor sees this BEFORE the Generate buttons, so they know
- * whether their project will pass ArdhiSasa pre-flight before they
- * try to export.
+ * which configured checks need attention before they export.
  *
  * States:
  *   - loading: spinner with "Validating..."
@@ -24,7 +23,7 @@
  * field book or traverse adjustment.
  */
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { z } from 'zod';
 import { apiGet, apiInvalidate, ApiError } from '@/lib/api/client';
 
@@ -33,6 +32,10 @@ import { apiGet, apiInvalidate, ApiError } from '@/lib/api/client';
 type Severity = 'block' | 'warn' | 'info';
 
 interface Violation {
+  assessment?: 'PASS' | 'FAIL' | 'UNASSESSED';
+  criteriaReference?: string;
+  roadEvidence?: Record<string, number | null>;
+  standardCompliance?: 'NOT_ASSESSED';
   rule: string;
   source: string;
   severity: Severity;
@@ -64,6 +67,10 @@ const responseSchema = z.object({
     passed: z.boolean(),
     violations: z.array(
       z.object({
+        assessment: z.enum(['PASS', 'FAIL', 'UNASSESSED']).optional(),
+        criteriaReference: z.string().optional(),
+        roadEvidence: z.record(z.string(), z.union([z.number().finite(), z.null()])).optional(),
+        standardCompliance: z.literal('NOT_ASSESSED').optional(),
         rule: z.string(),
         source: z.string(),
         severity: z.enum(['block', 'warn', 'info']),
@@ -94,27 +101,40 @@ interface Props {
   /**
    * Called whenever the gate result changes (including on initial load
    * and on every Re-run). Parent components can use this to disable
-   * export buttons when `result.summary.block > 0`.
+   * export buttons unless a current result passed with no blocking findings.
+   * Null means pending/unavailable, including the start of every Re-run.
    */
   onResult?: (result: GateResult | null) => void;
 }
 
 export function StatutoryGatePanel({ projectId, onResult }: Props) {
+  // A project change must discard the previous project's visible result too.
+  return <ProjectGatePanel key={projectId} projectId={projectId} onResult={onResult} />;
+}
+
+function ProjectGatePanel({ projectId, onResult }: Props) {
   const [result, setResult] = useState<GateResult | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const requestId = useRef(0);
+  const onResultRef = useRef(onResult);
+  useEffect(() => { onResultRef.current = onResult; }, [onResult]);
+  const invalidatePending = useCallback(() => { requestId.current++; }, []);
 
   // Keep the parent informed whenever the result changes.
   // useCallback wraps the setter so it's stable across renders.
   const updateResult = useCallback((next: GateResult | null) => {
     setResult(next);
-    if (onResult) onResult(next);
-  }, [onResult]);
+    onResultRef.current?.(next);
+  }, []);
 
   const runValidation = useCallback(async () => {
+    const currentRequest = ++requestId.current;
+    updateResult(null);
     setStatus('loading');
     setError(null);
+    setExpanded(false);
     try {
       // Bust the apiGet cache so we get a fresh result on re-run
       apiInvalidate(`/api/project/${projectId}/validate`);
@@ -123,6 +143,7 @@ export function StatutoryGatePanel({ projectId, onResult }: Props) {
         responseSchema,
         { ttlMs: 0 } // never cache — surveyor wants fresh result on each click
       );
+      if (requestId.current !== currentRequest) return;
       updateResult(res.gate);
       setStatus('ready');
       // Auto-expand if there are block violations
@@ -130,6 +151,7 @@ export function StatutoryGatePanel({ projectId, onResult }: Props) {
         setExpanded(true);
       }
     } catch (err) {
+      if (requestId.current !== currentRequest) return;
       const msg = err instanceof ApiError
         ? err.message
         : err instanceof Error
@@ -143,8 +165,9 @@ export function StatutoryGatePanel({ projectId, onResult }: Props) {
   }, [projectId, updateResult]);
 
   useEffect(() => {
-    runValidation();
-  }, [runValidation]);
+    void runValidation();
+    return invalidatePending;
+  }, [runValidation, invalidatePending]);
 
   // ─── Loading ──────────────────────────────────────────────────────────
 
@@ -154,8 +177,8 @@ export function StatutoryGatePanel({ projectId, onResult }: Props) {
         <div className="flex items-center gap-3">
           <div className="w-5 h-5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />
           <div>
-            <p className="font-medium text-[var(--text-primary)]">Statutory Validation</p>
-            <p className="text-sm text-[var(--text-muted)]">Running pre-export compliance checks…</p>
+            <p className="font-medium text-[var(--text-primary)]">METARDU Quality Checks</p>
+            <p className="text-sm text-[var(--text-muted)]">Running configured pre-export checks…</p>
           </div>
         </div>
       </div>
@@ -188,27 +211,31 @@ export function StatutoryGatePanel({ projectId, onResult }: Props) {
   if (!result) return null;
 
   const isPassed = result.passed;
-  const hasBlock = result.summary.block > 0;
+  const hasBlock = !result.passed || result.summary.block > 0;
   const hasWarn = result.summary.warn > 0;
+  const unassessedRoad = result.violations.filter(v => v.assessment === 'UNASSESSED' && v.field?.startsWith('engineering'));
+  const needsReview = hasWarn || unassessedRoad.length > 0;
 
   // Color scheme: red if blocked, green if clean, amber if passed-with-warnings
   const cardClass = hasBlock
     ? 'border-red-700/50 bg-red-950/20'
-    : hasWarn
+    : needsReview
       ? 'border-amber-700/50 bg-amber-950/20'
       : 'border-green-700/50 bg-green-950/20';
 
   const titleClass = hasBlock
     ? 'text-red-400'
-    : hasWarn
+    : needsReview
       ? 'text-amber-400'
       : 'text-green-400';
 
   const statusLabel = hasBlock
-    ? 'Blocked — export will be refused'
+    ? 'METARDU checks block export'
+    : unassessedRoad.length > 0
+      ? 'Road checks unassessed'
     : isPassed && hasWarn
-      ? 'Passed with warnings'
-      : 'All checks passed';
+      ? 'Review recommended'
+      : 'No configured check flagged an issue';
 
   return (
     <div className={`rounded-lg border ${cardClass} p-4 mb-6`}>
@@ -216,9 +243,9 @@ export function StatutoryGatePanel({ projectId, onResult }: Props) {
       <div className="flex items-start justify-between gap-4">
         <div className="flex-1">
           <div className="flex items-center gap-2">
-            <h3 className={`font-semibold ${titleClass}`}>Statutory Validation</h3>
+            <h3 className={`font-semibold ${titleClass}`}>METARDU Quality Checks</h3>
             <span className={`text-xs px-2 py-0.5 rounded-full ${
-              hasBlock ? 'bg-red-900/40 text-red-300' : hasWarn ? 'bg-amber-900/40 text-amber-300' : 'bg-green-900/40 text-green-300'
+              hasBlock ? 'bg-red-900/40 text-red-300' : needsReview ? 'bg-amber-900/40 text-amber-300' : 'bg-green-900/40 text-green-300'
             }`}>
               {statusLabel}
             </span>
@@ -243,6 +270,11 @@ export function StatutoryGatePanel({ projectId, onResult }: Props) {
         <CountBadge label="Warn" count={result.summary.warn} variant="warn" />
         <CountBadge label="Info" count={result.summary.info} variant="info" />
       </div>
+      {unassessedRoad.length > 0 && !hasBlock && <p role="status" className="mt-3 text-sm text-amber-300">{unassessedRoad.map(v => v.message).join(' ')}</p>}
+
+      <p className="mt-3 text-xs text-[var(--text-muted)]">
+        These configured checks and reference labels are not independently verified against current official requirements. They do not certify legal compliance or predict registry acceptance. Have a licensed surveyor review the work and confirm current requirements before filing.
+      </p>
 
       {/* Violations list (collapsible) */}
       {result.violations.length > 0 && (
@@ -252,7 +284,7 @@ export function StatutoryGatePanel({ projectId, onResult }: Props) {
             className="text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition flex items-center gap-1"
           >
             <span>{expanded ? '▼' : '▶'}</span>
-            <span>{expanded ? 'Hide' : 'Show'} {result.violations.length} violation{result.violations.length === 1 ? '' : 's'}</span>
+            <span>{expanded ? 'Hide' : 'Show'} {result.violations.length} finding{result.violations.length === 1 ? '' : 's'}</span>
           </button>
 
           {expanded && (
@@ -268,8 +300,7 @@ export function StatutoryGatePanel({ projectId, onResult }: Props) {
       {/* Helpful hint when blocked */}
       {hasBlock && (
         <p className="mt-4 text-xs text-[var(--text-muted)] italic">
-          Fix the blocking violations above, then re-run validation.
-          Export buttons are disabled until the gate passes.
+          Resolve the flagged METARDU checks, then re-run them. A clear result is not official approval or professional sign-off.
         </p>
       )}
     </div>
@@ -321,12 +352,12 @@ function ViolationRow({ violation }: { violation: Violation }) {
 
   // Human-readable source name
   const sourceLabel: Record<string, string> = {
-    cap299: 'Survey Act Cap 299',
-    survey_regs_1994: 'Survey Regulations 1994',
-    rdm_1_1: 'RDM 1.1',
-    ardhisasa: 'ArdhiSasa Spec',
-    lra_2012: 'Land Registration Act 2012',
-    sok_standard: 'Survey of Kenya Standard',
+    cap299: 'Survey Act reference (not independently verified)',
+    survey_regs_1994: 'Survey Regulations reference (not independently verified)',
+    rdm_1_1: 'RDM reference (not independently verified)',
+    ardhisasa: 'Ardhisasa reference (not live-verified)',
+    lra_2012: 'Land Registration Act reference (not independently verified)',
+    sok_standard: 'Survey of Kenya reference (not independently verified)',
   };
   const source = sourceLabel[violation.source] ?? violation.source;
 

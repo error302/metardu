@@ -9,37 +9,48 @@ import ComplianceChecklistModal from '@/components/ComplianceChecklistModal'
 import { AlertCircle, FileCheck } from 'lucide-react'
 import { sanitizeHtml } from '@/lib/security/sanitize'
 import { logger } from '@/lib/logger'
+import { openSurveyPlanSheet, surveyPlanSheets } from '@/lib/print/surveyPlanSheet'
 
 interface SurveyPlanViewerProps {
   data: SurveyPlanData
   options?: PlanOptions
   className?: string
   submissionNumber?: string // For Form No. 4
+  onLayoutChange?: (layout: 'standard' | 'form4') => void
 }
 
 const ZOOM_LEVELS = [0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 4.0]
 
-export default function SurveyPlanViewer({ data, options, className = '', submissionNumber }: SurveyPlanViewerProps) {
+export default function SurveyPlanViewer({ data, options, className = '', submissionNumber, onLayoutChange }: SurveyPlanViewerProps) {
   const [scale, setScale] = useState(1.0)
   const [currentSheet, setCurrentSheet] = useState(0)
   const [svgContent, setSvgContent] = useState('')
+  const [sheets, setSheets] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [printError, setPrintError] = useState<string | null>(null)
+  const [openingPrint, setOpeningPrint] = useState(false)
   const [showCompliance, setShowCompliance] = useState(false)
   const [useFormNo4, setUseFormNo4] = useState(true) // Default to Form No. 4 for Kenya
   const containerRef = useRef<HTMLDivElement>(null)
   const rendererRef = useRef<SurveyPlanRenderer | FormNo4Renderer | null>(null)
+  const changeLayout = (form4: boolean) => { setUseFormNo4(form4); onLayoutChange?.(form4 ? 'form4' : 'standard') }
 
   useEffect(() => {
+    let cancelled = false
+    const renderPlan = async () => {
     setLoading(true)
     setError(null)
+    setSvgContent('')
+    setSheets([])
+    setCurrentSheet(0)
 
     try {
       // Quality Hardening: Validate data before rendering
       const validation = SurveyPlanDataSchema.safeParse(data)
       if (!validation.success) {
         logger.error('Survey plan data validation failed:', { error: validation.error })
-        setError(validation.error.errors[0].message)
+        if (!cancelled) setError(validation.error.issues[0].message)
         return
       }
 
@@ -47,38 +58,63 @@ export default function SurveyPlanViewer({ data, options, className = '', submis
       let content: string
 
       // Choose renderer based on toggle and data availability
-      const hasFormNo4Data = data.project.folioNumber || data.project.registerNumber || data.project.lrNumber
+      const hasFormNo4Data = Boolean(data.project.folioNumber || data.project.registerNumber || data.project.lrNumber || data.project.name || data.project.parcel_id)
       
       if (useFormNo4 && hasFormNo4Data) {
         // Use Kenya Form No. 4 standard
         renderer = new FormNo4Renderer(data, { ...options, submissionNumber })
-        content = (renderer as FormNo4Renderer).renderFormNo4()
+        content = await (renderer as FormNo4Renderer).renderFormNo4()
       } else {
         // Use standard renderer
         renderer = new SurveyPlanRenderer(data, options)
-        content = renderer.render()
+        content = await renderer.render()
       }
       
+      if (cancelled) return
       rendererRef.current = renderer
+      const renderedSheets = surveyPlanSheets(content)
       setSvgContent(content)
+      setSheets(renderedSheets)
     } catch (e) {
       logger.error('Survey plan render error:', { error: e })
-      setError(e instanceof Error ? e.message : 'Unknown rendering error')
-      setSvgContent('')
+      if (!cancelled) {
+        setError(e instanceof Error ? e.message : 'Unknown rendering error')
+        setSvgContent('')
+      }
     } finally {
-      setLoading(false)
+      if (!cancelled) setLoading(false)
     }
+    }
+    void renderPlan()
+    return () => { cancelled = true }
   }, [data, options, useFormNo4, submissionNumber])
+
+  const fitToWidth = () => {
+    if (containerRef.current) {
+      const containerWidth = containerRef.current.clientWidth - 48
+      const calculatedScale = Math.min(1.5, Math.max(0.25, Number((containerWidth / 1587).toFixed(2))))
+      setScale(calculatedScale)
+    } else {
+      setScale(0.75)
+    }
+  }
+
+  // Auto-fit on mount
+  useEffect(() => {
+    const timer = setTimeout(() => fitToWidth(), 150)
+    return () => clearTimeout(timer)
+  }, [])
 
   const zoomIn = () => {
     const idx = ZOOM_LEVELS.findIndex(z => z > scale)
     if (idx !== -1) setScale(ZOOM_LEVELS[idx])
+    else setScale(prev => Math.min(4.0, Number((prev + 0.25).toFixed(2))))
   }
   const zoomOut = () => {
     const idx = ZOOM_LEVELS.findLastIndex(z => z < scale)
     if (idx !== -1) setScale(ZOOM_LEVELS[idx])
+    else setScale(prev => Math.max(0.25, Number((prev - 0.25).toFixed(2))))
   }
-  const fitToWidth = () => setScale(1.0)
 
   const handleDownloadCSV = () => {
     if (!rendererRef.current) return
@@ -108,14 +144,22 @@ export default function SurveyPlanViewer({ data, options, className = '', submis
     URL.revokeObjectURL(url)
   }
 
-  const handlePrint = () => window.print()
+  const handlePrint = async () => {
+    setPrintError(null)
+    setOpeningPrint(true)
+    try {
+      if (!svgContent || loading || error) throw new Error('Wait for a complete plan before opening the print sheet.')
+      await openSurveyPlanSheet(svgContent, data.project.name)
+    } catch (cause) { setPrintError(cause instanceof Error ? cause.message : 'The print sheet could not be opened.') }
+    finally { setOpeningPrint(false) }
+  }
 
   // Check if Form No. 4 data is available
-  const hasFormNo4Data = data.project.folioNumber || data.project.registerNumber || data.project.lrNumber
+  const hasFormNo4Data = Boolean(data.project.folioNumber || data.project.registerNumber || data.project.lrNumber || data.project.name || data.project.parcel_id)
 
   return (
     <div className={`flex flex-col h-full ${className}`}>
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-[var(--border)] bg-[var(--bg-secondary)] no-print">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-[var(--border)] bg-[var(--bg-secondary)] no-print">
         <button onClick={zoomOut} disabled={scale <= ZOOM_LEVELS[0]}
           className="px-2 py-1 text-sm rounded hover:bg-[var(--bg-tertiary)] disabled:opacity-30">−</button>
         <span className="text-xs font-mono min-w-[48px] text-center">{Math.round(scale * 100)}%</span>
@@ -129,7 +173,7 @@ export default function SurveyPlanViewer({ data, options, className = '', submis
         {/* Form No. 4 Toggle */}
         {hasFormNo4Data && (
           <button
-            onClick={() => setUseFormNo4(!useFormNo4)}
+            onClick={() => changeLayout(!useFormNo4)}
             className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg font-medium transition-colors ${
               useFormNo4 
                 ? 'bg-green-600 text-white hover:bg-green-700' 
@@ -150,9 +194,9 @@ export default function SurveyPlanViewer({ data, options, className = '', submis
             Download SVG
           </button>
         )}
-        <button onClick={handlePrint}
+        <button onClick={() => { void handlePrint() }} disabled={openingPrint || loading || !svgContent || Boolean(error)}
           className="px-3 py-1 text-xs rounded bg-gray-600 text-white hover:opacity-80">
-          Print
+          {openingPrint ? 'Opening print sheet…' : 'Print A3 sheet'}
         </button>
         <button onClick={handleDownloadCSV}
           className="px-3 py-1 text-xs rounded bg-green-600 text-white hover:opacity-80">
@@ -163,13 +207,14 @@ export default function SurveyPlanViewer({ data, options, className = '', submis
           Export Plan
         </button>
       </div>
+      {printError && <p role="alert" className="px-3 py-2 text-sm text-red-500">{printError}</p>}
       
       {/* Info banner for Form No. 4 */}
       {useFormNo4 && hasFormNo4Data && (
         <div className="px-3 py-1.5 bg-green-50 border-b border-green-200 flex items-center gap-2">
           <FileCheck className="w-4 h-4 text-green-600" />
           <span className="text-xs text-green-700">
-            Kenya Form No. 4 Survey Plan — Compliant with Survey Act Cap. 299 and Survey Regulations 1994
+            Form No. 4 review layout — unverified draft; field evidence and professional acceptance required
           </span>
           {submissionNumber && (
             <span className="ml-auto text-xs font-mono text-green-600">
@@ -179,22 +224,16 @@ export default function SurveyPlanViewer({ data, options, className = '', submis
         </div>
       )}
       
-      {svgContent && svgContent.includes('Sheet ') && (
-        (() => {
-          const match = svgContent.match(/Sheet \d+ of (\d+)/)
-          const total = match ? parseInt(match[1], 10) : 1
-          return (
-            <div className="flex items-center justify-center gap-2 px-3 py-1 border-b border-[var(--border)] bg-[var(--bg-secondary)]">
-              <span className="text-xs font-mono text-[var(--text-secondary)]">Sheet {currentSheet + 1} of {total}</span>
-              <button onClick={() => setCurrentSheet(Math.max(0, currentSheet - 1))} disabled={currentSheet === 0}
-                className="px-2 py-0.5 text-xs rounded hover:bg-[var(--bg-tertiary)] disabled:opacity-30 border border-[var(--border)]">&lt;</button>
-              <button onClick={() => setCurrentSheet(Math.min(total - 1, currentSheet + 1))} disabled={currentSheet >= total - 1}
-                className="px-2 py-0.5 text-xs rounded hover:bg-[var(--bg-tertiary)] disabled:opacity-30 border border-[var(--border)]">&gt;</button>
-            </div>
-          )
-        })()
+      {sheets.length > 1 && (
+        <div className="flex items-center justify-center gap-2 px-3 py-1 border-b border-[var(--border)] bg-[var(--bg-secondary)]">
+          <span className="text-xs font-mono text-[var(--text-secondary)]">Sheet {currentSheet + 1} of {sheets.length}</span>
+          <button aria-label="Previous plan sheet" onClick={() => setCurrentSheet(value => Math.max(0, value - 1))} disabled={currentSheet === 0}
+            className="px-2 py-0.5 text-xs rounded disabled:opacity-30 border border-[var(--border)]">&lt;</button>
+          <button aria-label="Next plan sheet" onClick={() => setCurrentSheet(value => Math.min(sheets.length - 1, value + 1))} disabled={currentSheet >= sheets.length - 1}
+            className="px-2 py-0.5 text-xs rounded disabled:opacity-30 border border-[var(--border)]">&gt;</button>
+        </div>
       )}
-      
+
       <div ref={containerRef} className="flex-1 overflow-auto bg-[#e8e8e8] p-4">
         {loading ? (
           <div className="flex flex-col items-center justify-center h-full text-[var(--text-secondary)] gap-3">
@@ -214,7 +253,7 @@ export default function SurveyPlanViewer({ data, options, className = '', submis
             </div>
             <button
               onClick={() => {
-                setUseFormNo4(false)
+                changeLayout(false)
                 setError(null)
               }}
               className="px-4 py-2 bg-[var(--bg-secondary)] border border-[var(--border)] rounded-lg text-xs font-semibold hover:bg-[var(--bg-tertiary)]"
@@ -222,29 +261,11 @@ export default function SurveyPlanViewer({ data, options, className = '', submis
               Try Standard Format
             </button>
           </div>
-        ) : svgContent ? (
-          svgContent.includes('Sheet ') ? (
-            <div
-              className="shadow-lg mx-auto"
-              style={{
-                width: '1587px',
-                height: '1123px',
-                overflow: 'hidden',
-              }}
-            >
-              <div
-                style={{
-                  transform: `translate(${-currentSheet * 1587 * scale}px, 0) scale(${scale})`,
-                  transformOrigin: 'top left',
-                  position: 'absolute',
-                }}
-                dangerouslySetInnerHTML={{ __html: sanitizeHtml(svgContent) }}
-              />
-            </div>
-          ) : (
-            <div className="shadow-lg mx-auto" style={{ transform: `scale(${scale})`, transformOrigin: 'top center', width: 'fit-content' }}
-              dangerouslySetInnerHTML={{ __html: sanitizeHtml(svgContent) }} />
-          )
+        ) : sheets.length ? (
+          <div className="shadow-lg mx-auto" style={{ width: 1587.4015748031497 * scale, height: 1122.5196850393702 * scale, position: 'relative' }}>
+            <div style={{ transform: `scale(${scale})`, transformOrigin: 'top left', width: 1587.4015748031497, height: 1122.5196850393702 }}
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(sheets[currentSheet] || sheets[0]) }} />
+          </div>
         ) : (
           <div className="flex items-center justify-center h-full text-[var(--text-secondary)]">No plan data available</div>
         )}
@@ -254,7 +275,7 @@ export default function SurveyPlanViewer({ data, options, className = '', submis
         isOpen={showCompliance}
         onClose={() => setShowCompliance(false)}
         data={data}
-        onExport={handlePrint}
+        onExport={() => { void handlePrint() }}
       />
     </div>
   )

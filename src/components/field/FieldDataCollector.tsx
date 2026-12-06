@@ -23,55 +23,421 @@
  *   - PWA — installable, offline-first, sunlight-readable field mode
  */
 
-import { useState, useEffect, useCallback } from 'react'
-import { Settings, Target, List, Cloud, ChevronRight, X, Camera } from 'lucide-react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
+import Link from 'next/link'
+import { useSession } from 'next-auth/react'
+import { Settings, Target, List, Cloud, ChevronRight, X, Volume2, VolumeX, Check } from 'lucide-react'
 import { FieldConnectionBar } from './FieldConnectionBar'
 import { FieldMeasureButton } from './FieldMeasureButton'
+import { ManualPointEntry } from './ManualPointEntry'
 import { FieldObservationList } from './FieldObservationList'
 import { FieldStationSetup } from './FieldStationSetup'
+import { RoadFieldCodeSelector } from './RoadFieldCodeSelector'
+import { FeatureCodePicker } from './FeatureCodePicker'
 import { useFieldSessionState, useFieldSession } from '@/hooks/useFieldSessionState'
 import { ToleranceBadge } from '@/components/survey/ToleranceBadge'
 import { InstrumentConnectionPanel } from '@/components/InstrumentConnectionPanel'
-import type { FieldSessionState, SurveyType } from '@/lib/field/fieldSession'
+import type { FieldInstrumentReading, FieldSessionState, SurveyType } from '@/lib/field/fieldSession'
+import { startFieldAutoDelivery } from '@/lib/field/autoDelivery'
+import type { RoadFieldFeatureCode, RoadFieldPlan } from '@/types/engineering'
+import { buildRoadFieldStations, formatRoadChainage, parseRoadFieldPlan, resolveRoadFieldPlanCrsCode, roadFieldPlanCrsIsBoundToProject, summarizeRoadStationCaptures } from '@/lib/engineering/roadFieldPlan'
+import { appendFieldCorrectionAge, appendFieldCorrectionToken, appendFieldPointCode, appendFieldPointId, appendFieldQualityToken, nextFieldPointNumber } from '@/lib/field/pointIds'
+import { assessFieldFix, verdictToken } from '@/lib/field/fixVerdict'
+import { getCorrectionSnapshot } from '@/lib/gnss/correctionSession'
+import { useInstrumentStore, selectIsConnected } from '@/stores/instrumentStore'
+import { FixVerdictBadge } from './FixVerdictBadge'
+import { apiGet } from '@/lib/api/client'
+import { fieldProjectsSchema } from '@/lib/field/projectContext'
+import { resolveStageReference } from '@/lib/workspaces/stageReference'
+import { markOnboardingStepComplete } from '@/components/shared/OnboardingChecklist'
+
+function isOfflinePlanFetchFailure(error: unknown): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return true
+  return error instanceof TypeError && /fetch|network|load failed/i.test(error.message)
+}
 
 interface FieldDataCollectorProps {
   projectId: string
+  projectName?: string
   surveyType?: SurveyType
+  roadSurvey?: boolean
 }
 
 type Panel = 'measure' | 'stakeout' | 'list' | 'sync' | null
 
 export function FieldDataCollector({
   projectId,
+  projectName,
   surveyType = 'cadastral',
+  roadSurvey = false,
 }: FieldDataCollectorProps) {
   const sessionState = useFieldSessionState(projectId, surveyType)
   const session = useFieldSession(projectId, surveyType)
+  const { data: authSession } = useSession()
+  const actorId = authSession?.user?.id
 
   const [showSetup, setShowSetup] = useState(!sessionState.setup)
   const [activePanel, setActivePanel] = useState<Panel>('measure')
   const [showInstrumentPanel, setShowInstrumentPanel] = useState(false)
   const [activeFeatureCode, setActiveFeatureCode] = useState<string>('')
+  const [roadFieldPlan, setRoadFieldPlan] = useState<RoadFieldPlan | null>(null)
+  const [roadPlanLoading, setRoadPlanLoading] = useState(roadSurvey)
+  const [roadPlanLoadError, setRoadPlanLoadError] = useState(false)
+  const [roadPlanSource, setRoadPlanSource] = useState<'server_cached' | 'server_uncached' | 'offline_cache' | null>(null)
+  const [roadPlanCachedAt, setRoadPlanCachedAt] = useState<string | null>(null)
+  const [roadPlanCrsError, setRoadPlanCrsError] = useState<string | null>(null)
+  const [roadProjectCrsCode, setRoadProjectCrsCode] = useState<string | null>(null)
+  const [roadInstrumentCrsConfirmed, setRoadInstrumentCrsConfirmed] = useState(false)
+  const [offlinePlanAcknowledged, setOfflinePlanAcknowledged] = useState(false)
+  const [instrumentImportStatus, setInstrumentImportStatus] = useState<string | null>(null)
+  const [activeRoadStationIndex, setActiveRoadStationIndex] = useState(0)
   const [stakeoutTarget, setStakeoutTarget] = useState<{ e: number; n: number; z: number } | null>(null)
   const [isSunlightMode, setIsSunlightMode] = useState(false)
-
-  // Load existing measurements on mount
-  useEffect(() => {
-    session.loadMeasurements()
-  }, [session])
-
-  // Auto-sync when online
-  useEffect(() => {
-    if (sessionState.isOnline && sessionState.pendingSyncCount > 0 && !sessionState.isSyncing) {
-      const timer = setTimeout(() => session.syncNow(), 2000)
-      return () => clearTimeout(timer)
+  const [isLoadingMeasurements, setIsLoadingMeasurements] = useState(true)
+  const [measurementsLoadFailed, setMeasurementsLoadFailed] = useState(false)
+  const roadStations = useMemo(() => roadFieldPlan ? buildRoadFieldStations(roadFieldPlan) : [], [roadFieldPlan])
+  const roadCaptureStatus = useMemo(
+    () => roadFieldPlan ? summarizeRoadStationCaptures(roadStations, roadFieldPlan.featureCodes, sessionState.measurements) : [],
+    [roadFieldPlan, roadStations, sessionState.measurements],
+  )
+  const capturedRoadStationCount = roadCaptureStatus.filter(station => station.pointCount > 0).length
+  const activeRoadStation = roadStations[activeRoadStationIndex] ?? null
+  const activeRoadStationStatus = roadCaptureStatus[activeRoadStationIndex]
+  const nextUncapturedRoadStationIndex = useMemo(() => {
+    if (roadCaptureStatus.length < 2) return null
+    for (let offset = 1; offset < roadCaptureStatus.length; offset += 1) {
+      const index = (activeRoadStationIndex + offset) % roadCaptureStatus.length
+      if (roadCaptureStatus[index].pointCount === 0) return index
     }
-  }, [sessionState.isOnline, sessionState.pendingSyncCount, sessionState.isSyncing, session])
+    return null
+  }, [activeRoadStationIndex, roadCaptureStatus])
+  const pointIdPrefix = roadSurvey ? 'RD' : surveyType === 'cadastral' ? 'BP' : 'P'
+  const nextPointNumber = useMemo(
+    () => nextFieldPointNumber(pointIdPrefix, sessionState.measurements.map(measurement => measurement.pointId)),
+    [pointIdPrefix, sessionState.measurements],
+  )
+  // Say whether this fix is good enough before the point is stored, not later
+  // in the office: the crew cannot re-walk a boundary from memory.
+  const latestReading = useInstrumentStore(state => state.latestPoint)
+  const isConnected = useInstrumentStore(selectIsConnected)
+  // The badge reads the correction snapshot too, so a stale app-managed
+  // correction stream shows the downgraded verdict before the crew shoots.
+  const fixAssessment = useMemo(
+    () => assessFieldFix(latestReading, getCorrectionSnapshot()),
+    [latestReading],
+  )
 
-  const handleCapture = useCallback(async (pointId: string, code?: string): Promise<boolean> => {
-    const measurement = await session.captureMeasurement({ pointId, notes: code })
-    return measurement !== null
+  // The checklist should reflect a real saved point, not an honour-system tick.
+  useEffect(() => {
+    if (sessionState.measurements.length > 0) markOnboardingStepComplete('add-survey-points')
+  }, [sessionState.measurements.length])
+
+  useEffect(() => {
+    if (!roadSurvey) return
+    let current = true
+    const loadRoadPlan = async () => {
+      setRoadPlanLoading(true)
+      setRoadPlanLoadError(false)
+      setRoadFieldPlan(null)
+      setRoadPlanSource(null)
+      setRoadPlanCachedAt(null)
+      setRoadPlanCrsError(null)
+      setRoadProjectCrsCode(null)
+      setRoadInstrumentCrsConfirmed(false)
+      setOfflinePlanAcknowledged(false)
+      setInstrumentImportStatus(null)
+
+      const loadOfflineCopy = async () => {
+        const { getCachedRoadFieldPlan } = await import('@/lib/offline/fieldBookDB')
+        const cached = await getCachedRoadFieldPlan(projectId)
+        const cachedPlan = parseRoadFieldPlan(cached?.plan)
+        if (!cached || !cachedPlan || !Number.isFinite(Date.parse(cached.cachedAt))) {
+          if (current) {
+            setRoadFieldPlan(null)
+            setRoadPlanLoadError(true)
+          }
+          return
+        }
+        if (current) {
+          setRoadFieldPlan(cachedPlan)
+          setRoadPlanSource('offline_cache')
+          setRoadPlanCachedAt(cached.cachedAt)
+          const cachedCrsCode = resolveRoadFieldPlanCrsCode(cachedPlan.projectCrs)
+          const isCrsBound = roadFieldPlanCrsIsBoundToProject(cachedPlan.projectCrs, cached.projectCrsCode)
+          setRoadProjectCrsCode(isCrsBound ? cachedCrsCode : null)
+          setRoadPlanCrsError(isCrsBound
+            ? null
+            : 'This offline plan has no verified project CRS binding. Reopen the collector online to validate and cache it before collecting GNSS points.')
+          setActiveRoadStationIndex(0)
+          setRoadPlanLoadError(false)
+        }
+      }
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        try {
+          await loadOfflineCopy()
+        } catch {
+          if (current) {
+            setRoadFieldPlan(null)
+            setRoadPlanLoadError(true)
+          }
+        } finally {
+          if (current) setRoadPlanLoading(false)
+        }
+        return
+      }
+
+      try {
+        const context = await apiGet('/api/field/projects?projectId='+encodeURIComponent(projectId)+'&includePlan=1',fieldProjectsSchema,{ttlMs:0})
+        const result={ data:context.projects }
+        const engineeringData = result.data?.[0]?.engineering_data
+        const planValue = typeof engineeringData === 'object' && engineeringData !== null
+          ? (engineeringData as { roadFieldPlan?: unknown }).roadFieldPlan
+          : undefined
+        const plan = parseRoadFieldPlan(planValue)
+        if (!plan) {
+          const { deleteCachedRoadFieldPlan } = await import('@/lib/offline/fieldBookDB')
+          await deleteCachedRoadFieldPlan(projectId).catch(() => undefined)
+          if (current) {
+            setRoadFieldPlan(null)
+            setRoadPlanSource(null)
+            setRoadPlanCachedAt(null)
+            setRoadPlanLoadError(false)
+          }
+          return
+        }
+
+        const declaredReference = context.projects[0]?.reference_system ?? null
+        const projectRow = result.data?.[0]
+        const projectReference = resolveStageReference(
+          declaredReference,
+          {
+            datum: typeof projectRow?.datum === 'string' ? projectRow.datum : null,
+            utm_zone: typeof projectRow?.utm_zone === 'number' ? projectRow.utm_zone : null,
+            hemisphere: typeof projectRow?.hemisphere === 'string' ? projectRow.hemisphere : null,
+          },
+        )
+        const planCrsCode = resolveRoadFieldPlanCrsCode(plan.projectCrs)
+        let crsError: string | null = null
+        if (!projectReference.code) {
+          crsError = 'The project has no valid reference system. Set it in Project Settings before collecting road points.'
+        } else if (!planCrsCode) {
+          crsError = 'The saved road plan CRS is not a supported projected EPSG code. Reopen and save the field plan using the project CRS.'
+        } else if (planCrsCode !== projectReference.code) {
+          crsError = `The saved road plan uses ${planCrsCode}, but the project reference system is ${projectReference.code}. Update the field plan before collecting.`
+        }
+        const validatedProjectCrsCode = crsError ? null : projectReference.code
+
+        let cachedAt: string | null = null
+        let source: 'server_cached' | 'server_uncached' = 'server_uncached'
+        if (validatedProjectCrsCode) {
+          try {
+            const { cacheRoadFieldPlan } = await import('@/lib/offline/fieldBookDB')
+            const projectName = typeof projectRow?.name === 'string' ? projectRow.name : undefined
+            const cached = await cacheRoadFieldPlan(projectId, plan, validatedProjectCrsCode, projectName)
+            cachedAt = cached.cachedAt
+            source = 'server_cached'
+          } catch {
+            // Keep the online plan usable, but tell the operator this device is not prepared for offline reopening.
+          }
+        }
+        if (current) {
+          setRoadFieldPlan(plan)
+          setRoadPlanSource(source)
+          setRoadPlanCachedAt(cachedAt)
+          setRoadPlanCrsError(crsError)
+          setRoadProjectCrsCode(validatedProjectCrsCode)
+          setActiveRoadStationIndex(0)
+        }
+      } catch (error) {
+        if (isOfflinePlanFetchFailure(error)) {
+          try {
+            await loadOfflineCopy()
+          } catch {
+            if (current) {
+              setRoadFieldPlan(null)
+              setRoadPlanLoadError(true)
+            }
+          }
+          return
+        }
+        if (current) {
+          setRoadFieldPlan(null)
+          setRoadPlanSource(null)
+          setRoadPlanCachedAt(null)
+          setRoadPlanLoadError(true)
+        }
+      } finally {
+        if (current) setRoadPlanLoading(false)
+      }
+    }
+    void loadRoadPlan()
+    return () => { current = false }
+  }, [projectId, roadSurvey])
+
+  useEffect(() => {
+    if (roadSurvey && roadFieldPlan?.featureCodes.length) {
+      setActiveFeatureCode(roadFieldPlan.featureCodes[0])
+    }
+  }, [roadSurvey, roadFieldPlan])
+
+  // Load existing measurements before capture so resumed sessions do not reuse
+  // point IDs and a failed local read cannot silently begin a duplicate sequence.
+  const loadMeasurements = useCallback(async () => {
+    setIsLoadingMeasurements(true)
+    setMeasurementsLoadFailed(false)
+    const loaded = await session.loadMeasurements()
+    const hasKnownMeasurements = session.getSnapshot().measurements.length > 0
+    const ready = loaded || hasKnownMeasurements
+    setMeasurementsLoadFailed(!ready)
+    setIsLoadingMeasurements(false)
   }, [session])
+
+  useEffect(() => {
+    void loadMeasurements()
+  }, [loadMeasurements])
+
+  // Use a stable cadence. Sync completion must not schedule a failing record
+  // again every two seconds; permanent failures need an explicit operator retry.
+  useEffect(() => {
+    if(!sessionState.isOnline)return
+    return startFieldAutoDelivery(session)
+  }, [sessionState.isOnline, session])
+
+  const handleCapture = useCallback(async (pointId: string, code?: string, manual?: { easting: number; northing: number; elevation?: number }): Promise<boolean> => {
+    if (sessionState.measurements.some(measurement => measurement.pointId === pointId)) return false
+    const captureNotes = roadSurvey
+      ? `ROAD_CODE=${code ?? 'UNCODED'}; CHAINAGE_M=${activeRoadStation ?? 'UNSET'}`
+      // `CODE=` (not bare text) so the office can read the code back and send
+      // the point to its CAD layer without guessing.
+      : appendFieldPointCode(undefined, code)
+    let notes: string
+    let captureReading: FieldInstrumentReading | undefined
+    if (manual) {
+      // Keyed coordinates carry no GNSS fix to vouch for them, so no QC
+      // verdict is invented; the manual source is recorded instead.
+      captureReading = {
+        id: crypto.randomUUID(),
+        pointName: pointId,
+        source: 'manual',
+        easting: manual.easting,
+        northing: manual.northing,
+        ...(manual.elevation !== undefined ? { elevation: manual.elevation } : {}),
+        timestamp: new Date(),
+      }
+      notes = appendFieldPointId([captureNotes || undefined, 'INSTRUMENT_SOURCE=manual'].filter(Boolean).join('; '), pointId)
+    } else {
+      // The verdict and the correction provenance are read at the moment of
+      // capture, not from a rendered badge: the point must carry what was true
+      // when it was stored.
+      const corrections = getCorrectionSnapshot()
+      const captureAssessment = assessFieldFix(latestReading, corrections)
+      // QC= records the fix verdict at capture time, so a stored point remains
+      // traceable to its GNSS quality instead of arriving uncoded in the office.
+      const codedNotes = appendFieldQualityToken(captureNotes || undefined, verdictToken(captureAssessment.verdict))
+      const correctionNotes = appendFieldCorrectionAge(
+        appendFieldCorrectionToken(codedNotes, corrections.active ? corrections.mountpoint : null),
+        corrections.active ? corrections.ageSeconds : null,
+      )
+      notes = appendFieldPointId(correctionNotes, pointId)
+    }
+    const measurement = await session.captureMeasurement({
+      pointId,
+      notes,
+      ...(captureReading ? { reading: captureReading } : {}),
+      projectCrs: roadSurvey ? roadProjectCrsCode ?? undefined : undefined,
+      coordinateCrs: roadSurvey && roadInstrumentCrsConfirmed ? roadProjectCrsCode ?? undefined : undefined,
+    })
+    return measurement !== null
+  }, [session, sessionState.measurements, roadSurvey, activeRoadStation, roadProjectCrsCode, roadInstrumentCrsConfirmed, latestReading])
+
+  const handleImportPoints = useCallback(async (points: FieldInstrumentReading[]) => {
+    if (isLoadingMeasurements || measurementsLoadFailed || !sessionState.setup) {
+      setInstrumentImportStatus('Finish station setup and load saved points before importing instrument readings.')
+      return
+    }
+    if (roadSurvey && (!roadFieldPlan || !roadProjectCrsCode || activeRoadStation === null || !activeFeatureCode)) {
+      setInstrumentImportStatus('The road plan, project CRS, chainage and feature code must be ready before importing a point.')
+      return
+    }
+
+    const existingMeasurements = session.getSnapshot().measurements
+    const savedReadingIds = new Set(existingMeasurements.flatMap(measurement => {
+      const match = /(?:^|;\s*)INSTRUMENT_READING_ID=([^;]*)/.exec(measurement.notes ?? '')
+      return match?.[1]?.trim() ? [match[1].trim()] : []
+    }))
+    const usedPointIds = existingMeasurements.map(measurement => measurement.pointId)
+    let saved = 0
+    let skipped = 0
+
+    for (const point of points) {
+      if (!point.id || savedReadingIds.has(point.id)) {
+        skipped += 1
+        continue
+      }
+      if (roadSurvey && point.source !== 'nmea' && !roadInstrumentCrsConfirmed) {
+        skipped += 1
+        continue
+      }
+
+      const pointId = `${pointIdPrefix}${nextFieldPointNumber(pointIdPrefix, usedPointIds)}`
+      const safeReadingId = point.id.replace(/[;\r\n]/g, ' ').slice(0, 100)
+      const safePointName = point.pointName.replace(/[;\r\n]/g, ' ').slice(0, 100)
+      const captureNotes = roadSurvey
+        ? `ROAD_CODE=${activeFeatureCode}; CHAINAGE_M=${activeRoadStation}`
+        : appendFieldPointCode(undefined, activeFeatureCode || undefined)
+      // Imported readings keep their own per-point fix verdict rather than the
+      // live instrument badge shown on the collector; the correction state is
+      // the live session at import time.
+      const corrections = getCorrectionSnapshot()
+      const codedNotes = appendFieldQualityToken(captureNotes || undefined, verdictToken(assessFieldFix(point, corrections).verdict))
+      const correctionNotes = appendFieldCorrectionAge(
+        appendFieldCorrectionToken(codedNotes, corrections.active ? corrections.mountpoint : null),
+        corrections.active ? corrections.ageSeconds : null,
+      )
+      const notes = appendFieldPointId(
+        [correctionNotes, `INSTRUMENT_READING_ID=${safeReadingId}`, `INSTRUMENT_POINT_NAME=${safePointName}`, `INSTRUMENT_SOURCE=${point.source}`]
+          .filter(Boolean)
+          .join('; '),
+        pointId,
+      )
+      const reading: FieldInstrumentReading = point
+      const measurement = await session.captureMeasurement({
+        pointId,
+        reading,
+        notes,
+        projectCrs: roadSurvey ? roadProjectCrsCode ?? undefined : undefined,
+        coordinateCrs: roadSurvey && point.source !== 'nmea' && roadInstrumentCrsConfirmed
+          ? roadProjectCrsCode ?? undefined
+          : undefined,
+      })
+      if (measurement) {
+        saved += 1
+        savedReadingIds.add(point.id)
+        usedPointIds.push(pointId)
+      } else {
+        skipped += 1
+      }
+    }
+
+    setInstrumentImportStatus(
+      saved > 0
+        ? `Saved ${saved} instrument point${saved === 1 ? '' : 's'}${skipped ? `; ${skipped} skipped` : ''}.`
+        : `No instrument points saved${skipped ? `; ${skipped} skipped` : ''}. Check the point coordinates, CRS confirmation and station setup, then retry.`,
+    )
+  }, [
+    isLoadingMeasurements,
+    measurementsLoadFailed,
+    sessionState.setup,
+    session,
+    roadSurvey,
+    roadFieldPlan,
+    roadProjectCrsCode,
+    activeRoadStation,
+    activeFeatureCode,
+    roadInstrumentCrsConfirmed,
+    pointIdPrefix,
+  ])
 
   const handleSetupComplete = useCallback((setup: typeof sessionState.setup) => {
     if (setup) {
@@ -85,6 +451,11 @@ export function FieldDataCollector({
     session.syncNow()
   }, [session])
 
+  const handleSupersedeMeasurement = useCallback(async (id: string, reason: string) => {
+    if (!actorId) throw new Error('Sign in again before superseding this observation. The original record is unchanged.')
+    await session.supersedeMeasurement(id, { by: actorId, reason })
+  }, [actorId, session])
+
   // ─── Setup Screen ────────────────────────────────────────────────────────
   if (showSetup) {
     return (
@@ -96,6 +467,10 @@ export function FieldDataCollector({
           onSyncClick={handleSync}
         />
         <div className="flex-1 overflow-y-auto p-4 max-w-2xl mx-auto w-full">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            {projectName && <p className="break-words text-sm font-semibold">{projectName}</p>}
+            {sessionState.setup && <button type="button" onClick={() => setShowSetup(false)} className="min-h-11 shrink-0 text-sm font-semibold text-[var(--accent)]">Back to collection</button>}
+          </div>
           <FieldStationSetup
             onComplete={handleSetupComplete}
             initialSetup={sessionState.setup}
@@ -117,34 +492,157 @@ export function FieldDataCollector({
       />
 
       {/* Station Info Bar */}
-      <div className={`flex items-center gap-3 px-4 py-2 border-b ${isSunlightMode ? 'bg-yellow-300 text-black border-black border-b-2 font-black' : 'bg-[var(--bg-secondary)] border-[var(--border-color)]'}`}>
-        <div className="flex-1 flex items-center gap-3">
+      <div className={`flex items-center gap-2 px-4 py-2 border-b ${isSunlightMode ? 'bg-yellow-300 text-black border-black border-b-2 font-black' : 'bg-[var(--bg-secondary)] border-[var(--border-color)]'}`}>
+        <div className="min-w-0 flex-1">
+          {projectName && <p className="truncate text-sm font-semibold" title={projectName}>{projectName}</p>}
           <span className={`text-sm font-mono font-bold ${isSunlightMode ? 'text-black underline' : 'text-[var(--accent)]'}`}>
             {sessionState.setup?.stationName}
           </span>
-          <span className="text-xs opacity-70">
+          <span className="ml-2 hidden text-xs opacity-70 sm:inline">
             IH: {sessionState.setup?.instrumentHeight}m | TH: {sessionState.setup?.targetHeight}m
           </span>
         </div>
 
         <button
           onClick={() => setIsSunlightMode(!isSunlightMode)}
-          className={`px-3 py-1 text-xs rounded font-bold border transition ${
+          type="button"
+          aria-pressed={isSunlightMode}
+          className={`min-h-11 shrink-0 px-2 text-xs rounded font-bold border transition ${
             isSunlightMode ? 'bg-black text-white border-black shadow-lg' : 'bg-black/10 dark:bg-white/10 text-foreground border-white/20'
           }`}
           title="Toggle Sunlight High-Contrast Outdoor Mode"
         >
-          {isSunlightMode ? 'Sunlight Mode ON' : 'Outdoor Mode'}
+          Outdoor
         </button>
         <button
           onClick={() => setShowSetup(true)}
-          className={`flex items-center gap-1 text-xs transition-colors ${
+          type="button"
+          className={`flex min-h-11 shrink-0 items-center gap-1 px-1 text-xs transition-colors ${
             isSunlightMode ? 'text-black hover:text-gray-700' : 'text-[var(--text-secondary)] hover:text-[var(--accent)]'
           }`}
         >
-          <Settings className="w-3 h-3" /> Edit
+          <Settings className="w-4 h-4" aria-hidden /> Setup
         </button>
       </div>
+
+      {roadSurvey && (
+        <div className="border-b border-[var(--border-color)] bg-[var(--bg-secondary)] px-4 py-3">
+          {roadPlanLoading ? (
+            <p className="text-sm text-[var(--text-muted)]">Loading the saved road field plan…</p>
+          ) : roadFieldPlan ? (
+            <div className="space-y-3">
+              {roadPlanCrsError && (
+                <div role="alert" className="rounded-lg border border-red-500/50 bg-red-500/10 p-3 text-sm text-red-100">
+                  <p>{roadPlanCrsError}</p>
+                  <a href={`/project/${projectId}/engineering?step=field_plan`} className="mt-2 inline-block font-semibold underline underline-offset-2">Update the road field plan</a>
+                </div>
+              )}
+              {roadPlanSource === 'offline_cache' && (
+                <div role="alert" className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm text-amber-100">
+                  <p>
+                    Offline copy saved <time dateTime={roadPlanCachedAt ?? undefined}>{roadPlanCachedAt ? new Date(roadPlanCachedAt).toLocaleString() : 'at an unknown time'}</time>.
+                    It may not include later project edits. Check it against the issued field brief before collecting.
+                  </p>
+                  <label className="mt-2 flex min-h-11 items-center gap-2 font-medium">
+                    <input
+                      type="checkbox"
+                      checked={offlinePlanAcknowledged}
+                      onChange={event => setOfflinePlanAcknowledged(event.target.checked)}
+                      className="h-4 w-4 accent-amber-400"
+                    />
+                    I checked this copy against the field brief for this session.
+                  </label>
+                </div>
+              )}
+              {roadPlanSource === 'server_uncached' && (
+                <p role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-100">
+                  The project plan loaded, but this device could not save an offline copy. Reopen the plan while online before leaving for the field.
+                </p>
+              )}
+              {roadPlanSource === 'server_cached' && (
+                <p role="status" className="text-xs text-[var(--text-muted)]">The current project plan is saved on this device for offline reopening.</p>
+              )}
+              <div role="group" aria-label="Road survey coordinate reference and control" className="grid gap-1 rounded-lg border border-[var(--border-color)] px-3 py-2 text-xs text-[var(--text-secondary)] sm:grid-cols-2">
+                <p className="break-words"><span className="font-semibold">Project CRS:</span> {roadFieldPlan.projectCrs}</p>
+                <p className="break-words"><span className="font-semibold">Control / benchmark:</span> {roadFieldPlan.controlReference}</p>
+              </div>
+              {roadProjectCrsCode && (
+                <label className="flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border-color)] px-3 py-2 text-xs text-[var(--text-secondary)]">
+                  <input
+                    type="checkbox"
+                    checked={roadInstrumentCrsConfirmed}
+                    onChange={event => setRoadInstrumentCrsConfirmed(event.target.checked)}
+                    className="h-4 w-4 accent-[var(--accent)]"
+                  />
+                  Total-station coordinates are set in {roadProjectCrsCode}. GNSS readings are transformed from WGS 84.
+                </label>
+              )}
+              <div className="flex flex-wrap items-center gap-3">
+                <label htmlFor="road-chainage-station" className="text-sm font-semibold text-[var(--text-primary)]">Chainage station</label>
+                <select
+                  id="road-chainage-station"
+                  value={activeRoadStationIndex}
+                  onChange={event => setActiveRoadStationIndex(Number(event.target.value))}
+                  className="min-h-11 min-w-48 rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] px-3 py-2 text-sm font-mono text-[var(--text-primary)]"
+                >
+                  {roadStations.map((chainage, index) => (
+                    <option key={`${chainage}-${index}`} value={index}>
+                      CH {formatRoadChainage(chainage)} · {index + 1}/{roadStations.length}
+                    </option>
+                  ))}
+                </select>
+                <span role="status" aria-live="polite" className="text-xs text-[var(--text-muted)]">
+                  {capturedRoadStationCount} of {roadStations.length} planned stations have recorded points
+                </span>
+                <span className="text-xs text-[var(--text-muted)]">
+                  {roadFieldPlan.leftExtentM == null && roadFieldPlan.rightExtentM == null
+                    ? 'No cross-section extents entered'
+                    : `Survey extents: L ${roadFieldPlan.leftExtentM ?? '—'} m · R ${roadFieldPlan.rightExtentM ?? '—'} m`}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveRoadStationIndex(index => Math.max(0, index - 1))}
+                  disabled={activeRoadStationIndex <= 0}
+                  className="min-h-11 rounded-md border border-[var(--border-color)] px-3 text-sm font-medium text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Previous station
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveRoadStationIndex(index => Math.min(roadStations.length - 1, index + 1))}
+                  disabled={activeRoadStationIndex >= roadStations.length - 1}
+                  className="min-h-11 rounded-md border border-[var(--border-color)] px-3 text-sm font-medium text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Next station
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { if (nextUncapturedRoadStationIndex !== null) setActiveRoadStationIndex(nextUncapturedRoadStationIndex) }}
+                  disabled={nextUncapturedRoadStationIndex === null}
+                  className="min-h-11 rounded-md border border-[color-mix(in_srgb,var(--accent)_50%,transparent)] px-3 text-sm font-semibold text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Next station with no recorded points
+                </button>
+                {activeRoadStation !== null && activeRoadStationStatus && (
+                  <p className="text-xs text-[var(--text-muted)]" aria-live="polite">
+                    CH {formatRoadChainage(activeRoadStation)}: {activeRoadStationStatus.pointCount} point{activeRoadStationStatus.pointCount === 1 ? '' : 's'} recorded
+                    {activeRoadStationStatus.capturedFeatureCodes.length > 0
+                      ? ` · ${activeRoadStationStatus.capturedFeatureCodes.join(', ')}`
+                      : ''}
+                  </p>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 text-sm text-amber-500">
+              <span>{roadPlanLoadError ? 'Could not load a current road plan or a valid offline copy. Connect to the project or reopen this plan online before collecting.' : 'No valid road field plan is saved for this project.'}</span>
+              <a href={`/project/${projectId}/engineering?step=field_plan`} className="font-semibold underline underline-offset-2">Open road field plan</a>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Live QC Badge (if tolerance status available) */}
       {sessionState.toleranceStatus && (
@@ -154,65 +652,96 @@ export function FieldDataCollector({
       )}
 
       {/* Main Content Area */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
         {activePanel === 'measure' && (
-          <div className="flex flex-col items-center py-8 px-4 w-full">
+          <div className="flex w-full flex-col items-center px-4 py-4 sm:py-8">
+            {roadSurvey && roadFieldPlan && (
+              <div className="mb-5 w-full flex justify-center">
+                <RoadFieldCodeSelector
+                  codes={roadFieldPlan.featureCodes}
+                  value={activeFeatureCode as RoadFieldFeatureCode}
+                  capturedCodes={activeRoadStationStatus?.capturedFeatureCodes ?? []}
+                  sunlightMode={isSunlightMode}
+                  onChange={setActiveFeatureCode}
+                />
+              </div>
+            )}
             {/* Measure Button */}
+            {isLoadingMeasurements && <p role="status" className="mb-4 text-sm text-[var(--text-muted)]">Loading saved points before capture…</p>}
+            {measurementsLoadFailed && (
+              <div role="alert" className="mb-4 max-w-md rounded-lg border border-[color-mix(in_srgb,var(--error)_40%,transparent)] bg-[color-mix(in_srgb,var(--error)_10%,transparent)] p-3 text-center text-sm text-[var(--error)]">
+                Saved points could not be loaded, so capture is paused to prevent duplicate point IDs.
+                <button type="button" onClick={() => void loadMeasurements()} className="ml-2 font-semibold underline underline-offset-2">Retry</button>
+              </div>
+            )}
+            {instrumentImportStatus && <p role="status" aria-live="polite" className="mb-3 max-w-md text-center text-sm text-[var(--text-secondary)]">{instrumentImportStatus}</p>}
+            {!roadSurvey && <FixVerdictBadge assessment={fixAssessment} sunlightMode={isSunlightMode} />}
+            {!isConnected && !roadSurvey && (
+              <div role="status" className="mb-4 w-full max-w-md rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] p-3 text-sm text-[var(--text-secondary)]">
+                No instrument connected. Connect one from the panel below, switch to the Leveling or Traverse workflow for keyed readings, or record points with manual entry.
+              </div>
+            )}
             <FieldMeasureButton
               onCapture={(pointId) => handleCapture(pointId, activeFeatureCode || undefined)}
+              disabled={isLoadingMeasurements || measurementsLoadFailed || (roadSurvey && (!roadFieldPlan || roadPlanLoading || !roadProjectCrsCode || activeRoadStation === null || !activeFeatureCode || (roadPlanSource === 'offline_cache' && !offlinePlanAcknowledged)))}
               stationSetup={!!sessionState.setup}
-              pointIdPrefix={surveyType === 'cadastral' ? 'BP' : 'P'}
+              pointIdPrefix={pointIdPrefix}
+              nextPointNumber={nextPointNumber}
+              featureCode={activeFeatureCode}
             />
 
-            {/* Smart Feature Coding */}
-            <div className="mt-8 w-full max-w-md">
-              <div className="flex items-center justify-between mb-3">
-                <span className="text-sm font-semibold text-[var(--text-secondary)]">Feature Code</span>
-                <button 
-                  className="flex items-center gap-2 px-3 py-1.5 bg-[var(--bg-secondary)] rounded-full hover:bg-[var(--bg-tertiary)] transition-colors border border-[var(--border-color)] text-xs font-medium text-[var(--text-primary)] shadow-sm"
-                  title="Attach Photo"
-                >
-                  <Camera className="w-4 h-4 text-[var(--accent)]" />
-                  <span>Photo</span>
-                </button>
+            {/* Feature coding for non-road survey profiles. The code decides the
+                CAD layer, so it is picked from the same table field-to-finish
+                uses — not from ad-hoc labels nothing downstream understands. */}
+            {!roadSurvey && (
+              <div className="mt-4 flex w-full justify-center sm:mt-8">
+                <FeatureCodePicker
+                  value={activeFeatureCode}
+                  onChange={setActiveFeatureCode}
+                  surveyType={surveyType}
+                  sunlightMode={isSunlightMode}
+                  disabled={isLoadingMeasurements || measurementsLoadFailed}
+                />
               </div>
-              <div className="flex gap-2 overflow-x-auto pb-2 scrollbar-hide w-full">
-                {['FENCE_START', 'FENCE_LINE', 'FENCE_END', 'TREE', 'WALL', 'BLDG', 'ROAD_EDGE'].map(code => (
-                  <button
-                    key={code}
-                    onClick={() => setActiveFeatureCode(code === activeFeatureCode ? '' : code)}
-                    className={`shrink-0 px-4 py-2 rounded-full text-xs font-bold border transition-colors ${
-                      activeFeatureCode === code
-                        ? 'bg-[var(--accent)] text-black border-[var(--accent)] shadow-md'
-                        : isSunlightMode 
-                          ? 'bg-white text-black border-black border-2 hover:bg-gray-100'
-                          : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[var(--accent)]'
-                    }`}
-                  >
-                    {code}
-                  </button>
-                ))}
-              </div>
-            </div>
+            )}
 
             {/* Instrument Connection CTA */}
             {!showInstrumentPanel && (
               <InstrumentPanelToggle onShow={() => setShowInstrumentPanel(true)} />
             )}
+
+            {/* A crew must never be stuck because the instrument did not
+                connect: keyed coordinates ride the same retained pipeline. */}
+            {!roadSurvey && !isLoadingMeasurements && !measurementsLoadFailed && (
+              <ManualPointEntry
+                nextPointId={`${pointIdPrefix}${nextPointNumber}`}
+                onCapture={(reading) => handleCapture(`${pointIdPrefix}${nextPointNumber}`, activeFeatureCode || undefined, reading)}
+              />
+            )}
           </div>
         )}
 
         {activePanel === 'list' && (
-          <FieldObservationList
-            measurements={sessionState.measurements}
-            onDelete={async (id) => {
-              // Delete from IndexedDB
-              try {
-                const { deleteObservation } = await import('@/lib/offline/fieldBookDB')
-                await deleteObservation(id)
-              } catch {}
-            }}
-          />
+          <div>
+            {sessionState.measurements.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-color)] px-4 py-3">
+                <p className="text-sm text-[var(--text-secondary)]">
+                  These points stay with this project for office review.
+                </p>
+                <Link
+                  href={`/project/${projectId}/deliver`}
+                  className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-[var(--accent)] underline-offset-2 hover:underline"
+                >
+                  Review & create client package
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+              </div>
+            )}
+            <FieldObservationList
+              measurements={sessionState.measurements}
+              onSupersede={handleSupersedeMeasurement}
+            />
+          </div>
         )}
 
         {activePanel === 'stakeout' && stakeoutTarget && (
@@ -227,16 +756,27 @@ export function FieldDataCollector({
           />
         )}
 
+        {activePanel === 'stakeout' && !stakeoutTarget && (
+          <div className="mx-auto max-w-md space-y-3 px-4 py-5">
+            <h2 className="text-lg font-semibold">Set out project points</h2>
+            <p className="text-sm text-[var(--text-secondary)]">Open Set Out to choose a target and review the live offsets.</p>
+            <Link href={`/field/setout?projectId=${encodeURIComponent(projectId)}`} className="btn btn-primary inline-flex min-h-11 items-center gap-2">
+              Open Set Out <ChevronRight className="h-4 w-4" aria-hidden />
+            </Link>
+          </div>
+        )}
+
         {activePanel === 'sync' && (
           <SyncPanel
             sessionState={sessionState}
             onSync={handleSync}
+            projectId={projectId}
           />
         )}
       </div>
 
       {/* Bottom Navigation */}
-      <div className="flex items-center justify-around border-t border-[var(--border-color)] bg-[var(--bg-secondary)]">
+      <nav aria-label="Collector actions" className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-[var(--border-color)] bg-[var(--bg-secondary)] pb-[env(safe-area-inset-bottom)] md:static">
         <NavButton
           active={activePanel === 'measure'}
           onClick={() => setActivePanel('measure')}
@@ -247,8 +787,7 @@ export function FieldDataCollector({
           active={activePanel === 'stakeout'}
           onClick={() => setActivePanel('stakeout')}
           icon={<Crosshair className="w-5 h-5" />}
-          label="Stakeout"
-          disabled={!sessionState.setup}
+          label="Set out"
         />
         <NavButton
           active={activePanel === 'list'}
@@ -263,7 +802,7 @@ export function FieldDataCollector({
           label={sessionState.isOnline ? 'Sync' : 'Offline'}
           badge={sessionState.pendingSyncCount > 0 ? sessionState.pendingSyncCount : undefined}
         />
-      </div>
+      </nav>
 
       {/* Instrument Connection Modal */}
       {showInstrumentPanel && (
@@ -280,7 +819,8 @@ export function FieldDataCollector({
             </div>
             <div className="p-4">
               <InstrumentConnectionPanel
-                onImportPoints={() => {}}
+                importMode={roadSurvey ? 'latest' : 'all'}
+                onImportPoints={handleImportPoints}
               />
             </div>
           </div>
@@ -309,8 +849,10 @@ function NavButton({
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       disabled={disabled}
+      aria-current={active ? 'page' : undefined}
       className={`flex-1 flex flex-col items-center gap-0.5 py-2 transition-colors disabled:opacity-30 ${
         active
           ? 'text-[var(--accent)]'
@@ -420,7 +962,8 @@ function StakeoutPanel({
               voiceEnabled ? 'bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] text-[var(--accent)] border-[var(--accent)]' : 'bg-transparent text-[var(--text-muted)] border-[var(--border-color)]'
             }`}
           >
-            {voiceEnabled ? '🔊 Voice On' : '🔇 Voice Muted'}
+            {voiceEnabled ? <Volume2 className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" /> : <VolumeX className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />}
+            {voiceEnabled ? 'Voice On' : 'Voice Muted'}
           </button>
         </div>
         <div className="grid grid-cols-2 gap-2">
@@ -454,7 +997,7 @@ function StakeoutPanel({
             </div>
             {distToTarget <= 0.02 && (
               <div className="mt-2 text-center text-xs font-bold text-[var(--success)] bg-[color-mix(in_srgb,var(--success)_15%,transparent)] py-1 rounded">
-                ✓ ON TARGET (Within 2cm tolerance)
+                <Check className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" /> ON TARGET (Within 2cm tolerance)
               </div>
             )}
           </div>
@@ -464,7 +1007,7 @@ function StakeoutPanel({
           onClick={triggerVoiceGuidance}
           className="w-full py-2 bg-[var(--accent)] text-[var(--bg-primary)] font-bold text-xs rounded hover:bg-[var(--accent-dim)] transition-colors flex items-center justify-center gap-2"
         >
-          <span>🗣️ Speak Navigation Guidance</span>
+          <Volume2 className="h-4 w-4" aria-hidden="true" /><span>Speak Navigation Guidance</span>
         </button>
 
         {lastSpoken && (
@@ -480,9 +1023,11 @@ function StakeoutPanel({
 function SyncPanel({
   sessionState,
   onSync,
+  projectId,
 }: {
   sessionState: FieldSessionState
   onSync: () => void
+  projectId: string
 }) {
   return (
     <div className="p-4 space-y-4">
@@ -528,9 +1073,20 @@ function SyncPanel({
         {sessionState.isSyncing ? 'Syncing…' : `Sync ${sessionState.pendingSyncCount} Pending`}
       </button>
 
+      {sessionState.syncMessage&&<p role="status" className="text-sm text-[var(--text-secondary)] break-words">{sessionState.syncMessage}</p>}
+      {sessionState.measurements.length > 0 && (
+        <Link
+          href={`/project/${projectId}/deliver`}
+          className="flex min-h-11 items-center justify-center gap-1 rounded-lg border border-[var(--border-color)] px-4 py-3 font-semibold text-[var(--accent)] hover:bg-[var(--bg-secondary)]"
+        >
+          Review & create client package
+          <ChevronRight className="h-4 w-4" aria-hidden="true" />
+        </Link>
+      )}
       <p className="text-xs text-[var(--text-muted)]">
-        Tip: Measurements are saved locally first (IndexedDB), then synced to the cloud
-        when online. You can work offline indefinitely — sync happens automatically.
+        Keep this working tab open and save a device export before leaving it.
+        Delivery needs a matching server receipt. Rejected readings stay on this
+        device for review; use Sync to retry after resolving the reported issue.
       </p>
     </div>
   )

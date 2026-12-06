@@ -16,7 +16,7 @@
 // Source: Ghilani & Wolf, Elementary Surveying 16th Ed., Section 10.3
 // Source: N.N. Basak, Surveying and Levelling, Chapter 3
 // Source: RDM 1.1 Kenya 2025, Table 2.4
-// Source: Survey Regulations 1994, Cap 299, Regulation 97
+// Source: the applicable, declared project tolerance and jurisdiction pack
 ```
 
 **If you cannot cite a source: STOP. Do not write the formula. State the specific missing reference.**

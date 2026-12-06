@@ -15,6 +15,7 @@ import {
   type NTRIPStatus,
 } from '@/lib/gnss/ntrip-client'
 import { defined } from '@/test-utils/defined'
+import { useCorrectionSessionStore } from '../correctionSession'
 
 // ─── Mock WebSocket ────────────────────────────────────────────────────────
 
@@ -274,5 +275,28 @@ describe('isNTRIPAvailable', () => {
   it('returns true when WebSocket is available', () => {
     // In our test environment, WebSocket is mocked
     expect(isNTRIPAvailable()).toBe(true)
+  })
+})
+
+describe('correction session publishing', () => {
+  afterEach(() => {
+    useCorrectionSessionStore.getState().stopSession()
+  })
+
+  it('publishes the caster session on connect and records RTCM arrival', async () => {
+    const client = new NTRIPClient(makeConfig())
+    await client.connect()
+
+    const session = useCorrectionSessionStore.getState()
+    expect(session.active).toBe(true)
+    expect(session.caster).toBe('test-cors.example.com')
+    expect(session.mountpoint).toBe('RTCM32_TEST')
+    expect(session.lastCorrectionAt).toBeNull()
+
+    client.getSocket?.onmessage?.({ data: new ArrayBuffer(8) } as MessageEvent)
+    expect(useCorrectionSessionStore.getState().lastCorrectionAt).not.toBeNull()
+
+    client.disconnect()
+    expect(useCorrectionSessionStore.getState().active).toBe(false)
   })
 })

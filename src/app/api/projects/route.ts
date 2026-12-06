@@ -2,10 +2,12 @@ export const dynamic = 'force-dynamic'
 
 import { NextResponse } from 'next/server'
 import { apiHandler, AppError } from '@/lib/api/handler'
-import { db } from '@/lib/db'
+import { db, setRlsContext } from '@/lib/db'
 import { checkProjectLimit } from '@/lib/subscription/subscriptionEngine'
-import { z } from 'zod'
+import { createProjectSchema } from '@/lib/validation/projectCreation'
 import { logger } from '@/lib/logger'
+import { horizontalCrsFor, buildProjectReferenceSystem, toReferenceSystemRow } from '@/lib/spatial/projectReferenceSystem'
+import { measureMapGridDrawing } from '@/lib/mapDrawing/metrics'
 
 interface ProjectRow {
   id: string
@@ -22,82 +24,104 @@ interface ProjectRow {
   created_at: string | Date
 }
 
-const createProjectSchema = z.object({
-  name: z.string().min(1, 'Project name is required'),
-  survey_type: z.string().min(1, 'Survey type is required'),
-  location: z.string().optional().default(''),
-  utm_zone: z.number().int().min(1).max(60).optional().default(37),
-  hemisphere: z.enum(['N', 'S']).optional().default('S'),
-  project_type: z.enum(['small', 'scheme']).optional().default('small'),
-  client_name: z.string().optional(),
-  surveyor_name: z.string().optional(),
-  country: z.string().optional(),
-  datum: z.string().optional(),
-  scheme_number: z.string().optional(),
-  county: z.string().optional(),
-  sub_county: z.string().optional(),
-  ward: z.string().optional(),
-  planned_parcels: z.number().int().nonnegative().optional(),
-  adjudication_section: z.string().optional(),
-})
-
 export const POST = apiHandler({
   requireAuth: true,
   schema: createProjectSchema,
   handler: async (ctx) => {
     const validated = ctx.input
+    const boundaryToSave = (() => {
+      const drawing = validated.boundary_data
+      if (drawing?.source !== 'map-drawing') return drawing
+      if (!validated.datum || validated.utm_zone == null || !validated.hemisphere) throw new AppError('The drawing grid is incomplete',400,'DRAWING_REFERENCE_REQUIRED')
+      const grid = horizontalCrsFor(validated.datum,validated.utm_zone,validated.hemisphere)
+      const metrics = measureMapGridDrawing(drawing.drawnFeatures,grid)
+      return { ...drawing,drawnAreaSqM:metrics.areaSqM,drawnPerimeterM:metrics.totalLengthM,
+        mapDrawing:{ coordinateCrs:'EPSG:4326',evidenceStatus:'map_drawing_unverified',referenceSource:'selected_grid_preview',metrics } }
+    })()
 
-    // SECURITY (audit H-04, 2026-08-30): server-side entitlement check.
-    // Free-tier project limits were previously enforced only in the UI —
-    // the entitlement engine existed but was never called anywhere.
-    const limitCheck = await checkProjectLimit(ctx.userId, ctx.userEmail)
-    if (!limitCheck.allowed) {
-      throw new AppError(
-        limitCheck.reason || 'Plan limit reached',
-        402,
-        'PLAN_LIMIT_REACHED'
+    const client = await db.getClient()
+    let discardClient = false
+    try {
+      await client.query<never>('BEGIN')
+      await setRlsContext(client)
+      // Every admitted create for this account counts after the previous create commits.
+      await client.query<{ pg_advisory_xact_lock: unknown }>('SELECT pg_advisory_xact_lock(hashtext($1))', [`project-create:${ctx.userId}`])
+      const limitCheck = await checkProjectLimit(ctx.userId, ctx.userEmail, client)
+      if (!limitCheck.allowed) throw new AppError(limitCheck.reason || 'Plan limit reached', 402, 'PLAN_LIMIT_REACHED')
+
+      const projectResult = await client.query<ProjectRow>(
+        `INSERT INTO projects (user_id, name, survey_type, location, utm_zone, hemisphere,
+          project_type, client_name, surveyor_name, country, datum, boundary_data, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,NOW())
+         RETURNING id, name, survey_type, location, utm_zone, hemisphere, project_type, created_at`,
+        [
+          ctx.userId, validated.name, validated.survey_type, validated.location,
+          validated.utm_zone ?? null, validated.hemisphere ?? null, validated.project_type,
+          validated.client_name ?? null, validated.surveyor_name ?? null,
+          validated.country ?? null, validated.datum ?? null,
+          boundaryToSave ? JSON.stringify(boundaryToSave) : null,
+        ],
       )
-    }
-
-    const projectResult = await db.query<ProjectRow>(
-      `INSERT INTO projects (user_id, name, survey_type, location, utm_zone, hemisphere,
-        project_type, client_name, surveyor_name, country, datum, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,NOW())
-       RETURNING id, name, survey_type, location, utm_zone, hemisphere, project_type, created_at`,
-      [
-        ctx.userId, validated.name, validated.survey_type, validated.location,
-        validated.utm_zone, validated.hemisphere, validated.project_type,
-        validated.client_name ?? null, validated.surveyor_name ?? null,
-        validated.country ?? null, validated.datum ?? null,
-      ]
-    )
-
-    if (projectResult.rows.length === 0) {
-      throw new AppError('Failed to create project', 500, 'PROJECT_CREATE_FAILED')
-    }
-
-    const project = projectResult.rows[0]
-
-    if (validated.project_type === 'scheme') {
-      try {
-        await db.query<never>(
-          `INSERT INTO scheme_details (project_id, scheme_number, county, sub_county, ward,
-            planned_parcels, adjudication_section)
-           VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-          [
-            project.id, validated.scheme_number ?? null, validated.county ?? null,
-            validated.sub_county ?? null, validated.ward ?? null,
-            validated.planned_parcels ?? 0, validated.adjudication_section ?? null,
-          ]
-        )
-      } catch (schemeErr) {
-        await db.query<never>('DELETE FROM projects WHERE id = $1', [project.id])
-        logger.error('scheme_details insert failed:', { error: schemeErr })
-        throw new AppError('Failed to create scheme details', 500, 'SCHEME_CREATE_FAILED')
+      if (projectResult.rowCount !== 1 || projectResult.rows.length !== 1 || !projectResult.rows[0].id) {
+        throw new AppError('Project creation was not confirmed', 500, 'PROJECT_CREATE_FAILED')
       }
-    }
+      const project = projectResult.rows[0]
 
-    return NextResponse.json({ data: project }, { status: 201 })
+      // The project declares its reference system at creation. The canonical
+      // project_reference_systems row is written in the SAME transaction, so
+      // the declaration exists from birth instead of being inferred later -
+      // and the surveyor can still change it in Project Settings afterwards.
+      if (validated.datum && validated.utm_zone != null && validated.hemisphere) {
+        let prs: ReturnType<typeof buildProjectReferenceSystem>
+        try {
+          prs = buildProjectReferenceSystem({
+            datum: validated.datum,
+            utmZone: validated.utm_zone,
+            hemisphere: validated.hemisphere,
+          })
+        } catch (error) {
+          throw new AppError(
+            error instanceof Error ? error.message : 'The declared reference system is not valid',
+            400,
+            'CRS_INVALID',
+          )
+        }
+        const referenceRow = toReferenceSystemRow(project.id, { prs }, ctx.userId)
+        const referenceColumns = Object.keys(referenceRow)
+        if (!referenceColumns.every((column) => /^[a-z_]+$/.test(column))) {
+          throw new AppError('Unexpected reference-system column name', 500, 'CRS_PERSIST_FAILED')
+        }
+        const placeholders = referenceColumns.map((_, index) => `$${index + 1}`).join(', ')
+        await client.query<Record<string, unknown>>(
+          `INSERT INTO project_reference_systems (${referenceColumns.join(', ')})
+           VALUES (${placeholders})`,
+          referenceColumns.map((column) => referenceRow[column]),
+        )
+      }
+      if (validated.project_type === 'scheme') {
+        const scheme = await client.query<{ project_id: string }>(
+          `INSERT INTO scheme_details (project_id, scheme_number, county, sub_county, ward,
+              planned_parcels, adjudication_section)
+           VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING project_id`,
+          [project.id, validated.scheme_number ?? null, validated.county ?? null,
+            validated.sub_county ?? null, validated.ward ?? null, validated.planned_parcels ?? 0,
+            validated.adjudication_section ?? null],
+        )
+        if (scheme.rowCount !== 1 || scheme.rows.length !== 1 || scheme.rows[0].project_id !== project.id) {
+          throw new AppError('Scheme creation was not confirmed', 500, 'SCHEME_CREATE_FAILED')
+        }
+      }
+      await client.query<never>('COMMIT')
+      return NextResponse.json({ data: project }, { status: 201 })
+    } catch (error) {
+      try { await client.query<never>('ROLLBACK') }
+      catch {
+        discardClient = true
+        logger.error('[POST /api/projects] Rollback failed; discarding the database connection')
+      }
+      throw error
+    } finally { client.release(discardClient ? true : undefined) }
+
   },
 })
 

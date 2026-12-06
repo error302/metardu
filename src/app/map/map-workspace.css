@@ -1,0 +1,922 @@
+.map-workspace {
+  --map-header-height: 48px;
+  --map-bottom-clearance: 0px;
+  --map-surface: var(--bg-secondary);
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+}
+
+.map-canvas-area {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.map-attribution-footer {
+  position: relative;
+  flex-shrink: 0;
+  min-height: 22px;
+  padding: 3px 12px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  border-top: 1px solid var(--border-color);
+  font-size: 10px;
+}
+
+.map-workspace .map-attribution-footer .ol-attribution {
+  position: static;
+  display: block !important;
+  max-width: none;
+  padding: 0;
+  background: transparent;
+  font-size: inherit;
+}
+
+.map-attribution-footer .ol-attribution ul,
+.map-attribution-footer .ol-attribution li {
+  display: inline;
+}
+
+.map-attribution-footer .ol-attribution a {
+  text-decoration: underline;
+}
+
+.map-attribution-footer .ol-attribution button {
+  display: none;
+}
+
+.map-workspace button:focus-visible,
+.map-workspace a:focus-visible,
+.map-workspace input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ── Top Floating Header Controls ── */
+.map-workspace-header {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  flex-wrap: wrap;
+  z-index: 40;
+  height: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  pointer-events: none;
+}
+
+.map-workspace-header > * {
+  pointer-events: auto;
+}
+
+.map-coordinate-search {
+  flex: none;
+  width: min(280px, 100%);
+}
+
+.map-search-input {
+  height: 40px;
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: color-mix(in srgb, var(--bg-secondary) 85%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: var(--text-primary);
+  padding: 0 40px 0 32px;
+  font-size: 12px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  transition: all 0.2s ease;
+}
+
+.map-search-input:focus {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--bg-secondary) 95%, transparent);
+}
+
+.map-search-input::placeholder {
+  color: var(--text-muted);
+}
+
+.map-search-submit {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+}
+
+.map-cursor-readout {
+  display: none;
+}
+
+.map-grid-switcher {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-secondary) 85%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  font-size: 12px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  transition: all 0.15s ease;
+}
+
+.map-grid-switcher:hover {
+  background: color-mix(in srgb, var(--bg-secondary) 95%, transparent);
+  color: var(--text-primary);
+  border-color: var(--accent);
+}
+
+.map-basemap-bar .map-layer-settings {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-left: 1px solid var(--border-color);
+}
+
+/* ── Floating Basemap Selector ── */
+.map-basemap-bar {
+  position: absolute;
+  top: 60px;
+  left: 12px;
+  z-index: 20;
+  display: flex;
+  padding: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-secondary) 85%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+
+.map-basemap-bar button {
+  padding: 6px 14px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition: all 0.15s ease;
+}
+
+.map-basemap-bar button:hover {
+  color: var(--text-primary);
+}
+
+.map-basemap-bar button[aria-pressed="true"] {
+  background: var(--accent);
+  color: #171717;
+  font-weight: 600;
+}
+
+/* ── Map Tools: Shared Mobile/Desktop Bottom Dock ── */
+.map-mobile-tools-toggle {
+  position: absolute;
+  left: 8px;
+  bottom: calc(var(--map-bottom-clearance) + 64px);
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-secondary) 85%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+  transition: all 0.2s ease;
+  cursor: pointer;
+}
+
+.map-mobile-tools-toggle:hover {
+  background: color-mix(in srgb, var(--bg-secondary) 95%, transparent);
+  border-color: var(--accent);
+}
+
+.map-workspace .map-tools-dock {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 35;
+  background: var(--bg-secondary);
+}
+
+.map-sketch-history {
+  display: flex;
+  justify-content: flex-start;
+  padding-inline: 8px;
+}
+
+.map-sketch-history button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding-inline: 10px;
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.map-sketch-history button:disabled {
+  color: var(--text-muted);
+  opacity: 0.6;
+}
+
+.map-workspace .map-mobile-tool-bar {
+  display: grid;
+  /* Seven buttons (six categories + Hide) fit a 360 px viewport with no
+     horizontal scroll: 7 x 44 px + 8 px padding = 316 px. */
+  grid-template-columns: repeat(7, minmax(44px, 1fr));
+  align-items: center;
+  gap: 0;
+  padding: 4px;
+  background: color-mix(in srgb, var(--bg-secondary) 85%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-top: 1px solid var(--border-color);
+  border-radius: 0;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.36);
+}
+
+.map-mobile-tool-bar > button {
+  width: 100%;
+  height: 40px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.map-mobile-tool-bar > button span {
+  font-size: 10px;
+}
+
+/* Tool panel — a drawer that slides in at the right edge. It used to be a
+   floating card over the middle of the canvas, which buried the very area the
+   surveyor was sketching in. Anchoring it to the edge keeps the cursor's
+   working space clear, and the navigation dock steps aside while it is open. */
+.map-workspace .map-mobile-tool-panel {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  bottom: calc(var(--map-bottom-clearance) + 56px);
+  left: auto;
+  width: min(360px, calc(100% - 16px));
+  max-width: none;
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bg-secondary) 96%, transparent);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow: -10px 0 34px rgba(0, 0, 0, 0.38);
+  overflow: hidden;
+  z-index: 40;
+  animation: map-tool-panel-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes map-tool-panel-in {
+  from { opacity: 0; transform: translateX(18px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+@media (min-width: 901px) {
+  /* Keep zoom/GPS reachable: the dock slides left instead of hiding under the drawer. */
+  .map-workspace:has(.map-mobile-tool-panel) .map-navigation-dock {
+    right: calc(min(360px, 100% - 16px) + 16px);
+    transition: right 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+@media (max-width: 900px) {
+  /* Tablets and phones: a bottom sheet with peek / half / full snap heights so
+     the map above it stays visible and tappable. The handle cycles the snap. */
+  .map-workspace .map-mobile-tool-panel {
+    top: auto;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    border-radius: 14px 14px 0 0;
+    animation-name: map-tool-panel-up;
+    transition: max-height 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .map-workspace .map-mobile-tool-panel.map-sheet-snap-peek { max-height: 24%; }
+  .map-workspace .map-mobile-tool-panel.map-sheet-snap-half { max-height: 56%; }
+  /* Full keeps the sheet inside the map workspace so the resize handle is
+     never pushed under the sticky site header (where taps get intercepted). */
+  .map-workspace .map-mobile-tool-panel.map-sheet-snap-full {
+    max-height: calc(100% - var(--map-bottom-clearance) - 64px);
+  }
+}
+
+.map-workspace .map-sheet-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  min-width: 64px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: transparent;
+  border: 0;
+  cursor: ns-resize;
+}
+.map-workspace .map-sheet-handle:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+@keyframes map-tool-panel-up {
+  from { opacity: 0; transform: translateY(18px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-workspace .map-mobile-tool-panel,
+  .map-workspace:has(.map-mobile-tool-panel) .map-navigation-dock {
+    animation: none;
+    transition: none;
+  }
+}
+
+.map-mobile-tool-panel > .map-mobile-panel-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.map-side-panel {
+  position: absolute;
+  right: 8px;
+  bottom: calc(var(--map-bottom-clearance) + 56px);
+  width: min(22rem, calc(100% - 16px));
+  max-height: calc(100% - var(--map-bottom-clearance) - 132px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.map-side-panel-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@media (max-height: 600px) {
+  .map-workspace .map-mobile-tool-panel,
+  .map-side-panel {
+    bottom: calc(var(--map-bottom-clearance) + 4px);
+    max-height: calc(100% - var(--map-bottom-clearance) - 8px);
+  }
+}
+
+/* ── Navigation Dock (Right: Zoom, N, GPS, Print) ── */
+.map-navigation-dock {
+  position: absolute;
+  bottom: calc(var(--map-bottom-clearance) + 76px);
+  right: 8px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  max-height: calc(100% - var(--map-bottom-clearance) - 84px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.map-navigation-dock > * {
+  flex-shrink: 0;
+}
+
+.map-zoom-buttons {
+  overflow: hidden;
+  background: color-mix(in srgb, var(--bg-secondary) 85%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+
+.map-zoom-buttons button {
+  display: grid;
+  place-items: center;
+  height: 38px;
+  width: 38px;
+  color: var(--text-primary);
+  transition: color 0.15s ease;
+}
+
+.map-zoom-buttons button + button {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.map-zoom-buttons button:hover {
+  color: var(--accent);
+}
+
+.map-pan-lock,
+.map-gps-toggle,
+.map-print-button {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  background: color-mix(in srgb, var(--bg-secondary) 85%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: var(--text-secondary);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  transition: all 0.15s ease;
+}
+
+.map-pan-lock[aria-pressed="true"],
+.map-gps-toggle[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.map-gps-toggle--searching {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.map-print-button:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+.map-print-button:disabled {
+  opacity: .55;
+  cursor: wait;
+}
+
+/* Honest accuracy readout under the locate button (off / locating / ±m). */
+.map-locate-readout {
+  max-width: 82px;
+  padding: 1px 4px;
+  font-size: 9px;
+  line-height: 1.2;
+  text-align: right;
+  color: var(--text-muted);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
+/* ── Status Bar ── */
+.map-status-strip {
+  position: absolute;
+  inset: auto 0 var(--map-bottom-clearance);
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  background: color-mix(in srgb, var(--bg-secondary) 85%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.map-status-coordinates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  min-width: 0;
+}
+
+.map-status-coordinates span {
+  white-space: nowrap;
+}
+
+.map-status-strip abbr {
+  text-decoration: none;
+  color: var(--text-muted);
+  margin-right: 4px;
+}
+
+.map-device-status {
+  display: flex;
+  gap: 12px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+/* ── Scale Line & Attribution ── */
+.map-workspace .ol-scale-line {
+  display: block !important;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--map-bottom-clearance) + var(--map-center-clearance, 0px) + 40px);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg-secondary) 85%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.map-workspace .ol-scale-line-inner {
+  border: 1px solid var(--text-secondary);
+  border-top: 0;
+  color: var(--text-primary);
+  font-size: 10px;
+  text-align: center;
+}
+
+.map-workspace .ol-attribution {
+  display: block !important;
+  position: absolute;
+  left: 124px;
+  right: auto;
+  bottom: calc(var(--map-bottom-clearance) + var(--map-center-clearance, 0px) + 40px);
+  max-width: calc(100% - 340px);
+  background: color-mix(in srgb, var(--bg-secondary) 85%, transparent);
+  font-size: 9px;
+  border-radius: 4px;
+  padding: 2px 4px;
+  color: var(--text-secondary);
+}
+
+.map-workspace .ol-attribution ul,
+.map-workspace .ol-attribution li {
+  display: inline;
+}
+
+.map-workspace .ol-attribution a {
+  text-decoration: underline;
+}
+
+.map-workspace .ol-attribution.ol-collapsed ul {
+  display: none;
+}
+
+.map-workspace .map-offline-download {
+  position: absolute;
+  bottom: 48px;
+  right: 68px;
+}
+
+.map-workspace .map-notification {
+  /* Positioning is owned by MapNotifications (a non-blocking flex stack). */
+  z-index: 60;
+  max-width: calc(100% - 32px);
+}
+
+/* ── Mobile Responsive Overrides ── */
+/* Keep field controls stable over moving tiles and while their panels scroll.
+   Opaque surfaces avoid backdrop compositing trails and preserve text contrast. */
+.map-workspace :is(
+  .map-search-input, .map-grid-switcher, .map-basemap-bar,
+  .map-mobile-tools-toggle, .map-mobile-tool-bar, .map-mobile-tool-panel,
+  .map-zoom-buttons, .map-pan-lock, .map-gesture-lock, .map-gps-toggle, .map-print-button,
+  .map-status-strip, .ol-scale-line
+) {
+  background: var(--map-surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+@media (max-width: 767px) {
+  .map-workspace-header {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .map-coordinate-search {
+    width: 100%;
+    max-width: none;
+  }
+  .map-grid-switcher {
+    width: fit-content;
+    height: 36px;
+    font-size: 11px;
+  }
+  .map-basemap-bar {
+    top: 92px;
+    left: 8px;
+  }
+  .map-basemap-bar button {
+    padding: 6px 10px;
+    font-size: 10px;
+  }
+  .map-navigation-dock button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  /* Every edge-anchored map control meets the 44 px mobile minimum: the
+     pan/GPS/print cluster, stakeout HUD controls and the gesture/fullscreen
+     locks are operated one-handed in the field. */
+  .map-pan-lock,
+  .map-gps-toggle,
+  .map-print-button,
+  .map-stakeout-icon-btn,
+  .map-stakeout-gps-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  /* Phones tuck the page under the browser gesture bar; controls anchored to
+     the workspace edges must clear it. */
+  .map-workspace .map-status-strip {
+    inset: auto 0 calc(var(--map-bottom-clearance) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px));
+  }
+  .map-workspace .map-mobile-tool-bar {
+    padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px));
+  }
+  .map-workspace .map-mobile-tool-panel {
+    right: calc(8px + env(safe-area-inset-right, 0px));
+  }
+  .map-workspace .map-navigation-dock {
+    right: calc(12px + env(safe-area-inset-right, 0px));
+  }
+  .map-status-strip {
+    min-height: 48px;
+    gap: 4px;
+    padding: 4px 8px;
+    align-items: flex-start;
+  }
+  .map-status-coordinates {
+    gap: 2px 10px;
+    font-size: 9px;
+  }
+  .map-device-status {
+    flex-direction: column;
+    gap: 2px;
+    font-size: 9px;
+  }
+  .map-workspace .map-offline-download {
+    bottom: calc(var(--map-bottom-clearance) + 64px);
+    right: calc(60px + env(safe-area-inset-right, 0px));
+  }
+  .map-workspace .map-gesture-lock {
+    bottom: calc(var(--map-bottom-clearance) + 112px) !important;
+    left: 8px !important;
+  }
+  .map-workspace .map-fullscreen-lock {
+    bottom: calc(var(--map-bottom-clearance) + 164px) !important;
+    left: 8px !important;
+  }
+  .map-workspace .ol-scale-line {
+    bottom: calc(var(--map-bottom-clearance) + env(safe-area-inset-bottom, 0px) + 84px);
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .map-workspace .ol-attribution {
+    bottom: calc(var(--map-bottom-clearance) + env(safe-area-inset-bottom, 0px) + 48px);
+    left: 8px;
+    max-width: calc(100% - 16px);
+  }
+}
+
+/* ── Stakeout HUD strip ──────────────────────────────────────────────────
+   Rendered at workspace level while navigation is active. One slim strip
+   centred above the status bar; everything else on the map (scale,
+   attribution) lifts by --map-center-clearance so nothing stacks. */
+.map-workspace .map-stakeout-strip {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--map-bottom-clearance) + 38px);
+  z-index: 30;
+  width: min(460px, calc(100% - 24px));
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent);
+  border-radius: 12px;
+  background: var(--map-surface);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--text-primary);
+}
+
+.map-workspace .map-stakeout-strip--green { border-color: rgba(34, 197, 94, 0.55); }
+.map-workspace .map-stakeout-strip--amber { border-color: rgba(245, 158, 11, 0.55); }
+
+.map-stakeout-far-alert {
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--error) 18%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--error) 40%, transparent);
+  color: var(--text-primary);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.map-stakeout-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  min-height: 48px;
+}
+
+.map-stakeout-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+  flex-shrink: 0;
+}
+
+.map-stakeout-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.map-stakeout-state {
+  font-size: 9.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.map-stakeout-readout {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-inline: auto 6px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.map-stakeout-distance {
+  font-family: var(--font-mono);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.map-stakeout-strip--green .map-stakeout-distance { color: #22c55e; }
+.map-stakeout-strip--amber .map-stakeout-distance { color: #f59e0b; }
+
+.map-stakeout-bearing {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.map-stakeout-waiting {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.map-stakeout-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.map-stakeout-gps-btn {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(34, 197, 94, 0.45);
+  background: color-mix(in srgb, var(--success) 18%, transparent);
+  color: var(--success);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.map-stakeout-controls {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.map-stakeout-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+}
+
+.map-stakeout-icon-btn[data-on="true"] {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.map-stakeout-icon-btn--stop {
+  color: var(--error);
+  border-color: color-mix(in srgb, var(--error) 40%, transparent);
+}
+
+.map-stakeout-sub {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px 8px;
+}
+
+.map-stakeout-coords {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.map-stakeout-progress {
+  position: relative;
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.map-stakeout-progress-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.3s ease;
+}
+
+.map-stakeout-strip--green .map-stakeout-progress-fill { background: #22c55e; }
+.map-stakeout-strip--amber .map-stakeout-progress-fill { background: #f59e0b; }
+
+.map-stakeout-note {
+  padding: 0 10px 8px;
+  font-size: 10.5px;
+  color: color-mix(in srgb, var(--warning) 85%, var(--text-primary));
+}
+
+@media (max-width: 767px) {
+  .map-workspace .map-stakeout-strip {
+    bottom: calc(var(--map-bottom-clearance) + 54px);
+    width: min(420px, calc(100% - 16px));
+  }
+  .map-stakeout-row {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .map-stakeout-distance { font-size: 20px; }
+}
+
+/* Crosshair while placing a stakeout target on the map */
+.map-workspace .map-picking-cursor {
+  cursor: crosshair;
+}
+
+/* Fullscreen field mode: the workspace fills the physical screen. In
+   fullscreen the site bottom nav is not rendered, so edge controls only need
+   to clear the device gesture bar. */
+.map-workspace:fullscreen {
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  border-radius: 0;
+}
+
+.map-workspace:fullscreen .map-status-strip {
+  inset: auto 0 calc(8px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px));
+}

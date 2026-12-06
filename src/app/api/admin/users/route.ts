@@ -1,5 +1,6 @@
 import { apiHandler, apiSuccess } from '@/lib/apiHandler'
-import { db } from '@/lib/db'
+import { db, setCurrentRlsServiceRole } from '@/lib/db'
+import { PLATFORM_ADMIN_API_ROLES } from '@/lib/auth/rbac'
 
 export const dynamic = 'force-dynamic'
 
@@ -37,8 +38,9 @@ interface UserRow {
  *   status  (string, 'active' | 'suspended')
  */
 export const GET = apiHandler(
-  { auth: true, roles: ['super_admin', 'admin', 'org_admin'] , rateLimit: { max: 60, windowMs: 60000 } },
+  { auth: true, roles: PLATFORM_ADMIN_API_ROLES, rateLimit: { max: 60, windowMs: 60000 } },
   async (req, _ctx) => {
+    setCurrentRlsServiceRole('platform_admin')
     const { searchParams } = new URL(req.url)
 
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10))

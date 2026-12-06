@@ -18,11 +18,20 @@ import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
 import { authOptions } from '@/lib/auth'
 import { apiHandler } from '@/lib/apiHandler'
-import { setCurrentUserId } from '@/lib/db'
-import { getPool } from '@/lib/db'
+import { db, setCurrentRlsServiceRole, setCurrentTillClaimCode } from '@/lib/db'
+import { setAuthenticatedDatabaseContext, resolveAuthenticatedOrganization } from '@/lib/auth/requestContext'
 import { QueryBuilder } from '@/lib/db/queryBuilder'
 import { checkProjectAccess } from '@/lib/security/projectAccess'
+import { isSafeSurveyorProfileWrite } from '@/lib/security/surveyorProfileWrite'
 import { env } from '@/lib/env'
+import { EngineeringPayloadSchema } from '@/lib/validation/engineeringPayload'
+import {canonicalJson} from '@/lib/provenance/canonicalJson'
+
+function retainedRoadTerrain(value:unknown):unknown {
+  if(!value||typeof value!=='object'||Array.isArray(value))return undefined
+  const road=(value as Record<string,unknown>).road
+  return road&&typeof road==='object'&&!Array.isArray(road)?(road as Record<string,unknown>).retainedTerrain:undefined
+}
 
 // ponytail: Phase 6 Batch 7 — typed request body for /api/db proxy.
 // Browser client posts this shape; server-side narrowing guards each field.
@@ -92,6 +101,7 @@ const PROJECT_SCOPED_TABLES = new Set([
   'mining_surveys', 'hydro_surveys', 'gnss_sessions',
   'peer_review_requests', 'supporting_documents',
   'project_sheets', 'survey_photos',
+  'survey_observations', 'field_photos',
 ])
 
 // Tables that are read-only for all authenticated users
@@ -140,6 +150,7 @@ function isAdmin(email: string | null | undefined): boolean {
 export const POST = apiHandler({ auth: false, rateLimit: { max: 120, windowMs: 60000 } }, async (request, ctx) => {
   const body = ctx.body as DbRequestBody
   const { table, operation, columns, filters, orFilters, order, limit, offset, single, maybeSingle, count, head, payload, onConflict } = body
+  let conditionalEngineeringWrite = false
 
   // ─── Table validation ─────────────────────────────────────────
   if (!table || FORBIDDEN_TABLES.has(table as string)) {
@@ -159,8 +170,12 @@ export const POST = apiHandler({ auth: false, rateLimit: { max: 120, windowMs: 6
   // ─── Auth check ───────────────────────────────────────────────
   let userId: string | null = null
   let userEmail: string | null = null
+  setAuthenticatedDatabaseContext(null)
+  setCurrentRlsServiceRole(null)
+  setCurrentTillClaimCode(null)
 
-  if (!PUBLIC_TABLES.has(table as string)) {
+  const expectedUserId = request.headers?.get('X-Metardu-Expected-User')
+  if (!PUBLIC_TABLES.has(table as string) || expectedUserId) {
     // /api/db uses apiHandler({ auth: false }) for conditional auth, so
     // ctx.session is NOT populated by the wrapper. Fetch the session here
     // directly so authenticated (non-public) tables are properly gated.
@@ -173,10 +188,16 @@ export const POST = apiHandler({ auth: false, rateLimit: { max: 120, windowMs: 6
     }
     userId = (session.user as { id: string }).id
     userEmail = session.user.email ?? null
+    // This precondition only refuses an account switch; it never supplies auth.
+    if (expectedUserId && expectedUserId !== userId) {
+      return NextResponse.json({ data: null, error: { message: 'Sign in as the account that captured this queued record.', code: 'CAPTURE_OWNER_CHANGED' } }, { status: 403 })
+    }
 
     // Set RLS context
     if (userId) {
-      setCurrentUserId(userId)
+      setAuthenticatedDatabaseContext(userId)
+      const organizationId = await resolveAuthenticatedOrganization(userId)
+      setAuthenticatedDatabaseContext(userId, organizationId)
     }
   }
 
@@ -189,6 +210,64 @@ export const POST = apiHandler({ auth: false, rateLimit: { max: 120, windowMs: 6
   }
 
   // ─── Read-only shared table check ────────────────────────────
+  if (table === 'projects' && (operation === 'insert' || operation === 'upsert')) {
+    return NextResponse.json(
+      { data: null, error: { message: 'Use the quota-checked project creation workflow; your map drawing is retained', code: 'PROJECT_CREATION_REQUIRED' } },
+      { status: 403 },
+    )
+  }
+  // Owning an account is not authority to grant, extend or erase its paid entitlement.
+  if (table === 'user_subscriptions' && operation !== 'select') {
+    return NextResponse.json(
+      { data: null, error: { message: 'Use the authorized billing or administrator workflow for subscription changes', code: 'BILLING_WORKFLOW_REQUIRED' } },
+      { status: 403 },
+    )
+  }
+  if (table === 'projects' && (operation === 'update' || operation === 'upsert')) {
+    const rows = Array.isArray(payload) ? payload : [payload]
+    if (rows.some(row => row && Object.prototype.hasOwnProperty.call(row, 'engineering_data'))) {
+      const original = Array.isArray(filters) ? filters.filter(f => f.column === 'engineering_data') : []
+      const projects = Array.isArray(filters) ? filters.filter(f => f.column === 'id' && f.op === 'eq' && typeof f.value === 'string') : []
+      const prior = original[0]
+      const exactPrior = original.length === 1 && prior && (
+        (prior.op === 'is' && prior.value === null) ||
+        (prior.op === 'eq' && EngineeringPayloadSchema.safeParse(prior.value).success)
+      )
+      if (operation !== 'update' || !payload || Array.isArray(payload) || projects.length !== 1 ||
+        !exactPrior || (Array.isArray(orFilters) && orFilters.length > 0) ||
+        single || maybeSingle || !EngineeringPayloadSchema.safeParse(payload.engineering_data).success) {
+        return NextResponse.json({ data: null, error: { message: 'Engineering changes require the exact project and its originally loaded snapshot. Keep the draft and reopen the saved project for review.', code: 'ENGINEERING_VERSION_REQUIRED' } }, { status: 409 })
+      }
+      conditionalEngineeringWrite = true
+      if(canonicalJson({binding:retainedRoadTerrain(prior.value)})!==canonicalJson({binding:retainedRoadTerrain(payload.engineering_data)})) {
+        return NextResponse.json({data:null,error:{message:'Use the recoverable road workspace to select or remove retained terrain. Its exact revision and reference evidence must be checked before saving.',code:'ROAD_TERRAIN_COMMAND_REQUIRED'}},{status:409})
+      }
+    }
+    if (rows.some(row => row && Object.prototype.hasOwnProperty.call(row, 'boundary_data'))) {
+      return NextResponse.json(
+        { data: null, error: { message: 'Use the version-checked map drawing workflow; retain the local draft on conflict', code: 'MAP_DRAWING_VERSION_REQUIRED' } },
+        { status: 403 },
+      )
+    }
+    if (rows.some(row => row && ['datum', 'utm_zone', 'hemisphere'].some(column => Object.prototype.hasOwnProperty.call(row, column)))) {
+      return NextResponse.json(
+        { data: null, error: { message: 'Use the project reference declaration workflow to change the survey grid', code: 'REFERENCE_DECLARATION_REQUIRED' } },
+        { status: 403 },
+      )
+    }
+  }
+  // Raw readings enter only through the content-bound capture transaction.
+  // Generic writes could bypass its receipt/archive or delete the bound source.
+  if (table === 'fieldbooks' && operation !== 'select') {
+    return NextResponse.json({ data: null, error: { message: 'Use revision-bound Fieldbook delivery. Retain older device work for review in recovery.', code: 'FIELDBOOK_REVISION_REQUIRED' } }, { status: 403 })
+  }
+  if (table === 'survey_observations' && operation !== 'select') {
+    return NextResponse.json(
+      { data: null, error: { message: 'Use the field capture workflow to record a new reading. Raw observations are read-only here.', code: 'RAW_OBSERVATION_CAPTURE_REQUIRED' } },
+      { status: 403 },
+    )
+  }
+
   if (READ_ONLY_SHARED_TABLES.has(table as string) && operation !== 'select') {
     return NextResponse.json(
       { data: null, error: { message: 'This table is read-only', code: 'FORBIDDEN' } },
@@ -202,6 +281,16 @@ export const POST = apiHandler({ auth: false, rateLimit: { max: 120, windowMs: 6
   if (PUBLIC_BROWSE_TABLES.has(table as string) && operation !== 'select') {
     return NextResponse.json(
       { data: null, error: { message: 'This table is read-only', code: 'FORBIDDEN' } },
+      { status: 403 }
+    )
+  }
+
+  // Profile ownership does not confer permission to grant roles, verify a
+  // licence, remove suspension, forge reviews or delete account restrictions.
+  // Apply to every payload row before insert/upsert/update reach QueryBuilder.
+  if (table === 'surveyor_profiles' && !isSafeSurveyorProfileWrite(operation, payload)) {
+    return NextResponse.json(
+      { data: null, error: { message: 'Use the authorized account workflow for protected profile changes', code: 'FORBIDDEN' } },
       { status: 403 }
     )
   }
@@ -267,7 +356,7 @@ export const POST = apiHandler({ auth: false, rateLimit: { max: 120, windowMs: 6
     projectScopeId = targetProjectId
   }
 
-  let qb = new QueryBuilder(getPool(), table as string)
+  let qb = new QueryBuilder(db, table as string)
 
   // Apply operation
   if (operation === 'select') {
@@ -402,5 +491,8 @@ export const POST = apiHandler({ auth: false, rateLimit: { max: 120, windowMs: 6
 
   // Execute
   const result = await qb
+  if (conditionalEngineeringWrite && !result.error && (!Array.isArray(result.data) || result.data.length !== 1)) {
+    return NextResponse.json({ data: null, error: { message: 'The saved engineering project changed or is no longer writable. Your inputs were not applied. Keep the draft and review the saved project before retrying.', code: 'ENGINEERING_CONFLICT' } }, { status: 409 })
+  }
   return NextResponse.json(result)
 })

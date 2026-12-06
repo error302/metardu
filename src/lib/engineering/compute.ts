@@ -1,18 +1,22 @@
 /**
  * Engineering Computation Library
  * 
- * Kenya RDM 1.1 (Roads Development Authority) and KeRRA (Kenya Rural Roads Authority)
- * compliant civil engineering calculations for road design.
- * 
- * Coordinate System: Arc 1960 / UTM Zone 37S (SRID 21037)
+ * Civil engineering calculations and legacy adapters. Individual calculations
+ * require their own criteria, provenance and verification; this module does not
+ * establish blanket standards compliance or a coordinate reference system.
  * All distances in metres, angles in decimal degrees unless otherwise specified.
  * 
  * @packageDocumentation
  */
 
 import { z } from 'zod';
+import { superelevationDesign, type SuperelevationResult as DeclaredSuperelevationResult } from '@/lib/computations/roadSafetyCriteria';
+import { horizontalCurveElements, curveSetOut, horizontalCurveInputFromDecimal } from '@/lib/computations/roadDesignEngine';
+import { verticalCurve as legacyVerticalProfile, type VerticalCurveResult as LegacyVerticalResult,
+  type VerticalCurvePoint as LegacyVerticalPoint } from './curves';
 import type { createClient } from '@/lib/api-client/client';
 import { logger } from '@/lib/logger'
+import { endAreaVolume, prismoidalVolumeFromMidSection } from '@/lib/engine/engineering'
 
 let dbClient: ReturnType<typeof createClient> | null = null;
 
@@ -64,59 +68,73 @@ export async function logEngineeringCompute(
 }
 
 /**
- * Input validation schemas per RDM 1.1 / KeRRA standards
+ * Input contracts. Geometry domains do not establish adopted design criteria.
  */
 
 // Horizontal Curve Input
 // Reference: RDM 1.1 Volume 2, Chapter 3 - Horizontal Alignment
 export const HorizontalCurveSchema = z.object({
-  R: z.number().positive().max(2000, 'Radius must be ≤ 2000m for rural roads'),
-  deltaDeg: z.number().positive().max(180, 'Deflection angle must be ≤ 180°'),
-  chainageStart: z.number().min(0),
-}).default({ R: 100, deltaDeg: 30, chainageStart: 0 });
+  R: z.number().finite().positive(),
+  deltaDeg: z.number().finite().positive().lt(180, 'Central angle must be less than 180 degrees'),
+  // Historical name: this is the PI/IP station, not TC. Signed stations are valid.
+  chainageStart: z.number().finite(),
+});
 
 export type HorizontalCurveInput = z.infer<typeof HorizontalCurveSchema>;
 
-// Vertical Curve Input
-// Reference: RDM 1.1 Volume 2, Chapter 4 - Vertical Alignment
+// Geometry input only. Adopted design criteria and sight distance require
+// separate evidence; no default speed or untraced standards limits are applied.
 export const VerticalCurveSchema = z.object({
-  L: z.number().positive().min(40, 'Minimum curve length 40m per RDM 1.1'),
-  g1: z.number().min(-15).max(15, 'Grade must be between -15% and +15%'),
-  g2: z.number().min(-15).max(15),
-  chainage_VIP: z.number().min(0),
-  elevation_VIP: z.number(),
-  designSpeedKph: z.number().positive().min(20).max(120).optional().default(80),
-  K: z.number().positive().optional(),
-});
+  L: z.number().finite().positive(),
+  g1: z.number().finite(),
+  g2: z.number().finite(),
+  chainage_VIP: z.number().finite(),
+  elevation_VIP: z.number().finite(),
+  interval: z.number().finite().positive().optional(),
+}).strict();
 
 export type VerticalCurveInput = z.infer<typeof VerticalCurveSchema>;
 
-// Superelevation Input
-// Reference: RDM 1.1 Volume 2, Section 3.4 - Superelevation
-// KeRRA Rural Roads Design Manual Section 4.2
+// No defaults or legacy aliases: callers must supply the complete rotated-width
+// model and their declared project criteria. Slopes are ratios, not percentages.
 export const SuperelevationSchema = z.object({
-  R: z.number().positive().max(2000, 'Maximum radius 2000m'),
-  V: z.number().positive().min(20).max(120, 'Design speed 20-120 km/h'),
-  eMax: z.number().positive().max(0.12).default(0.07),
-  transitionLength: z.number().positive().optional(),
-});
+  designSpeed: z.number().finite().positive(),
+  radius: z.number().finite().positive(),
+  numLanes: z.number().finite().int().positive(),
+  laneWidth: z.number().finite().positive(),
+  initialCrossfall: z.number().finite().gt(-1).lt(1),
+  providedSuperelevation: z.number().finite().min(0).lt(1),
+  criteria: z.object({
+    reference: z.string().trim().min(1).max(512),
+    lateralFriction: z.number().finite().min(0).lt(1),
+    maximumSuperelevation: z.number().finite().positive().lt(1),
+    maximumRelativeGradient: z.number().finite().positive().lt(1),
+  }).strict(),
+}).strict();
 
 export type SuperelevationInput = z.infer<typeof SuperelevationSchema>;
 
 // Cross Section Volume Input
 // Reference: RDM 1.1 Volume 3, Chapter 2 - Earthworks
 export const CrossSectionVolumeSchema = z.object({
-  areas: z.array(z.number()).min(2, 'Need at least 2 cross-sections'),
-  stationInterval: z.number().positive().max(100, 'Max interval 100m').default(20),
-  method: z.enum(['prismoidal', 'end-area']).default('prismoidal'),
+  areas: z.array(z.number().finite()).min(2, 'Need at least 2 cross-sections').max(10000),
+  stationInterval: z.number().finite().positive().max(100, 'Max interval 100m').prefault(20),
+  method: z.enum(['prismoidal', 'end-area']).prefault('prismoidal'),
 });
 
 export type CrossSectionVolumeInput = z.infer<typeof CrossSectionVolumeSchema>;
 
 // Mass Haul Diagram Input
 export const MassHaulSchema = z.object({
-  cumulativeVolumes: z.array(z.number()).min(2),
-  stationInterval: z.number().positive().default(20),
+  // Historical field name: these are incremental net volumes, accumulated once.
+  cumulativeVolumes: z.array(z.number().finite()).min(2).max(10000),
+  stationInterval: z.number().finite().positive().prefault(20),
+  stations: z.array(z.number().finite()).min(2).max(10000).optional(),
+}).superRefine((input, ctx) => {
+  if (input.stations && (input.stations.length !== input.cumulativeVolumes.length ||
+    input.stations.some((station, i, stations) => i > 0 && station <= stations[i - 1]))) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['stations'], message: 'Supply one strictly increasing chainage per volume.' });
+  }
 });
 
 export type MassHaulInput = z.infer<typeof MassHaulSchema>;
@@ -171,222 +189,70 @@ export interface SettingOutRow {
 }
 
 export function horizontalCurve(input: HorizontalCurveInput): HorizontalCurveResult {
-  const parsed = HorizontalCurveSchema.parse(input);
-  const { R, deltaDeg, chainageStart } = parsed;
-  const deltaRad = (deltaDeg * Math.PI) / 180;
-
-  // RDM 1.1 Formulae (Volume 2, Chapter 3)
-  const T = R * Math.tan(deltaRad / 2);
-  const L = R * deltaRad;
-  const LC = 2 * R * Math.sin(deltaRad / 2);
-  const M = R * (1 - Math.cos(deltaRad / 2));
-  const E = R * (1 / Math.cos(deltaRad / 2) - 1);
-
-  const chainage_TC = chainageStart - T;
-  const chainage_CT = chainage_TC + L;
-
-  // Setting out table per RDM 1.1 - 20m intervals
-  const pegInterval = 20;
-  const settingOutTable: SettingOutRow[] = [];
-
-  let peg = Math.ceil(chainage_TC / pegInterval) * pegInterval;
-  let prevChord = 0;
-
-  while (peg <= chainage_CT) {
-    const arc = peg - chainage_TC;
-    const deflection = (arc / (2 * R)) * (180 / Math.PI);
-    const chord = 2 * R * Math.sin((arc / R) / 2);
-    const increment = chord - prevChord;
-
-    settingOutTable.push({
-      chainage: peg,
-      deflectionFromTC: parseFloat(deflection.toFixed(6)),
-      chordFromTC: parseFloat(chord.toFixed(4)),
-      chordIncrement: parseFloat(increment.toFixed(4))
-    });
-
-    prevChord = chord;
-    peg += pegInterval;
-  }
-
-  // Always include CT point
-  if (settingOutTable[settingOutTable.length - 1]?.chainage !== chainage_CT) {
-    settingOutTable.push({
-      chainage: parseFloat(chainage_CT.toFixed(3)),
-      deflectionFromTC: parseFloat((deltaDeg / 2).toFixed(6)),
-      chordFromTC: parseFloat(LC.toFixed(4)),
-      chordIncrement: parseFloat((LC - prevChord).toFixed(4))
-    });
-  }
-
+  const { R, deltaDeg, chainageStart } = HorizontalCurveSchema.parse(input);
+  const geometry = horizontalCurveInputFromDecimal(R, deltaDeg, chainageStart);
+  const result = horizontalCurveElements(geometry);
+  const setout = curveSetOut({ ...geometry, tcChainage: result.tcChainage, ctChainage: result.ctChainage, interval: 20 });
   return {
-    T: parseFloat(T.toFixed(4)),
-    L: parseFloat(L.toFixed(4)),
-    LC: parseFloat(LC.toFixed(4)),
-    M: parseFloat(M.toFixed(4)),
-    E: parseFloat(E.toFixed(4)),
-    deflectionAngleDeg: deltaDeg,
-    chainageStart,
-    chainage_TC: parseFloat(chainage_TC.toFixed(3)),
-    chainage_CT: parseFloat(chainage_CT.toFixed(3)),
-    settingOutTable
+    T: result.tangentLength, L: result.curveLength, LC: result.longChord,
+    M: result.midOrdinate, E: result.externalDistance,
+    deflectionAngleDeg: deltaDeg, chainageStart,
+    chainage_TC: result.tcChainage, chainage_CT: result.ctChainage,
+    settingOutTable: setout.rows.map(row => ({
+      chainage: row.chainage,
+      deflectionFromTC: (row.chainage - result.tcChainage) / R * 90 / Math.PI,
+      chordFromTC: R * (2 * Math.sin((row.chainage - result.tcChainage) / R / 2)),
+      chordIncrement: row.chord,
+    })),
   };
 }
 
 /**
  * Vertical Curve Computation
  * 
- * Parabolic vertical curve per RDM 1.1 Volume 2, Chapter 4:
- * - Computes elevation at any point on curve
- * - K value (rate of vertical curvature) per sight distance requirements
- * - Automatic crest/sag classification
+ * Symmetric parabolic geometry from explicit VPI, percent grades and length.
+ * No sight distance or earthwork cut/fill can be inferred from those inputs.
  * 
  * @param input - Vertical curve parameters
  * @returns Elevation table and curve properties
  */
-export interface VerticalCurveResult {
-  gradeIn: number;
-  gradeOut: number;
-  algebraicDiff: number;
-  kValue: number;
-  length: number;
-  isCrest: boolean;
-  chainage_VPC: number;
-  chainage_VPT: number;
-  sightDistance: number;
+export interface VerticalCurveResult extends LegacyVerticalResult {
+  sightDistance: null;
+  sightDistanceStatus: 'NOT_ASSESSED';
   elevationTable: VerticalCurvePoint[];
 }
 
-export interface VerticalCurvePoint {
-  chainage: number;
-  elevation: number;
-  grade: number;
-  cutFill: number;
+export interface VerticalCurvePoint extends LegacyVerticalPoint {
+  cutFill: null; // No measured ground profile is supplied.
 }
 
 export function verticalCurve(input: VerticalCurveInput): VerticalCurveResult {
   const parsed = VerticalCurveSchema.parse(input);
-  const { L: curveLength, g1, g2, chainage_VIP, elevation_VIP, designSpeedKph } = parsed;
-
-  const A = g2 - g1;
-  const K = curveLength / Math.abs(A);
-  const isCrest = A < 0;
-
-  // RDM 1.1 minimum K values for stopping sight distance
-
-  const chainage_VPC = chainage_VIP - curveLength / 2;
-  const chainage_VPT = chainage_VIP + curveLength / 2;
-  const elevation_VPC = elevation_VIP - (g1 / 100) * (curveLength / 2);
-
-  // Stopping sight distance (SSD) per RDM 1.1
-  const SSD = 0.278 * designSpeedKph * 2.5 + Math.pow(designSpeedKph, 2) / (254 * (Math.abs(A) / 100));
-
-  const elevationTable: VerticalCurvePoint[] = [];
-  const step = 20;
-
-  let ch = Math.ceil(chainage_VPC / step) * step;
-  while (ch <= chainage_VPT) {
-    const x = ch - chainage_VPC;
-    // Parabolic equation: y = y₀ + g₁x + (A/200L)x²
-    const elevation = elevation_VPC + (g1 / 100) * x + (A / (200 * curveLength)) * x * x;
-    const grade = g1 + (A / curveLength) * x;
-    
-    elevationTable.push({
-      chainage: parseFloat(ch.toFixed(3)),
-      elevation: parseFloat(elevation.toFixed(4)),
-      grade: parseFloat(grade.toFixed(4)),
-      cutFill: 0 // To be filled when design level is provided
-    });
-    ch += step;
-  }
-
+  const result = legacyVerticalProfile({ gradeIn: parsed.g1, gradeOut: parsed.g2, length: parsed.L,
+    chainage_VIP: parsed.chainage_VIP, elevation_VIP: parsed.elevation_VIP, interval: parsed.interval });
   return {
-    gradeIn: g1,
-    gradeOut: g2,
-    algebraicDiff: parseFloat(A.toFixed(4)),
-    kValue: parseFloat(K.toFixed(2)),
-    length: curveLength,
-    isCrest,
-    chainage_VPC: parseFloat(chainage_VPC.toFixed(3)),
-    chainage_VPT: parseFloat(chainage_VPT.toFixed(3)),
-    sightDistance: parseFloat(SSD.toFixed(1)),
-    elevationTable
+    ...result, sightDistance: null, sightDistanceStatus: 'NOT_ASSESSED',
+    elevationTable: result.elevationTable.map(row => ({ ...row, cutFill: null })),
   };
 }
 
-/**
- * Superelevation Calculation
- * 
- * Per RDM 1.1 Section 3.4 and KeRRA Design Manual:
- * - Maximum superelevation eMax = 7% for rural roads (can be 8% in special cases)
- * - Minimum transition length per KeRRA
- * - Rate of superelevation application
- * 
- * @param input - Superelevation parameters
- * @returns Applied superelevation and transition table
+/** Declared banking assessment; no inferred stationing or standards approval.
+ * Breaking legacy contract: banking is returned as a ratio, with explicit
+ * limit/demand outcomes and the caller's criteria reference. Transition length
+ * describes crossfall rotation about the supplied width, not a spiral layout.
  */
-export interface SuperelevationResult {
-  eDesign: number;
-  eMax: number;
-  transitionLength: number;
-  rate: number;
-  table: SuperelevationRow[];
-}
+export type SuperelevationResult = DeclaredSuperelevationResult;
 
-export interface SuperelevationRow {
-  chainageOffset: number;
-  eApplied: number;
-  rotation: 'left' | 'right' | 'both';
-}
-
-/**
- * Calculate superelevation for a curve
- * 
- * Formula: e = V²/(225R) - f (where f = 0.01 minimum normal crown)
- * Reference: RDM 1.1 Equation 3.1
- */
 export function superelevationCalc(input: SuperelevationInput): SuperelevationResult {
-  const parsed = SuperelevationSchema.parse(input);
-  const { R, V, eMax, transitionLength } = parsed;
-
-  // RDM 1.1 formula: e = V²/(225R) - 0.01
-  const e = (V * V) / (225 * R) - 0.01;
-  const eDesign = Math.min(Math.max(e, 0), eMax);
-
-  // KeRRA minimum transition length: L = 0.6V²/R (minimum 30m)
-  const L = transitionLength || Math.max(0.6 * (V * V) / R, 30);
-  
-  const rate = eDesign / L;
-
-  // Generate transition table
-  const table: SuperelevationRow[] = [];
-  const steps = 10;
-  for (let i = 0; i <= steps; i++) {
-    const progress = i / steps;
-    table.push({
-      chainageOffset: parseFloat((progress * L).toFixed(2)),
-      eApplied: parseFloat((eDesign * progress * 100).toFixed(2)),
-      rotation: 'both'
-    });
-  }
-
-  return {
-    eDesign: parseFloat((eDesign * 100).toFixed(2)),
-    eMax: parseFloat((eMax * 100).toFixed(2)),
-    transitionLength: parseFloat(L.toFixed(2)),
-    rate: parseFloat((rate * 100).toFixed(4)),
-    table
-  };
+  return superelevationDesign(SuperelevationSchema.parse(input));
 }
 
 /**
  * Cross-Section Volume Calculation
  * 
  * Computes earthwork volumes using:
- * - Prismoidal method (more accurate, RDM 1.1 preferred)
- * - End-area method (simpler, acceptable for preliminary estimates)
- * 
- * Reference: RDM 1.1 Volume 3, Chapter 2
+ * - Prismoidal method with supplied middle sections
+ * - Average end-area method; linear signed-area split at cut/fill transitions
  * 
  * @param input - Cross-section areas and station interval
  * @returns Volume table with cut/fill per station
@@ -398,6 +264,7 @@ export interface CrossSectionVolumeResult {
   netVolume: number;
   isBalanced: boolean;
   volumeTable: VolumeRow[];
+  calculationNotes: string[];
 }
 
 export interface VolumeRow {
@@ -408,31 +275,58 @@ export interface VolumeRow {
   fillVolume: number;
   cumulativeCut: number;
   cumulativeFill: number;
+  /** A Simpson group is reported at its end row; its middle row has no independent volume. */
+  methodApplied: 'origin' | 'midsection' | 'prismoidal' | 'end-area' | 'end-area-zero-crossing';
+  spanM: number;
 }
 
 export function crossSectionVolume(input: CrossSectionVolumeInput): CrossSectionVolumeResult {
   const parsed = CrossSectionVolumeSchema.parse(input);
   const { areas, stationInterval, method } = parsed;
 
-  // Precompute per-station incremental volumes
-  const stationVolumes: number[] = new Array<number>(areas.length).fill(0);
+  const segments = areas.map(() => ({
+    cut: 0, fill: 0, spanM: 0, methodApplied: 'origin' as VolumeRow['methodApplied'],
+  }));
+  let usedCrossing = false;
+  let usedEndArea = false;
 
-  if (method === 'prismoidal' && areas.length >= 3) {
-    // Simpson's 1/3 rule for groups of 3 stations (2 intervals each)
-    // V = (2d/3) × (A[i] + 4·A[i+1] + A[i+2])
-    let i = 0;
-    while (i + 2 < areas.length) {
-      stationVolumes[i + 2] = (2 * stationInterval / 3) * (areas[i] + 4 * areas[i + 1] + areas[i + 2]);
-      i += 2;
+  const integratePair = (end: number) => {
+    const a = areas[end - 1];
+    const b = areas[end];
+    let cut = 0;
+    let fill = 0;
+    const crosses = (a > 0 && b < 0) || (a < 0 && b > 0);
+    if (crosses) {
+      // Signed-area input cannot describe mixed cut/fill at one section.
+      // Assume linear area variation between these wholly cut/fill sections.
+      const firstLength = stationInterval * (Math.abs(a) / (Math.abs(a) + Math.abs(b)));
+      const firstVolume = Math.abs(a) * firstLength / 2;
+      const secondVolume = Math.abs(b) * (stationInterval - firstLength) / 2;
+      cut = a > 0 ? firstVolume : secondVolume;
+      fill = a < 0 ? firstVolume : secondVolume;
+      usedCrossing = true;
+    } else {
+      const volume = endAreaVolume(a, b, stationInterval);
+      cut = Math.max(0, volume);
+      fill = Math.max(0, -volume);
     }
-    // Remaining pair: fall back to end-area
-    if (i + 1 < areas.length) {
-      stationVolumes[i + 1] = (stationInterval / 2) * (areas[i] + areas[i + 1]);
-    }
-  } else {
-    // End-area method (or prismoidal with < 3 stations)
-    for (let i = 1; i < areas.length; i++) {
-      stationVolumes[i] = (stationInterval / 2) * (areas[i - 1] + areas[i]);
+    segments[end] = { cut, fill, spanM: stationInterval, methodApplied: crosses ? 'end-area-zero-crossing' : 'end-area' };
+    usedEndArea = true;
+  };
+
+  let start = 0;
+  while (start < areas.length - 1) {
+    const group = areas.slice(start, start + 3);
+    const sameSign = group.every(area => area >= 0) || group.every(area => area <= 0);
+    if (method === 'prismoidal' && group.length === 3 && sameSign) {
+      // L spans TWO equally spaced intervals: L/6 = d/3.
+      const volume = prismoidalVolumeFromMidSection(group[0], group[1], group[2], 2 * stationInterval);
+      segments[start + 1] = { cut: 0, fill: 0, spanM: 0, methodApplied: 'midsection' };
+      segments[start + 2] = { cut: Math.max(0, volume), fill: Math.max(0, -volume), spanM: 2 * stationInterval, methodApplied: 'prismoidal' };
+      start += 2;
+    } else {
+      integratePair(start + 1);
+      start += 1;
     }
   }
 
@@ -446,12 +340,13 @@ export function crossSectionVolume(input: CrossSectionVolumeInput): CrossSection
     const cutArea = currentArea > 0 ? currentArea : 0;
     const fillArea = currentArea < 0 ? Math.abs(currentArea) : 0;
 
-    const vol = stationVolumes[i];
-    const cutVolume = vol > 0 ? vol : 0;
-    const fillVolume = vol < 0 ? Math.abs(vol) : 0;
+    const { cut: cutVolume, fill: fillVolume, methodApplied, spanM } = segments[i];
 
     cumulativeCut += cutVolume;
     cumulativeFill += fillVolume;
+    if (![cutVolume, fillVolume, cumulativeCut, cumulativeFill].every(Number.isFinite)) {
+      throw new z.ZodError([{ code: z.ZodIssueCode.custom, path: ['areas'], message: 'Areas and interval produce a non-finite volume. Check their magnitude and units.' }]);
+    }
 
     volumeTable.push({
       station,
@@ -460,7 +355,9 @@ export function crossSectionVolume(input: CrossSectionVolumeInput): CrossSection
       cutVolume: parseFloat(cutVolume.toFixed(2)),
       fillVolume: parseFloat(fillVolume.toFixed(2)),
       cumulativeCut: parseFloat(cumulativeCut.toFixed(2)),
-      cumulativeFill: parseFloat(cumulativeFill.toFixed(2))
+      cumulativeFill: parseFloat(cumulativeFill.toFixed(2)),
+      methodApplied,
+      spanM,
     });
   }
 
@@ -473,8 +370,15 @@ export function crossSectionVolume(input: CrossSectionVolumeInput): CrossSection
     totalCut: parseFloat(totalCut.toFixed(2)),
     totalFill: parseFloat(totalFill.toFixed(2)),
     netVolume: parseFloat(netVolume.toFixed(2)),
-    isBalanced: Math.abs(netVolume) < totalCut * 0.05,
-    volumeTable
+    isBalanced: Math.abs(netVolume) <= Number.EPSILON * Math.max(1, totalCut, totalFill) * 8,
+    volumeTable,
+    calculationNotes: [
+      'Signed areas represent wholly cut or wholly fill sections; a net area is insufficient for mixed cross-sections.',
+      'Geometric quantities only. Shrink/swell, material classification, alignment curvature and construction approval are not assessed.',
+      ...(method === 'prismoidal' ? ['Prismoidal groups use three equally spaced supplied sections, spanning two intervals. Group quantities are reported at the end section; the middle section is not an independent volume.'] : []),
+      ...(method === 'prismoidal' && usedEndArea ? ['Intervals without a same-sign three-section group use average end-area.'] : []),
+      ...(usedCrossing ? ['Cut/fill transitions use a linearly interpolated zero-area section and separate triangular volumes; survey additional sections to confirm the transition.'] : []),
+    ],
   };
 }
 
@@ -511,12 +415,14 @@ export interface MassHaulPoint {
 export function massHaulDiagram(input: MassHaulInput): MassHaulResult {
   const parsed = MassHaulSchema.parse(input);
   const { cumulativeVolumes, stationInterval } = parsed;
+  const stations = parsed.stations ?? cumulativeVolumes.map((_, i) => i * stationInterval);
 
   const cumulative: number[] = [];
   let running = 0;
 
   for (const vol of cumulativeVolumes) {
     running += vol;
+    if (!Number.isFinite(running)) throw new RangeError('Mass-haul accumulation must remain finite.');
     cumulative.push(running);
   }
 
@@ -528,7 +434,8 @@ export function massHaulDiagram(input: MassHaulInput): MassHaulResult {
   for (let i = 1; i < cumulative.length; i++) {
     if ((cumulative[i - 1] < 0 && cumulative[i] >= 0) || 
         (cumulative[i - 1] > 0 && cumulative[i] <= 0)) {
-      balancePoint = i * stationInterval;
+      const fraction = Math.abs(cumulative[i - 1]) / (Math.abs(cumulative[i - 1]) + Math.abs(cumulative[i]));
+      balancePoint = stations[i - 1] + fraction * (stations[i] - stations[i - 1]);
       break;
     }
   }
@@ -536,15 +443,19 @@ export function massHaulDiagram(input: MassHaulInput): MassHaulResult {
   // Calculate haul distance (area under cumulative curve)
   let haulDistance = 0;
   for (let i = 1; i < cumulative.length; i++) {
-    const avgVol = (cumulative[i] + cumulative[i - 1]) / 2;
-    haulDistance += Math.abs(avgVol) * stationInterval;
+    const a = cumulative[i - 1], b = cumulative[i];
+    const span = stations[i] - stations[i - 1];
+    if (a * b < 0) {
+      const fraction = Math.abs(a) / (Math.abs(a) + Math.abs(b));
+      haulDistance += span * (Math.abs(a) * fraction + Math.abs(b) * (1 - fraction)) / 2;
+    } else haulDistance += (Math.abs(a) + Math.abs(b)) * span / 2;
   }
 
   // Simplified overhaul calculation
   const overhaulDistance = Math.abs(maxDeficit) * stationInterval * 0.5;
 
   const diagram: MassHaulPoint[] = cumulativeVolumes.map((vol, i) => ({
-    station: i * stationInterval,
+    station: stations[i],
     volume: vol,
     cumulative: cumulative[i],
     zone: vol > 0 ? 'cut' : vol < 0 ? 'fill' : 'balance'

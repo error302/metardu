@@ -1,6 +1,8 @@
-﻿'use client';
+'use client';
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useSession } from 'next-auth/react'
+import { z } from 'zod'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { BoundarySelectorMap } from '@/components/project/BoundarySelectorMap'
@@ -9,28 +11,64 @@ import { useCountry, ALL_COUNTRIES } from '@/lib/country'
 import type { SurveyingCountry } from '@/lib/country'
 import { SURVEY_TYPE_LABELS, SurveyType } from '@/types/project'
 import type { ProjectType } from '@/types/scheme'
-import { Landmark, Route, Mountain } from 'lucide-react'
+import { Landmark, Route, Mountain, MapPinned, ChevronDown } from 'lucide-react'
+import { createProjectSchema } from '@/lib/validation/projectCreation'
+import { siteReconnaissanceDrawing } from '@/lib/validation/mapDrawing'
 import { markOnboardingStepComplete } from '@/components/shared/OnboardingChecklist'
 
+const recentClientsSchema = z.object({ data: z.array(z.object({ client_name: z.string().nullable().optional() })).max(50) })
+
 export default function NewProjectPage() {
+  const { data: session } = useSession()
   const { country: defaultCountry, setCountry: setContextCountry } = useCountry()
   const router = useRouter()
 
   const [name, setName] = useState('')
   const [location, setLocation] = useState('')
-  const [selectedCountry, setSelectedCountry] = useState<SurveyingCountry>(defaultCountry)
-  const [utmZone, setUtmZone] = useState(() => {
-    const c = ALL_COUNTRIES.find((c) => c.id === defaultCountry)
-    return c?.id === 'us' ? '17' : c?.id === 'uk' ? '30' : c?.id === 'australia' ? '51' : '37'
-  })
-  const [hemisphere, setHemisphere] = useState<'N' | 'S'>('S')
+  const [countryOverride, setSelectedCountry] = useState<SurveyingCountry | null>(null)
+  const selectedCountry = countryOverride ?? defaultCountry
+  const [datum, setDatum] = useState('')
+  const [utmZone, setUtmZone] = useState('')
+  const [hemisphere, setHemisphere] = useState<'N' | 'S' | ''>('')
+  const [zoneSuggestion, setZoneSuggestion] = useState('')
   const [surveyType, setSurveyType] = useState<SurveyType>('topographic')
   const [clientName, setClientName] = useState('')
-  const [surveyorName, setSurveyorName] = useState('')
+  const [surveyorName, setSurveyorName] = useState<string | null>(null)
+  const effectiveSurveyorName = surveyorName ?? session?.user?.name ?? ''
+  const [recentClients, setRecentClients] = useState<string[]>([])
+  const [clientsStatus, setClientsStatus] = useState<'idle' | 'loading' | 'loaded' | 'failed'>('idle')
+  const clientsRequest = useRef<AbortController | null>(null)
+  const [showSketch, setShowSketch] = useState(false)
+  const [sketchOpened, setSketchOpened] = useState(false)
+  useEffect(() => () => clientsRequest.current?.abort(), [])
+
+  const loadPreviousClients = async () => {
+    if (clientsStatus === 'loading' || clientsStatus === 'loaded') return
+    clientsRequest.current?.abort()
+    const request = new AbortController()
+    clientsRequest.current = request
+    setClientsStatus('loading')
+    try {
+      const response = await fetch('/api/projects?limit=50', { cache: 'no-store', credentials: 'same-origin', signal: request.signal })
+      if (!response.ok) throw new Error('Previous clients unavailable')
+      const parsed = recentClientsSchema.parse(await response.json())
+      if (request.signal.aborted) return
+      const names = new Map<string, string>()
+      for (const project of parsed.data) {
+        const client = project.client_name?.trim()
+        if (client && !names.has(client.toLocaleLowerCase())) names.set(client.toLocaleLowerCase(), client)
+      }
+      setRecentClients([...names.values()])
+      setClientsStatus('loaded')
+    } catch {
+      if (!request.signal.aborted) setClientsStatus('failed')
+    }
+  }
   const [error, setError] = useState('')
+  const [planLimitReached, setPlanLimitReached] = useState(false)
   const [loading, setLoading] = useState(false)
   const [detecting, setDetecting] = useState(false)
-  
+
   const [polygonCoordinates, setPolygonCoordinates] = useState<number[][]>([])
   const [estimatedArea, setEstimatedArea] = useState<number | null>(null)
 
@@ -43,20 +81,7 @@ export default function NewProjectPage() {
   const [plannedParcels, setPlannedParcels] = useState('')
   const [adjudicationSection, setAdjudicationSection] = useState('')
 
-  const handleCountryChange = (newCountry: SurveyingCountry) => {
-    setSelectedCountry(newCountry)
-    const zoneMap: Partial<Record<SurveyingCountry, [string, 'N' | 'S']>> = {
-      us: ['17', 'N'], uk: ['30', 'N'], australia: ['51', 'S'],
-      new_zealand: ['59', 'S'], south_africa: ['35', 'S'],
-      bahrain: ['39', 'N'], nigeria: ['31', 'N'], ghana: ['30', 'N'],
-      tanzania: ['37', 'S'], uganda: ['36', 'N'], india: ['44', 'N'],
-      indonesia: ['48', 'S'], brazil: ['23', 'S'],
-      saudi_arabia: ['39', 'N'], oman: ['40', 'N'], uae: ['40', 'N'],
-    }
-    const [zone, hemi] = zoneMap[newCountry] || ['37', 'S']
-    setUtmZone(zone)
-    setHemisphere(hemi)
-  }
+  const handleCountryChange = (newCountry: SurveyingCountry) => { setSelectedCountry(newCountry) }
 
   const detectZoneFromGPS = () => {
     if (!navigator.geolocation) { setError('GPS not supported'); return }
@@ -66,26 +91,17 @@ export default function NewProjectPage() {
         const { zone, hemisphere: hem, description } = getUTMZoneFromLatLng(pos.coords.latitude, pos.coords.longitude)
         setUtmZone(String(zone)); setHemisphere(hem as 'N' | 'S')
         setDetecting(false)
-        setError(`Detected: Zone ${zone}${hem} â€” ${description}`)
+        setError(`Detected: Zone ${zone}${hem} — ${description}`)
         setTimeout(() => setError(''), 5000)
       },
       () => { setDetecting(false); setError('Could not get location. Check GPS permissions.') }
     )
   }
 
-  const datumLabels: Record<SurveyingCountry, string> = {
-    kenya: 'ARC1960', uganda: 'ARC1960', tanzania: 'ARC1960',
-    nigeria: 'Minna', ghana: 'Gold Coast 1920', south_africa: 'Hartebeesthoek94',
-    bahrain: 'Ain Al-Abd 1970', saudi_arabia: 'IGM 1969', oman: 'OTM / GRS80',
-    uae: 'NAD83(CSRS)', new_zealand: 'NZGD2000', us: 'NAD83(2011)',
-    uk: 'OSGB36', australia: 'GDA2020', india: 'WGS84', indonesia: 'WGS84',
-    brazil: 'WGS84', rwanda: 'ARC1960', burundi: 'ARC1960',
-    south_sudan: 'ARC1960', zambia: 'ARC1960', other: 'WGS84',
-  }
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
+    setPlanLimitReached(false)
     setLoading(true)
 
     try {
@@ -93,15 +109,14 @@ export default function NewProjectPage() {
         name,
         survey_type: surveyType,
         location,
-        utm_zone: parseInt(utmZone) || 37,
-        hemisphere,
+        utm_zone: datum ? Number(utmZone) : null,
+        hemisphere: datum ? hemisphere || null : null,
         project_type: projectType,
         client_name: clientName || undefined,
-        surveyor_name: surveyorName || undefined,
+        surveyor_name: effectiveSurveyorName || undefined,
         country: selectedCountry,
-        datum: datumLabels[selectedCountry],
-        boundary: polygonCoordinates.length > 0 ? { type: 'Polygon', coordinates: [polygonCoordinates] } : undefined,
-        area_sqm: estimatedArea || undefined,
+        datum: datum || null,
+        boundary_data: siteReconnaissanceDrawing(polygonCoordinates, estimatedArea),
       }
 
       if (projectType === 'scheme') {
@@ -115,15 +130,19 @@ export default function NewProjectPage() {
         })
       }
 
+      const declaration = createProjectSchema.safeParse(payload)
+      if (!declaration.success) throw new Error(declaration.error.issues[0]?.message || 'Review the project reference')
+
       const res = await fetch('/api/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       })
 
-      const json = (await res.json()) as { error?: string; data?: { id: string } }
+      const json = (await res.json()) as { error?: string; code?: string; data?: { id: string } }
 
       if (!res.ok) {
+        setPlanLimitReached(res.status === 402 && json.code === 'PLAN_LIMIT_REACHED')
         setError(json.error || 'Failed to create project')
         setLoading(false)
         return
@@ -131,28 +150,26 @@ export default function NewProjectPage() {
 
       const project = json.data
       if (!project) {
-        setError('Failed to create project â€” missing response data')
+        setError('Failed to create project — missing response data')
         setLoading(false)
         return
       }
       setContextCountry(selectedCountry)
-
-      // Tick the onboarding checklist â€” the project now exists.
+      // Tick the onboarding checklist — the project now exists.
       markOnboardingStepComplete('create-project')
 
-      // Land in the survey workspace, not back on the dashboard.
+      // Land in the project workspace, not back on the dashboard.
       if (projectType === 'scheme') {
         router.push(`/project/${project.id}/scheme`)
       } else {
-        router.push(`/survey/${project.id}`)
+        router.push(`/project/${project.id}`)
       }
     } catch (err: unknown) {
-      setError((err as Error).message || 'Network error â€” please try again')
+      setError((err as Error).message || 'Network error — please try again')
       setLoading(false)
     }
   }
 
-  const currentCountry = ALL_COUNTRIES.find((c) => c.id === selectedCountry)
   const inputClass = 'w-full px-4 py-3 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:border-[var(--accent)] focus:ring-1 focus:ring-[var(--accent)] focus:outline-none transition-colors text-sm'
   const labelClass = 'block text-sm font-medium text-[var(--text-secondary)] mb-1.5'
 
@@ -173,7 +190,7 @@ export default function NewProjectPage() {
 
         {/* Breadcrumb */}
         <div className="flex items-center gap-2 text-sm text-[var(--text-muted)] mb-6">
-          <Link href="/dashboard" className="hover:text-[var(--accent)] transition-colors">Dashboard</Link>
+          <Link href="/projects" className="hover:text-[var(--accent)] transition-colors">Projects</Link>
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
           </svg>
@@ -186,7 +203,7 @@ export default function NewProjectPage() {
 
           {/* 1-Click Survey Type Presets */}
           <div className="mt-4 p-4 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-xl">
-            <span className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider block mb-2">âš¡ 1-Click Survey Presets</span>
+            <span className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider block mb-2">Project templates</span>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
                 type="button"
@@ -198,20 +215,20 @@ export default function NewProjectPage() {
                 className="px-3 py-2 text-xs font-medium bg-cyan-500/10 text-cyan-400 border border-cyan-500/30 rounded-lg hover:bg-cyan-500/20 text-left transition"
               >
                 <Landmark className="w-3.5 h-3.5 inline mr-1 -mt-0.5" /> <strong>Cadastral Subdivision</strong>
-                <span className="block text-[10px] opacity-70 mt-0.5">Cap 299, Beacon tables, Mutation export</span>
+                <span className="block text-[10px] opacity-70 mt-0.5">Parcel layout, areas and review</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => {
                   setSurveyType('engineering')
-                  setProjectType('medium')
+                  setProjectType('small')
                   setName(name || 'Road Corridor Alignment')
                 }}
                 className="px-3 py-2 text-xs font-medium bg-amber-500/10 text-amber-400 border border-amber-500/30 rounded-lg hover:bg-amber-500/20 text-left transition"
               >
 <Route className="w-3.5 h-3.5 inline mr-1 -mt-0.5" /> <strong>Road Engineering</strong>
-                <span className="block text-[10px] opacity-70 mt-0.5">RDM 1.3 Curves, Cross-sections, Chainage</span>
+                <span className="block text-[10px] opacity-70 mt-0.5">Alignment, profiles and sections</span>
               </button>
 
               <button
@@ -237,7 +254,10 @@ export default function NewProjectPage() {
               ? 'bg-green-900/20 border-green-500/30 text-green-400'
               : 'bg-red-900/20 border-red-500/30 text-red-400'
           }`}>
-            {error}
+            <div>
+              <p>{error}</p>
+              {planLimitReached && <Link href="/pricing" className="mt-2 inline-block font-semibold underline underline-offset-2">Compare plans for more projects</Link>}
+            </div>
           </div>
         )}
 
@@ -285,27 +305,6 @@ export default function NewProjectPage() {
             <input id="project-name" type="text" value={name} onChange={e => setName(e.target.value)}
               className={inputClass} required
               placeholder={projectType === 'scheme' ? 'e.g., Mwavumbo Ward Cadastral Subdivision' : 'e.g., Karen Estate Boundary Survey'} />
-          </div>
-
-          {/* Interactive Boundary Selector */}
-          <div>
-            <div className={labelClass}>Project Boundary Map</div>
-            <BoundarySelectorMap 
-              className="w-full h-64 mb-2"
-              onBoundaryChange={(coords, area, center) => {
-                setPolygonCoordinates(coords)
-                setEstimatedArea(area)
-                // Auto-detect UTM zone from drawn center
-                const { zone, hemisphere: hem } = getUTMZoneFromLatLng(center[1], center[0])
-                setUtmZone(String(zone))
-                setHemisphere(hem as 'N' | 'S')
-              }}
-            />
-            {estimatedArea && (
-              <p className="text-xs text-green-600 dark:text-green-400">
-                Estimated Area: {(estimatedArea / 10000).toFixed(4)} Hectares ({(estimatedArea / 4046.86).toFixed(4)} Acres)
-              </p>
-            )}
           </div>
 
           {/* Location */}
@@ -359,19 +358,28 @@ export default function NewProjectPage() {
             </div>
           )}
 
+          <div>
+            <label htmlFor="project-datum" className={labelClass}>Horizontal reference</label>
+            <select id="project-datum" value={datum} onChange={event => setDatum(event.target.value)} className={inputClass}>
+              <option value="">Not established — prepare project only</option>
+              <option value="WGS84">WGS 84 / UTM — choose declared zone and hemisphere</option>
+              <option value="ARC1960">Arc 1960 / UTM — choose declared zone and hemisphere</option>
+            </select>
+            <p className="mt-2 text-xs text-[var(--text-secondary)]">Choose from your source records. Country, satellite imagery and browser GPS do not establish the parcel datum. Other grids can be declared in project settings.</p>
+          </div>
           {/* UTM Zone */}
           <div>
-            <label htmlFor="utm-zone" className={labelClass}>UTM Zone (1â€“60)</label>
+            <label htmlFor="utm-zone" className={labelClass}>UTM Zone (1–60)</label>
             <div className="grid grid-cols-2 gap-4">
               <input id="utm-zone" type="number" value={utmZone} onChange={e => setUtmZone(e.target.value)}
-                className={inputClass} min={1} max={60} required />
+                className={inputClass} min={1} max={60} required={Boolean(datum)} placeholder="Enter declared zone" />
               <div className="flex rounded-lg border border-[var(--border-color)] overflow-hidden">
                 {(['N', 'S'] as const).map(h => (
-                  <button key={h} type="button" onClick={() => setHemisphere(h)}
+                  <button key={h} type="button" aria-pressed={hemisphere === h} onClick={() => setHemisphere(h)}
                     className={`flex-1 py-3 text-sm font-medium transition-colors ${
                       hemisphere === h ? 'bg-[var(--accent)] text-black' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}>
-                    {h === 'N' ? <><span className="sm:hidden">N</span><span className="hidden sm:inline">N â€” Northern</span></> : <><span className="sm:hidden">S</span><span className="hidden sm:inline">S â€” Southern</span></>}
+                    {h === 'N' ? <><span className="sm:hidden">N</span><span className="hidden sm:inline">N — Northern</span></> : <><span className="sm:hidden">S</span><span className="hidden sm:inline">S — Southern</span></>}
                   </button>
                 ))}
               </div>
@@ -394,9 +402,9 @@ export default function NewProjectPage() {
                 <option key={c.id} value={c.id}>{c.flag} {c.name}</option>
               ))}
             </select>
-            {currentCountry && (
+            {zoneSuggestion && (
               <div className="mt-2 p-3 bg-[var(--bg-tertiary)] rounded-lg border border-[color-mix(in_srgb,var(--border-color)_50%,transparent)] text-xs text-[var(--text-secondary)]">
-                Datum: <span className="text-[var(--text-primary)]">{datumLabels[selectedCountry]}</span>
+                {zoneSuggestion}
               </div>
             )}
           </div>
@@ -416,18 +424,40 @@ export default function NewProjectPage() {
             <div>
               <label htmlFor="client-name" className={labelClass}>Client Name</label>
               <input id="client-name" type="text" value={clientName} onChange={e => setClientName(e.target.value)}
-                className={inputClass} placeholder="e.g., Kilifi County Government" />
+                className={inputClass} placeholder="Choose a previous client or enter a new name" list="recent-project-clients" autoComplete="off" onFocus={() => { void loadPreviousClients() }} />
+              <datalist id="recent-project-clients">{recentClients.map(client => <option key={client} value={client}>{client}</option>)}</datalist>
+              <p className="mt-1.5 text-xs text-[var(--text-muted)]" role="status">{clientsStatus === 'loading' ? 'Loading previous clients…' : clientsStatus === 'failed' ? 'Previous clients are unavailable. You can still enter a client name.' : 'Suggestions come from your 50 most recent projects.'}</p>
             </div>
             <div>
               <label htmlFor="surveyor-name" className={labelClass}>Surveyor Name</label>
-              <input id="surveyor-name" type="text" value={surveyorName} onChange={e => setSurveyorName(e.target.value)}
+              <input id="surveyor-name" type="text" value={effectiveSurveyorName} onChange={e => setSurveyorName(e.target.value)}
                 className={inputClass} placeholder="Your name or company" />
+              <p className="mt-1.5 text-xs text-[var(--text-muted)]">Filled from your account. Edit it to assign another surveyor.</p>
             </div>
           </div>
 
+          <section className="rounded-lg border border-[var(--border-color)] p-4">
+            <button type="button" aria-expanded={showSketch} aria-controls="site-sketch-panel" onClick={() => { setSketchOpened(true); setShowSketch(value => !value) }} className="flex w-full items-center gap-2 text-left text-sm font-medium text-[var(--text-primary)]">
+              <MapPinned className="h-4 w-4" aria-hidden="true" /> Site sketch (optional)
+              <ChevronDown className={showSketch ? 'ml-auto h-4 w-4 rotate-180' : 'ml-auto h-4 w-4'} aria-hidden="true" />
+            </button>
+            <p className="mt-2 text-xs text-[var(--text-muted)]">Add an approximate site outline if useful. You can create the project and import measured points without drawing one.</p>
+            <div id="site-sketch-panel" hidden={!showSketch}>
+              {sketchOpened && <div className="mt-4">
+                <BoundarySelectorMap className="w-full h-64 mb-2" onBoundaryChange={(coords, area, center) => {
+                  setPolygonCoordinates(coords)
+                  setEstimatedArea(area)
+                  const { zone, hemisphere: hem } = getUTMZoneFromLatLng(center[1], center[0])
+                  setZoneSuggestion('The location suggests UTM ' + zone + hem + '; this does not establish the survey datum or control.')
+                }} />
+                {estimatedArea != null && <p className="text-xs text-[var(--text-secondary)]">Site sketch estimate: {(estimatedArea / 10000).toFixed(4)} hectares ({(estimatedArea / 4046.86).toFixed(4)} acres). This is unverified reconnaissance, not a measured parcel boundary.</p>}
+              </div>}
+            </div>
+          </section>
+
           {/* Actions */}
           <div className="flex items-center gap-3 pt-4 border-t border-[var(--border-color)]">
-            <Link href="/dashboard"
+            <Link href="/projects"
               className="px-5 py-2.5 text-sm text-[var(--text-secondary)] border border-[var(--border-color)] rounded-lg hover:border-[var(--border-hover)] transition-colors">
               Cancel
             </Link>

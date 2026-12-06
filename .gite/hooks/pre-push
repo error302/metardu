@@ -10,7 +10,7 @@
 #   SKIP_PRE_PUSH_TESTS=1 git push # keep lint+types+secrets, skip tests
 #
 # Design notes:
-# - Runs only on the commits actually being pushed (origin/main..HEAD),
+# - Runs only on the commits actually being pushed (the remote ref from Git),
 #   so it stays fast on feature branches.
 # - Time-boxes itself (default 300s) — a hook that hangs is a hook that
 #   gets deleted out of spite.
@@ -31,48 +31,122 @@ if [[ "${CI:-}" == "true" ]]; then
   exit 0  # CI runs its own full gates; never nest hooks inside them
 fi
 
-# Remote ref to diff against: the default branch tracking ref if it exists,
-# otherwise HEAD~ so a single-commit branch still checks something.
-BASE_REF="origin/main"
-if ! git rev-parse --verify --quiet "$BASE_REF" >/dev/null 2>&1; then
-  BASE_REF="HEAD~1"
+ZERO_SHA="0000000000000000000000000000000000000000"
+PUSH_BASES=()
+PUSH_TARGETS=()
+CHANGED_FILES=""
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [[ -n "${local_sha:-}" && "$local_sha" != "$ZERO_SHA" ]] || continue
+  if [[ "${remote_sha:-$ZERO_SHA}" != "$ZERO_SHA" ]]; then
+    base_ref="$remote_sha"
+  else
+    base_ref="origin/main"
+    if ! git rev-parse --verify --quiet "$base_ref" >/dev/null 2>&1; then
+      base_ref="${local_sha}~1"
+    fi
+  fi
+
+  PUSH_BASES+=("$base_ref")
+  PUSH_TARGETS+=("$local_sha")
+  changed=$(git diff --name-only --diff-filter=ACMRT "$base_ref"..."$local_sha" -- '*.ts' '*.tsx' 2>/dev/null || true)
+  if [[ -n "$changed" ]]; then
+    CHANGED_FILES="${CHANGED_FILES:+$CHANGED_FILES$'\n'}$changed"
+  fi
+done
+
+# Git also invokes this hook when the remote is already synchronized (or only
+# deletions are requested). There are no new commits in that invocation. Keep
+# the manual fallback below, but never invent an origin/main range for Git.
+if [[ "${#PUSH_TARGETS[@]}" -eq 0 && "$#" -ge 2 ]]; then
+  echo "pre-push: no refs to push — no new commits to validate."
+  exit 0
 fi
 
-CHANGED_FILES=$(git diff --name-only --diff-filter=ACMRT "$BASE_REF"...HEAD -- '*.ts' '*.tsx' 2>/dev/null || true)
+# Support direct local invocation without Git's pre-push ref input.
+if [[ "${#PUSH_TARGETS[@]}" -eq 0 ]]; then
+  BASE_REF="origin/main"
+  if ! git rev-parse --verify --quiet "$BASE_REF" >/dev/null 2>&1; then
+    BASE_REF="HEAD~1"
+  fi
+  PUSH_BASES+=("$BASE_REF")
+  PUSH_TARGETS+=("HEAD")
+  CHANGED_FILES=$(git diff --name-only --diff-filter=ACMRT "$BASE_REF"...HEAD -- '*.ts' '*.tsx' 2>/dev/null || true)
+fi
+
+BASE_REF="${PUSH_BASES[0]}"
+fail() { REASON="$1"; }
+trap 'if [[ -n "$REASON" ]]; then echo "pre-push: BLOCKED — $REASON" >&2; echo "(fix and re-push, or SKIP_PRE_PUSH=1 in a genuine emergency)" >&2; exit 1; fi' EXIT
+
+# --- 0. Security, Migration Immutability & Schema Drift Gates ----------------
+echo "pre-push: security & bug invariant gate ..."
+if ! timeout "$TIMEBOX" node scripts/security-and-bug-gate.mjs; then
+  fail "security-and-bug-gate failed"
+fi
+
+echo "pre-push: schema-drift gate ..."
+if ! timeout "$TIMEBOX" node scripts/schema-drift-gate.mjs; then
+  fail "schema-drift-gate failed"
+fi
+
 if [[ -z "$CHANGED_FILES" ]]; then
   echo "pre-push: no TS/TSX changes in push range ($BASE_REF..HEAD) — done."
   exit 0
 fi
 
-fail() { REASON="$1"; }
-trap 'if [[ -n "$REASON" ]]; then echo "pre-push: BLOCKED — $REASON" >&2; echo "(fix and re-push, or SKIP_PRE_PUSH=1 in a genuine emergency)" >&2; exit 1; fi' EXIT
+run_jest_batches() {
+  local -a batch=()
+  local file
+  while IFS= read -r file; do
+    [[ -n "$file" ]] || continue
+    batch+=("$file")
+    if (( ${#batch[@]} >= 75 )); then
+      timeout "$TIMEBOX" npx jest --maxWorkers="${JEST_MAX_WORKERS:-2}" --findRelatedTests --passWithNoTests "${batch[@]}" || return 1
+      batch=()
+    fi
+  done <<< "$CHANGED_FILES"
 
-# --- 1. Types ----------------------------------------------------------------
-if [[ -f tsconfig.json ]]; then
-  echo "pre-push: tsc --noEmit ..."
-  if ! timeout "$TIMEBOX" npx tsc --noEmit; then
-    fail "typecheck failed (an interim commit shipped 5 of these to main once — never again)"
+  if (( ${#batch[@]} > 0 )); then
+    timeout "$TIMEBOX" npx jest --maxWorkers="${JEST_MAX_WORKERS:-2}" --findRelatedTests --passWithNoTests "${batch[@]}"
   fi
+}
+
+# --- 1. Types (App + Tests) & API Row-Typing ---------------------------------
+if [[ -f tsconfig.json ]]; then
+  echo "pre-push: tsc --noEmit (app + tests) ..."
+  if ! timeout "$TIMEBOX" npx tsc --noEmit; then
+    fail "app typecheck failed (an interim commit shipped 5 of these to main once — never again)"
+  fi
+  if [[ -f tsconfig.tests.json ]] && ! timeout "$TIMEBOX" npx tsc --noEmit --project tsconfig.tests.json; then
+    fail "test typecheck (tsconfig.tests.json) failed"
+  fi
+fi
+
+echo "pre-push: api-row-sweep on changed routes ..."
+if ! timeout "$TIMEBOX" node scripts/api-row-sweep.mjs --check "$BASE_REF" --paths-from-changed; then
+  fail "api-row-sweep failed on changed routes"
 fi
 
 # --- 2. Lint (changed files only — fast enough to always run) ----------------
 echo "pre-push: eslint on changed files ..."
-if ! timeout "$TIMEBOX" npx eslint $CHANGED_FILES; then
+if ! timeout "$TIMEBOX" node scripts/lint-changed-files.mjs <<< "$CHANGED_FILES"; then
   fail "eslint failed on changed files"
 fi
 
 # --- 3. Secrets ---------------------------------------------------------------
 if command -v gitleaks >/dev/null 2>&1; then
   echo "pre-push: gitleaks on pushed commits ..."
-  # Exit codes: 0 clean, 1 leaks found, anything else = tool error.
-  timeout "$TIMEBOX" gitleaks git --config .gitleaks.toml \
-    --log-opts="$BASE_REF..HEAD" --redact -v >/dev/null 2>&1
-  status=$?
-  if [[ "$status" == "1" ]]; then
-    fail "gitleaks found a secret in $BASE_REF..HEAD (C-01 shipped twice — rotate, then re-push)"
-  elif [[ "$status" != "0" ]]; then
-    echo "pre-push: gitleaks exited $status (tool error) — not blocking on this."
-  fi
+  for i in "${!PUSH_BASES[@]}"; do
+    # Exit codes: 0 clean, 1 leaks found, anything else = tool error.
+    timeout "$TIMEBOX" gitleaks git --config .gitleaks.toml \
+      --log-opts="${PUSH_BASES[$i]}..${PUSH_TARGETS[$i]}" --redact -v >/dev/null 2>&1
+    status=$?
+    if [[ "$status" == "1" ]]; then
+      fail "gitleaks found a secret in ${PUSH_BASES[$i]}..${PUSH_TARGETS[$i]} (C-01 shipped twice — rotate, then re-push)"
+    elif [[ "$status" != "0" ]]; then
+      echo "pre-push: gitleaks exited $status (tool error) — not blocking on this."
+    fi
+  done
 else
   echo "pre-push: gitleaks not installed — skipping local secret scan."
   echo "          install: brew install gitleaks  (or: go install github.com/gitleaks/gitleaks/v8@latest)"
@@ -93,7 +167,8 @@ if [[ "${SKIP_PRE_PUSH_TESTS:-}" != "1" ]]; then
     fi
   elif grep -q '"jest"' package.json 2>/dev/null; then
     echo "pre-push: jest changed-files tests ..."
-    if ! timeout "$TIMEBOX" npx jest --findRelatedTests --passWithNoTests $CHANGED_FILES; then
+    # Keep each invocation below Windows' process argument limit on broad changes.
+    if ! run_jest_batches; then
       fail "jest failed"
     fi
   else
@@ -101,4 +176,6 @@ if [[ "${SKIP_PRE_PUSH_TESTS:-}" != "1" ]]; then
   fi
 fi
 
-echo "pre-push: all local gates passed ✓"
+if [[ -z "$REASON" ]]; then
+  echo "pre-push: all local gates passed ✓"
+fi

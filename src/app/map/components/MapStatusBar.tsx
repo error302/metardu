@@ -1,83 +1,81 @@
 'use client'
-/**
- * MapStatusBar — Bottom coordinate bar overlay
- *
- * Now reads state from MapReactContext via useMapContext().
- * Shows live mouse coordinates in both Lon/Lat and EPSG:21037 (E/N).
- * Responsive: hides E/N on mobile, adjusts font sizes.
- */
 
-import React, { memo, useState, useEffect } from 'react'
-import { WifiOff } from 'lucide-react'
+import { memo, useState, useEffect } from 'react'
 import { useMapContext } from '@/app/map/MapReactContext'
+import { describeCrs } from '@/lib/spatial/projectCrs'
 
 export const MapStatusBar = memo(function MapStatusBar() {
-  const { mouseCoord, dragHint, isMobile, projectCount } = useMapContext()
+  const { mouseCoord, projectCount, currentSurveyCrs, gpsTracking, gpsPos, schemeProjectId } = useMapContext()
   const [isOnline, setIsOnline] = useState(true)
-
+  const [activeProjectName, setActiveProjectName] = useState<string | null>(null)
   useEffect(() => {
-    if (typeof window === 'undefined') return
     setIsOnline(navigator.onLine)
-    const handleOnline = () => setIsOnline(true)
-    const handleOffline = () => setIsOnline(false)
-
-    window.addEventListener('online', handleOnline)
-    window.addEventListener('offline', handleOffline)
-    return () => {
-      window.removeEventListener('online', handleOnline)
-      window.removeEventListener('offline', handleOffline)
-    }
+    const online = () => setIsOnline(true)
+    const offline = () => setIsOnline(false)
+    window.addEventListener('online', online)
+    window.addEventListener('offline', offline)
+    return () => { window.removeEventListener('online', online); window.removeEventListener('offline', offline) }
   }, [])
 
+  // The active project name is authoritative from the project record, not
+  // inferred from the URL. A failed lookup leaves the id visible so the
+  // surveyor still knows which project the map is writing into.
+  useEffect(() => {
+    if (!schemeProjectId) { setActiveProjectName(null); return }
+    let cancelled = false
+    fetch(`/api/project/${encodeURIComponent(schemeProjectId)}`)
+      .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
+      .then((payload: unknown) => {
+        if (cancelled) return
+        const name = (payload as { data?: { name?: unknown } })?.data?.name
+        setActiveProjectName(typeof name === 'string' && name ? name : null)
+      })
+      .catch(() => { if (!cancelled) setActiveProjectName(null) })
+    return () => { cancelled = true }
+  }, [schemeProjectId])
+
+  // Datum and transformation provenance for the active survey CRS. The
+  // registry is the single source of truth; the status bar never infers a
+  // datum from a code.
+  const surveyCrsInfo = currentSurveyCrs ? describeCrs(currentSurveyCrs) : null
+  const surveyLabel = surveyCrsInfo
+    ? `Survey CRS: ${surveyCrsInfo.code} · ${surveyCrsInfo.datum}`
+    : 'Survey CRS: not set'
+  const transformationNote = surveyCrsInfo?.notes
+    ? ` · ${surveyCrsInfo.notes}`
+    : ''
+  const unitsLabel = surveyCrsInfo?.units ?? 'not set'
+  const projectLabel = schemeProjectId
+    ? `Project: ${activeProjectName ?? schemeProjectId}`
+    : 'No project linked'
+
   return (
-    <div className="absolute bottom-0 left-0 right-0 z-10" style={{ bottom: isMobile ? '64px' : '0px' }}>
-      <div className="mx-2 mb-2 h-8 bg-[color-mix(in_srgb,var(--bg-secondary)_95%,transparent)] backdrop-blur-xl border border-[var(--border-color)]/[0.06] rounded-lg flex items-center justify-between px-2 md:px-3 overflow-x-auto">
-        {/* Coordinates */}
-        <div className="flex items-center gap-1.5 md:gap-3 min-w-0">
-          {mouseCoord ? (
-            <div className="flex items-center gap-1.5 md:gap-3 text-[10px] md:text-[11px] font-mono whitespace-nowrap">
-              <span className="text-[var(--text-muted)]">Lon</span>
-              <span className="text-[var(--text-secondary)] w-[60px] md:w-[76px] text-right">{mouseCoord.lon.toFixed(6)}</span>
-              <span className="text-[var(--text-muted)]">Lat</span>
-              <span className="text-[var(--text-secondary)] w-[60px] md:w-[76px] text-right">{mouseCoord.lat.toFixed(6)}</span>
-              <span className="hidden md:block w-px h-3.5 bg-[var(--bg-card)]/[0.06]" />
-              <span className="text-[var(--accent)]">E</span>
-              <span className="text-[var(--accent)] font-medium w-[64px] md:w-[80px] text-right">{mouseCoord.e.toFixed(1)}</span>
-              <span className="text-[var(--accent)]">N</span>
-              <span className="text-[var(--accent)] font-medium w-[64px] md:w-[80px] text-right">{mouseCoord.n.toFixed(1)}</span>
-              <span className="text-[var(--text-muted)] text-[9px] md:text-[10px]">EPSG:21037</span>
-            </div>
-          ) : (
-            <span className="text-[10px] md:text-[11px] text-[var(--text-muted)]">Move cursor for coordinates</span>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          {/* Offline status indicator */}
-          {!isOnline && (
-            <div className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400">
-              <WifiOff className="w-3 h-3" />
-              <span className="text-[10px] font-semibold whitespace-nowrap">Offline</span>
-            </div>
-          )}
-
-          {/* Project count badge */}
-          {projectCount > 0 && (
-            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] border border-[color-mix(in_srgb,var(--accent)_20%,transparent)]">
-              <div className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] animate-pulse" />
-              <span className="text-[10px] text-[var(--accent)] font-semibold whitespace-nowrap">{projectCount} project{projectCount > 1 ? 's' : ''}</span>
-            </div>
-          )}
-        </div>
+    <footer className="map-status-strip" aria-label="Map status">
+      <div className="map-status-coordinates">
+        {mouseCoord ? <>
+          <span><abbr title="Latitude">Lat</abbr>{mouseCoord.lat.toFixed(6)}°</span>
+          <span><abbr title="Longitude">Lon</abbr>{mouseCoord.lon.toFixed(6)}°</span>
+          {mouseCoord.epsg && mouseCoord.e !== null && mouseCoord.n !== null ? <>
+            <span className="text-[var(--accent)]"><abbr title={`Easting in ${unitsLabel}`}>E</abbr>{mouseCoord.e.toFixed(3)}</span>
+            <span className="text-[var(--accent)]"><abbr title={`Northing in ${unitsLabel}`}>N</abbr>{mouseCoord.n.toFixed(3)}</span>
+          </> : null}
+        </> : <span>Move the pointer for coordinates</span>}
+        <span title={`Survey CRS: ${surveyCrsInfo?.name ?? 'not set'}${transformationNote}`}>
+          {surveyLabel}
+        </span>
+        <span className="hidden lg:inline" title="Display CRS: WGS 84 / Pseudo-Mercator (Web Mercator). Display only — never used for survey mathematics.">
+          Display CRS: EPSG:3857
+        </span>
+        <span title="Units used by the survey CRS for displayed eastings, northings and distances.">{unitsLabel}</span>
+        <span title={schemeProjectId ? `Active project: ${projectLabel}` : 'Capture tools stay disabled until a project is linked.'}>{projectLabel}</span>
       </div>
-
-      {/* Drag-drop hint */}
-      {dragHint && (
-        <div className="text-center mb-1 transition-opacity duration-1000">
-          <span className="text-[10px] text-[var(--text-secondary)] bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] px-3 py-0.5 rounded-full backdrop-blur-sm">
-            Drag &amp; drop GeoJSON, KML, or WKT files onto the map
-          </span>
-        </div>
-      )}
-    </div>
+      <div className="map-device-status">
+        <span title="Browser online/offline state. Field edits are kept locally while offline.">{isOnline ? 'Online' : 'Offline'}</span>
+        <span title={gpsTracking && gpsPos ? 'Device location (browser geolocation). Not an RTK/GNSS solution; satellite count is unavailable because no receiver is connected.' : 'Browser device location does not establish an RTK solution.'}>
+          {gpsTracking ? (gpsPos ? `Device ±${Math.round(gpsPos.accuracy)} m · no GNSS receiver` : 'Locating device…') : 'Device location off'}
+        </span>
+        <span>{projectCount} project{projectCount === 1 ? '' : 's'}</span>
+      </div>
+    </footer>
   )
 })

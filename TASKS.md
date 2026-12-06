@@ -1,0 +1,640 @@
+# METARDU task board
+
+Working task list. Evidence first: each item records what was measured before
+changing anything, and what remains open.
+
+## P1 — Page performance on /map (score 58 → target: fast on normal connections)
+
+Status: diagnosed 2026-11-18. App-side is NOT the bottleneck; the fix is edge
+caching + client connection quality. Items below are ordered by impact.
+
+### Evidence (measured 2026-11-18)
+
+| Measurement | Result | Meaning |
+|---|---|---|
+| `http://127.0.0.1:3000/map` TTFB (5 runs) | **8–10 ms** | The app renders the /map shell in ~10 ms. Server compute is not the problem. |
+| `https://metardu.space/api/public/health` TTFB (3 runs) | 0.6–2.0 s | The Cloudflare edge → cloudflared tunnel → app round trip adds ~0.6–2 s per request on the current connection. |
+| Browser timing breakdown (/map) | TLS 719 ms + other-before-request 665 ms + first-byte 1,196 ms | Matches the tunnel overhead plus a slow client connection (this machine measured 6.6 s TLS to google.com the previous day). |
+| Static JS asset through Cloudflare | 1st fetch `cf-cache-status: MISS` → next fetches `HIT` (Age increments) | Edge caching of immutable `/_next/static/*` works. First visit per region still pulls through the tunnel. |
+| HTML responses (`/login` sampled) | `Cache-Control: private, no-store`, `cf-cache-status: DYNAMIC` | No HTML is edge-cached — including public marketing pages. Middleware's per-request CSP nonce marks every response dynamic. |
+| Query diagnostics | `slowQueries: []` | Database indexes are not the current bottleneck. Most "recommended" indexes already exist (verified in pg_indexes: projects, survey_points, field_photos, project_submissions). No index migration is justified by evidence. |
+| Container memory | metardu-app 543 MiB / 2 GiB | Healthy headroom; not memory-thrashing. |
+| `Uncaught TypeError: Cannot redefine property: ethereum` | Browser console | Caused by a crypto-wallet browser extension injecting `window.ethereum`, not by METARDU code. Re-test in an incognito profile with extensions off. |
+
+### Actions
+
+- [x] Verify app TTFB on localhost (done — 8–10 ms).
+- [x] Verify static-asset edge caching (done — MISS → HIT).
+- [x] Verify DB index recommendations against `pg_indexes` (done — no slow queries, indexes exist; no migration).
+- [x] Rule out container memory pressure (done — 543 MiB / 2 GiB).
+- [ ] **Owner, 2 minutes in the Cloudflare dashboard (Free plan supports this):** add a Cache Rule so public marketing HTML is served from the edge.
+      Zone `metardu.space` → Caching → Cache Rules → Create rule:
+      - Rule name: `public-marketing-html-edge-cache`
+      - When: Hostname equals `metardu.space` AND URI Path in
+        `{"/", "/login", "/register", "/demo", "/pricing"}` OR URI Path starts with `/docs/`
+        AND Cookie `next-auth.session-token` does not exist
+      - Then: Eligible for cache, Edge TTL → Ignore cache-control and use this TTL → 1 day,
+        Browser TTL → 5 minutes.
+      - Signed-in surveyors (session cookie present) bypass the rule, so
+        personalised pages are never cached.
+- [ ] **Owner, 1 minute:** Cloudflare dashboard → Speed → Optimization → enable **Early Hints**.
+      The HTML already contains `preload` links for the JS entry chunks; Early Hints
+      pushes them before the HTML arrives and directly improves FCP/LCP.
+- [ ] Re-run the browser performance sample after the two dashboard changes and
+      record before/after FCP/LCP here.
+- [ ] Optional app-side (only if numbers still miss budget): split the OpenLayers
+      map client chunk further and preload the route chunk for `/map` from the
+      dashboard.
+
+### Honest expectation
+
+100/100 is not a reachable target for a GIS SPA on the current connection:
+TLS 719 ms and the tunnel round trip are charged to the score before the app
+answers (the app itself answers in 10 ms). After the two dashboard changes,
+repeat visits should see edge-served HTML + JS and a materially higher score;
+first-visit-per-region and the connection quality set the floor.
+
+## P2 — NTRIP correction provenance per point (implemented 2026-12-01)
+
+- [x] Correction-session store: `src/lib/gnss/correctionSession.ts` publishes
+      caster, mountpoint and the throttled newest-RTCM timestamp; the NTRIP
+      client starts/records/stops it on connect, message and disconnect, and
+      `getCorrectionSnapshot()` computes the age at the moment of reading.
+- [x] Capture tokens: every point now carries `CORR=<mountpoint>` (or
+      `CORR=NONE`) and `CORR_AGE=<seconds>` next to the existing `QC=` token —
+      both live capture and instrument imports, stamped at the moment of
+      capture, not from the rendered badge.
+- [x] Verdict honesty (design refinement, conservative): an RTK Fixed verdict
+      is downgraded to RTK Float only when the app *manages* the correction
+      stream and it is stale (age > 10 s, matching the field GNSS report
+      thresholds) or has delivered nothing. When no app-managed session
+      exists, the point records `CORR=NONE` with an advisory reason —
+      corrections from a radio base are real but invisible to the app, so
+      their absence is recorded, never punished. Downgrading that case would
+      have mislabelled legitimate radio-RTK work.
+- [x] Tests: fix-verdict downgrade/advisory cases, session store lifecycle and
+      age computation, CORR token round-trips, NTRIP publish/unpublish; the
+      full field/gnss/deliverables/workspace sweep passes (341 tests),
+      typechecks and lint clean. Real-device acceptance of the downgrade
+      behaviour remains with the operator.
+- [x] Deployed in the 2026-12-01 promotion (release `27dd6fc9…`); live.
+
+## P3 — Client delivery action (implemented 2026-12-01)
+
+- [x] `POST /api/project/[id]/client-package`: assembles the QA-gated
+      submission package, stores the exact ZIP, registers it as a
+      `submission_package` deliverable revision, and returns an HMAC-signed
+      download link valid for 7 days. A QA-blocked package is refused with
+      its blockers — nothing is issued to a client.
+- [x] `GET /api/public/client-package/[token]`: verifies the signature and
+      expiry, streams the stored bytes only when the SHA-256 still matches
+      the issued record; wrong, tampered or expired tokens are
+      indistinguishable from a missing package.
+- [x] `POST /api/project/[id]/client-package/email`: verifies the token
+      server-side, then sends the link with honest copy (expiry date, no
+      account needed, "computed draft — internal review is not professional
+      approval"). An unconfigured mail service returns a 502 that keeps the
+      link usable rather than losing it.
+- [x] Deliver stage: a "Send to client" card — prepare, copy link, WhatsApp
+      share (wa.me with the prefilled link and expiry), and email send to a
+      typed address; blockers and mail failures are surfaced as alerts.
+- [x] Tests: token sign/verify/tamper/expiry/shape cases (5), Deliver stage
+      flow tests (share, copy, email, QA-blocked refusal, mail-service
+      failure), all green in the 341-test sweep; typechecks and lint clean.
+      Real-email and client-side acceptance remain with the operator.
+- [x] Deployed in the 2026-12-01 promotion (release `27dd6fc9…`); live.
+
+## P4 — Guided demo presentation
+
+- [x] Remove the retired `/community` item from public navigation; keep the
+      `/community` redirect for existing links. Source preview verified on
+      desktop and 390 px mobile.
+- [x] Replace the demo A4 export with a jurisdiction-neutral A3 practice
+      boundary plan: title block, coordinate grid, adjusted leg schedule,
+      coordinate schedule, closure summary, scale bar, legend, and explicit
+      synthetic/uncertified notices. Focused Jest, lint, app/tests typecheck,
+      and rendered-PDF inspection passed.
+- [ ] Obtain an operator acceptance of the new PDF download from a normal
+      browser before the next production promotion.
+
+## P5 — Palette system investigation
+
+- [x] Audit the existing CSS variables, Tailwind theme, light/dark usage, and
+      high-traffic surfaces before proposing tokens.
+- [x] Propose 2–3 accessible palette directions with semantic roles, not ad-hoc
+      page colors. Preserve sufficient contrast and a restrained accent system.
+- [x] Apply Graphite Copper Survey through semantic surface/ink/brand/survey
+      tokens, preserve the shadcn aliases, and verify demo, landing,
+      marketplace, mobile, and field mode. Demo WCAG A/AA browser audit: zero
+      violations.
+
+## P6 — Preserve field observations through supersession
+
+- [x] Replace the collector's silent delete with an operator/reason
+      supersession flow and an inline explanation that the original remains in
+      the field record.
+- [x] Exclude superseded observations from active work while retaining their
+      raw content and original delivery hash. Pending totals include
+      unacknowledged supersessions.
+- [x] Record supersession idempotently in `observation_batches.quality_metadata`
+      and return it in the delivery receipt without rewriting
+      `survey_observations`.
+- [x] Verify 60 focused field tests plus app/tests typechecks. Actual device,
+      authenticated browser, and production-server acceptance remain open.
+
+## P7 — Regulatory and CORS claim accuracy
+
+- [x] Present `1:5000` as a configurable screening/practice target, not a
+      universal Survey Regulations minimum. Regulation 97 is limited to plan
+      certificate context in current code and guidance.
+- [x] Describe CORS as corrections/reference services that require provider,
+      datum, correction-age, coverage, fix and independent-control verification;
+      removed blanket accuracy, approval and centimetre-level guarantees.
+- [x] Traverse/onboarding tests and app/tests typechecks pass. Current authority
+      requirements still need a reviewed, versioned jurisdiction pack.
+
+## P8 — Topographic survey confidence (active)
+
+Goal: a surveyor can take a topographic job from declared reference to a
+handed-over plan whose record is true, and can see what still needs field or
+professional acceptance.
+
+Verified in code 2026-11-30 (already present):
+
+- Declared project reference, control imports, total-station/CSV point imports,
+  feature codes, and a project-scoped topographic workspace.
+- Immutable surface revisions from a locked snapshot, with input hash, output
+  integrity hashes, breakline TIN, terrain domain/exclusions, and TIN contours.
+- Contour-interval accuracy guidance in `/tools/contour-generator`.
+- Attributed office review (`surface_source_reviews`) bound to a revision and
+  source hash; outcomes are "reviewed for draft" or "changes requested", never
+  professional approval.
+- PDF/DXF export registered as an append-only deliverable revision with a
+  content hash.
+
+Confirmed gaps (as audited 2026-11-30, now fixed — see increment below):
+
+- `src/lib/topo/surfaceDrawing.ts` hardcoded
+  `Survey date: not recorded in this surface | Review: pending` on every plan,
+  even when retained observations carry `observationDate` or a matching office
+  review exists.
+- `src/lib/topo/surfaceExport.ts` wrote `survey_date: null, reviewer: null`
+  into the manifest, and `registerDeliverable` always wrote `reviewed_by = NULL`
+  with status `IN_REVIEW`.
+- Nothing distinguished an absent review from a review of an older revision at
+  export time.
+- The plan sheet did not identify the project, client or surveyor.
+
+Implemented increment (approved by the operator; no migration):
+
+- [x] `src/lib/topo/deliverableRecord.ts` — pure resolver: survey-date window
+      from retained `observationDate` (project `survey_date` fallback, else
+      "not recorded"; never today's date), review state from the exact
+      `source_revision_id` + `source_hash` (reviewed-for-draft,
+      changes-requested, unreviewed draft, stale review), reviewer name and
+      verified ISK, project/client/surveyor identity. Zod schema shared by
+      export and preview.
+- [x] `src/lib/topo/surfaceDeliverableRecord.ts` — server loader joining the
+      project + owner identity and this revision's reviews; re-checks the
+      source hash so a moved row can never print as current.
+- [x] `src/lib/topo/surfaceDrawing.ts` — title block now prints project,
+      client, surveyor (ISK only when verified), true survey-date window and
+      the exact office review; the hardcoded pending line is removed.
+      "COMPUTED DRAFT | Independent survey review and field acceptance
+      required." stays; the 42-point reference site still fits A3 at 1:500.
+- [x] `src/lib/topo/surfaceExport.ts` — manifest now carries `survey_date`,
+      `survey_date_source`, project/client identity, the full review record,
+      and `reviewer`; `registerDeliverable` receives `reviewedBy` only for a
+      matching current review.
+- [x] `src/lib/deliverables/deliverableRegister.ts` — optional `reviewedBy`
+      persisted into `deliverables.reviewed_by`; status stays `IN_REVIEW`,
+      `approved_at` stays NULL.
+- [x] `/api/project/[id]/surfaces?contourRevision=` returns the same
+      `deliverableRecord`, and `/project/[id]/topo` feeds it into the preview
+      drawing, so screen and export cannot disagree; recording a review
+      refreshes the record in place.
+- [x] Focused Jest (new `deliverableRecord.test.ts` + extended drawing and
+      recovery tests): 236/236 pass across topo, deliverables, auth;
+      `typecheck:app`, `typecheck:tests`, and lint clean.
+
+Later (not this increment): declared source RMSE and interval guidance in the
+project surface flow; project-bound cut/fill volumes with review and deliverable;
+a reviewed jurisdiction pack for topographic acceptance criteria.
+
+## P9 — Auth session role refresh (fix ready, not deployed)
+
+- [x] Diagnosed the admin-email regression as a stale JWT role; the database
+      already records `super_admin` for the address, and `ADMIN_EMAILS` is set
+      in the running container.
+- [x] `src/lib/auth.ts` now re-resolves the authoritative role from the users
+      row on every session read, so grants and revocations take effect without
+      waiting for the 7-day token expiry. Six focused tests pass; app typecheck
+      is clean.
+- [x] Sign out and sign in to receive a fresh token with the admin role
+      (immediate unblock; also closed by the promotion below, which re-resolves
+      the role on every session read).
+- [x] Committed together with the P8 deliverable-record change as one coherent
+      change.
+- [x] Included in the 2026-11-30 promotion (release `ecd42528…`); live.
+
+## Promotion record — 2026-12-02 (fieldbook upgrade + collector fixes)
+
+Promoted with the source-bound working-tree path; no worktree, no duplicate
+application container, no blanket Docker cleanup.
+
+- Source: `f37f56f4ba3c68c796bd20181ff3aca7841a92b64d7feaf9e6ecf61a464380ff`
+  (commits `3cdbc810` fieldbook workspace/control-notes upgrade [Codex],
+  `02543323` saved-surface fixture repair caught by the pre-push gate,
+  `35df9a4c` collector manual entry + mobile session restore; release identity
+  `f821d0005cb9869ded2d672a0b6989c1310ce1e7`). Pushed to
+  `origin/release/mpesa-checkout-2026-11-26` at `35df9a4c`.
+- Image: `sha256:823f94d345d6a6e98bd09b7bfe624fe77e796e21eb4f76e9b29cb780e834ee00`
+  (`metardu-metardu-app:candidate` = `:latest`, now the running application).
+- Rollback: `metardu-metardu-app:rollback-current` =
+  `sha256:aa331b9328bcf0fc039c7a61c1466d44b51ede40a0f39c48377ea8f18a83d453`
+  (the release that was live before this promotion, `27dd6fc9…`).
+- Pre-promotion checkpoint: `db_20261201_234142.sql.gz` and
+  `uploads_20261201_234142.tar.gz` in the existing backup volume; digests
+  recorded in the recovery authorization (`pairId ffd93484…`).
+- Recovery gate: the named pair restored into the disposable rehearsal clone;
+  13/13 mandatory checks passed, complete cleanup; the live database was never
+  written.
+- Migration: one-shot exited 0; 133/133 ledger, no pending entries. App-only
+  promotion — no schema change.
+- Verification: `docker:verify` passed (all required services healthy, exactly
+  one application container); public `/api/public/health` reports release
+  `f821d000…`; `/`, `/field/collect`, `/fieldbook` return 200.
+- Operator follow-ups on the S22: the collector no longer dead-ends when no
+  instrument connects (manual point entry + explicit options banner), and the
+  last project + workflow are offered back on the next visit.
+
+## P10 — One honest path from project to points to deliverables (audit done, design pending approval)
+
+Goal: a surveyor creates a project and sees exactly one way to get points in —
+connect an instrument or import the file already collected on their machine —
+and that path feeds the same retained record the deliverables use.
+
+Audit evidence (verified in code 2026-11-30):
+
+- Two capture pages exist and overlap:
+  - `/field/collect` (`src/app/field/collect/page.tsx` → `FieldDataCollector`):
+    instrument connection (Bluetooth/serial/Web), station setup, one-tap
+    measurement, live QC, offline-first capture. Linked from the dashboard
+    ("Collect points"), the project overview stage ("Collect field points"),
+    NavBar, MobileNav, MapToolDock, onboarding, schedule, and the road field
+    plan.
+  - `/mobile/field` (`src/app/mobile/field/page.tsx`):
+    `UniversalMobileObservationForm` + `GNSSConnectionPanel` + beacon photo
+    capture + offline sync, scoped to leveling/traverse/control entry. Linked
+    only from the legacy classic workspace (`/project/[id]/workspace` step 4
+    "Field Collection") and the docs page. This is the duplicate the operator
+    noticed.
+- Two workspace shells exist: the stage flow (`/project/[id]/overview`,
+  `.../observe`, `.../deliver`) and the legacy classic workflow
+  (`/project/[id]/workspace?step=`, still reachable and routing to
+  `/mobile/field`).
+- `/project/[id]/observe` manages observation-batch metadata and the field
+  book but offers no way to add points.
+- Point import already exists but is stranded:
+  `/api/project/[id]/point-imports` + `src/lib/import/pointImportServer.ts`
+  give a hash-receipted, replayable import with retained source text and
+  history, and the topo workspace links `/import` (`src/app/import/page.tsx`)
+  — but the import page is outside the project path and is not offered from
+  the observe stage or the dashboard.
+- `src/components/CSVUploadModal.tsx` is orphaned (no importer references it);
+  its "import points" wording adds to the confusion.
+- Capture and import both write the same immutable `survey_points` /
+  `observation_batches` record, so unifying the entry points does not change
+  the evidence model.
+
+Confirmed gaps:
+
+- No single place answers "how do points get into this project?"; instrument
+  connection is presented two different ways with different capabilities.
+- The file-import route (what the operator asked for: import points already
+  collected on the machine) is not discoverable from the project flow.
+- `/mobile/field` capture parity with `/field/collect` is unmeasured (leveling
+  and traverse entry exist only there today).
+
+Planned increment (pending approval; brainstorming gate before implementation):
+
+- [x] Fold complete (2026-12-01): `MobileObservationEntry`
+      (`src/components/fieldbook/MobileObservationEntry.tsx`) carries the
+      leveling/traverse/control reading entry, photo capture, offline queue,
+      auto-sync, GNSS pull and legacy-device recovery into the standard
+      collector. `/field/collect` offers six workflows; leveling and traverse
+      mount the reading entry, the rest the instrument collector; `?projectId=`
+      deep links now open directly instead of preselecting the picker.
+      `/mobile/field` is a redirect preserving `?project=`/`?survey=` deep
+      links; the legacy workspace "Field Collection" button and the docs page
+      now target the standard collector; orphaned `CSVUploadModal` removed.
+      Its 15 behavior tests were retargeted at the extracted component
+      unchanged in assertions, plus 4 collector tests and 3 observe-stage
+      tests; focused suites (354 tests across field/mobile/workspace), app and
+      tests typechecks, and lint all pass.
+- [x] Deployed in the 2026-12-01 promotion (release `31b5adc3…`); live.
+- [x] Parity audit complete (code-grounded, 2026-11-30). Both pages submit to
+      the same `POST /api/fieldbook/sync` (`survey_observations` +
+      `observation_batches`) with shared `ProjectPicker`, offline-first
+      IndexedDB, 30s auto-sync and NMEA GNSS over Web Bluetooth. Capabilities
+      that exist only on `/mobile/field` and must be folded into
+      `/field/collect` before it is retired:
+      - leveling staff entry (BS/IS/FS) and traverse entry
+        (`UniversalMobileObservationForm`);
+      - beacon/site photo capture with EXIF GPS (`field_photos`);
+      - `survey_points` queue writes from the mobile sync service;
+      - legacy-device recovery UI for unknown-author records.
+      Only on `/field/collect` already: cadastral/topographic/engineering road
+      workflows, station setup (IH/TH/backsight), Web Serial total-station
+      import, stakeout, supersession, fix-verdict QC, deliverable link.
+      Neither page offers NTRIP today (it lives on `/fieldbook`).
+- [x] Approved by the operator ("one collector + import in project") and
+      implemented — see the fold record above.
+- [x] "Import points from file" is a standard action on the project observe
+      stage (deep link into the existing `/import` flow), next to
+      "Connect instrument & collect"; machine-collected points enter the same
+      hash-receipted pipeline without leaving the project.
+- [x] Orphaned `CSVUploadModal` removed; the observe stage carries exactly one
+      collect action and one import action.
+- [x] Focused tests, typechecks and lint pass. Remaining: on-device operator
+      acceptance of the unified collector on the S22 (browser synthetic proof
+      is not device proof), and the import entry on the overview stage keeps
+      pointing at `/import` until the checkout of that page moves in-project.
+
+## Promotion record — 2026-11-30
+
+Deployed with the source-bound working-tree release path; no worktree or
+duplicate application container was created.
+
+- Source: `de3630abe2b3396a5a7e3f6105a3f5132d9ad5a07de49217bceec5b5e59d8c6a`
+  (release identity `99b53bcab0828676d10306862b7d4578f629aae5`);
+  commit `6a424447` plus the later `ed03e5c4` print fix already in the tree.
+- Image: `sha256:d5ae8cb3960f99db726680625d4236f4bd3f3c809cbd71395fe24040fee13be3`
+  (`metardu-metardu-app:latest` and `:candidate`).
+- Rollback: `metardu-metardu-app:rollback-current` =
+  `sha256:d1315434fae86303000be5364241a355d0d119f40d2220ab99f9058dde1ff05f`
+  (the image that was live before promotion; the prior alias
+  `rollback-a522d8324010a5f9` is retained).
+- Pre-migration checkpoint: `db_20261130_145452.sql.gz` and
+  `uploads_20261130_145452.tar.gz`, stored only in the existing backup volume.
+  The prior application log stream was archived privately as
+  `app-before-working-tree-de3630ab…-attempt-1.log`; no payload was printed.
+- Recovery gate: the `20261130_020001` backup pair restored into the isolated
+  rehearsal clone; all 16 checks passed, including archive integrity, restored
+  fingerprints, unchanged live-database quiescence, and complete cleanup.
+- Verification: one-shot migration exited 0 with a 133/133 ledger and no
+  pending, mutated, ghost or missing entries; runtime role is non-owner,
+  non-superuser, no-bypass-RLS and DDL-free; public health reports release
+  `99b53bca…`; the retired `/till` route returns 404 for GET and POST;
+  `docker:verify` passed after promotion with one application container.
+
+Open after this promotion (not closed by it):
+
+- Operator acceptance of the new A3 practice-plan PDF from a normal browser.
+- Real device, authenticated browser and production-server acceptance of the
+  supersession flow; browser/synthetic proof is not field proof.
+- P2 NTRIP provenance, P3 client delivery, and a reviewed jurisdiction pack.
+- This record is documentation written after deployment; the deployed artifact
+  remains bound to the source hash above, not to the post-deployment tree.
+
+## P11 — Mobile field experience: layout, map UX, checkout, icon quality (reported 2026-12-01, design pending approval)
+
+Operator report on a Samsung S22 (360–412 px viewports):
+
+- App pages in mobile mode bleed off-screen; the experience does not work as a
+  field book. Content must fit the viewport with one-hand-reachable controls.
+- The map page on mobile is not comfortable. Target: Google Maps-class mobile
+  map UX — smooth one-finger pan/zoom that never traps a gesture, controls
+  (locate, layers, search) within thumb reach, safe-area insets, no accidental
+  double-zoom while scrolling past, and a comfortable baseline map style.
+- Icon quality: use the best icon set consistently (lucide-react is already a
+  dependency) so the product does not look cheap.
+- Upgrade the checkout page look, benchmarked against leading checkout designs
+  (Stripe Checkout / Shopify / Linear-style restrained, focused, trust-first
+  layout: single column, clear price summary, wallet buttons, no clutter).
+- No emojis anywhere in the UI. Scan result 2026-12-01: no emoji codepoints in
+  `src/`; only typographic ✓/✗/✕ status glyphs (standard, not emoji). Add a
+  guard so it stays that way.
+
+Scoping evidence (2026-12-01):
+
+- Mobile-relevant map surfaces: `/map` (public/dash map + `MapToolDock`),
+  `/field/map`, `/project/[id]/map` (+ review), `/project/[id]/scheme/map`,
+  `/survey/[id]/map`. The OpenLayers client lives in
+  `src/components/map/` / `src/app/map/components/`.
+- Checkout: `src/app/checkout/page.tsx` (+ `src/app/account/billing/page.tsx`
+  for the account view). PayPal is the live provider.
+- Emojis: `grep` over `src/` for emoji blocks returns 33 lines, all
+  typographic marks (✓ ✗ ✕ × · —) used as status glyphs; no pictographic
+  emoji found.
+
+Planned (audit first, then one design approval before implementation):
+
+- [x] Mobile layout audit complete (source-level, 2026-12-01). Biggest
+      offenders, ranked:
+      1. Map tool bar: 6-column grid holding 7 buttons forces horizontal
+         scroll at 360 px (`map-workspace.css:251`, `MapToolDock.tsx:1062`).
+      2. Zero `env(safe-area-inset-*)` in `map-workspace.css` while every map
+         control is absolutely anchored to bottom/right edges.
+      3. Double-tap-to-finish drawing guidance while OpenLayers
+         DoubleClickZoom stays armed (`useMapInit.ts:444` never overrides
+         interactions; `useMapInteractions.ts:317` Draw without conditions;
+         `MapToolDock.tsx:998` instructs the double-tap) — a zoom trap
+         mid-draw. Gesture lock (`MapInteractionToggle.tsx:18`) only disables
+         DragPan.
+      4. Sub-44 px map controls: 38 px pan-lock/GPS/print, 36 px stakeout,
+         28 px export/close buttons, 4 px basemap opacity slider; the ≤767 px
+         44 px override covers only the navigation dock.
+      5. `EnhancedSplitLayout` hides the computation log entirely below 768 px
+         and its nowrap status bar scrolls horizontally at 360 px.
+      Also recorded: checkout plan rows do not wrap (`checkout/page.tsx:439`)
+      and the seat stepper is 36 px; the map attribution and scale line
+      overlap at 360 px; `--map-bottom-offset` is set but consumed by no rule.
+- [ ] Mobile map design proposal: gesture handling (one-finger pan, pinch
+      zoom, no scroll-trap), thumb-reach control placement, safe areas,
+      fullscreen mode, and the OpenLayers interaction changes needed; get
+      operator approval before implementation. Proposal presented 2026-12-01
+      (see below) — awaiting approval.
+- [ ] Checkout redesign: benchmark 2–3 leading checkouts, propose a
+      trust-first single-column layout with the existing PayPal flow
+      unchanged functionally; get operator approval before implementation.
+      Proposal presented 2026-12-01 (see below) — awaiting approval.
+- [ ] Icon pass: replace any ad-hoc/inline SVG glyph usage with consistent
+      lucide icons at matched sizes; keep status glyphs (✓/✗) typographic.
+- [ ] Emoji guard: lint rule or test asserting no emoji codepoints in
+      user-facing strings; keep the typographic status glyphs allowed.
+- [ ] Verify on a 360 px viewport and a real S22-class device; browser
+      synthetic proof is not device proof — record what still needs the
+      operator's device check.
+
+Implemented (approved 2026-12-01, same day):
+
+- [x] Map gestures: DoubleClickZoom stands down whenever a draw or measure
+      interaction is live and is restored on removal, so the UI's
+      "double-tap to close the area" instruction can never zoom instead
+      (`useMapInteractions.ts`); the mobile gesture lock now covers panning,
+      wheel zoom and double-click zoom (`MapInteractionToggle.tsx`).
+- [x] Map safe areas: `env(safe-area-inset-bottom/right)` applied on mobile
+      to the status strip, tool bar, tool panel, navigation dock and offline
+      download; attribution repositioned full-width below the scale line so
+      the two cannot overlap at 360 px.
+- [x] Map tool bar: 7 columns fit a 360 px viewport with no horizontal
+      scroll (7 x 44 px + padding = 316 px).
+- [x] Touch targets: 44 px minimum on mobile for the pan/GPS/print cluster,
+      stakeout HUD controls and the gesture/fullscreen locks; dock export
+      buttons, measure Clear and the basemap opacity slider raised to
+      touchable sizes.
+- [x] Fullscreen field mode: `MapFullscreenToggle` (mobile) expands the
+      workspace to the physical screen with safe-area-aware controls and
+      honest `fullscreenchange` state; silent, usable fallback where the
+      browser refuses fullscreen.
+- [x] CRS confirmation replaced the native `window.confirm` with an in-app
+      dialog (accessible, works in embedded field browsers).
+- [x] Checkout redesign (identical payment logic and endpoints): centered
+      header with a secure-payment line, numbered step indicator, order
+      summary rail (sticky on desktop, card on mobile) showing plan, seats,
+      billing and the server-supplied charge, payment methods as large
+      radio cards with icons and per-method server charges, wrapping plan
+      rows, 44 px seat stepper, and a mobile sticky footer carrying the
+      monthly total and the step's primary action.
+- [x] No-emoji guard: `uiGlyphGuard.test.ts` fails on any pictographic
+      emoji codepoint in shipped `src/**/*.{ts,tsx}` while allowing the
+      typographic status glyphs; currently green.
+- [x] Verification: checkout + map suites 92/92, stage/collector suites pass,
+      app and tests typechecks clean, lint clean.
+- [x] Deployed in the 2026-12-01 promotion (release `31b5adc3…`); live.
+
+Remaining for P11:
+
+- [ ] Operator device acceptance on the S22 (360-412 px): map gestures under
+      drawing, fullscreen, checkout on a real phone. Browser synthetic proof
+      is not device proof.
+- [ ] Later (not yet approved as scope): EnhancedSplitLayout computation log
+      is unreachable below 768 px; stage pages' mobile audit.
+
+Design proposals (approved 2026-12-01; record kept for reference):
+
+- Mobile map (target: Google Maps-class comfort):
+  1. Gestures: disable DoubleClickZoom while a draw interaction is active and
+     restore it on finish/cancel (fixes the double-tap zoom trap the UI
+     itself instructs); keep pinch zoom; gesture lock extended to wheel and
+     double-click, not DragPan only.
+  2. Safe areas: `env(safe-area-inset-bottom/right)` padding on every
+     bottom/right-anchored map control; remove the dead
+     `--map-bottom-offset` or wire it.
+  3. Tool bar: 7 buttons fit 360 px without horizontal scroll (auto-fit
+     columns or collapse "Hide" into overflow).
+  4. Touch targets: extend the ≤767 px 44 px minimum to ALL map controls
+     (pan-lock, GPS, print, stakeout, dock panel buttons); raise the
+     basemap opacity slider track to a touchable height.
+  5. Fullscreen: a map fullscreen action (requestFullscreen +
+     fullscreenchange handling) for one-hand field use.
+  6. Overlaps: attribution/scale-line placement that cannot overlap at 360 px;
+     replace the `window.confirm` CRS dialog with an in-app dialog.
+- Checkout (Stripe/Shopify-class, functionally identical):
+  1. Single centered column (max ~440 px) with a compact trust header.
+  2. Order summary card: plan, billing period, seats, price — wrapping rows,
+     no squeeze; clear total.
+  3. Payment method as large radio cards (M-Pesa, PayPal) with ≥44 px rows
+     and their native logos/icons; wallet-style primary pay button; the
+     M-Pesa STK-push and PayPal redirect flows keep their exact current
+     logic and endpoints.
+  4. Mobile: sticky footer with total + pay button; 44 px seat stepper.
+  5. Reassurance row (secure payment, no auto-charge wording as applicable)
+     — no emojis, lucide icons only.
+- Icons: consistent lucide sizing/stroke pass on the audited surfaces; keep
+  typographic status glyphs; add the no-emoji lint guard.
+
+## Promotion record — 2026-11-30 (second promotion, P8 + P9)
+
+Promoted with the source-bound working-tree path; no worktree, no duplicate
+application container, no blanket Docker cleanup.
+
+- Source: c21347e21f1653f6bd2d53f9922699266b643a86facc2a29007d7eaa9c0e2db4
+  (commit 1e937344 — P8 deliverable record + P9 session role refresh;
+  release identity ecd425282762a375d86897cbf2f1a3616865fa22).
+- Image: sha256:cb5aaa90cf46aebfbb5b681ef163b59175d64e199a68ef82b0ad22f3a8912f1d
+  (metardu-metardu-app:candidate, now the running application).
+- Rollback: metardu-metardu-app:rollback-current =
+  sha256:d5ae8cb3960f99db726680625d4236f4bd3f3c809cbd71395fe24040fee13be3
+  (the image that was live before this promotion; prior rollback alias retained).
+- Pre-migration checkpoint: db_20261130_201220.sql.gz and
+  uploads_20261130_201220.tar.gz, produced by the existing backup service and
+  stored only in the existing backup volume; archive digests recorded in the
+  recovery authorization (pairId 278b8563…).
+- Recovery gate: the named pair restored into the disposable rehearsal clone;
+  13/13 mandatory checks passed (133-file registry, archive integrity, database
+  and uploads restore, customer tables unchanged, migration-128 schema
+  evidence, restricted runtime role, org/project RLS, complete cleanup). The
+  live database was never written; the rehearsal container was found exited and
+  restarted before the successful attempt (attempt 1 failed safely at
+  target-binding with full cleanup).
+- Migration: one-shot exited 0; 133/133 ledger, no pending entries. App-only
+  promotion — no schema change.
+- Verification: docker:verify passed after promotion (all required services
+  healthy, exactly one application container, no dated verification images or
+  extra builders); public /api/public/health reports release ecd42528…;
+  /, /login, /demo return 200.
+- Rollback path: re-tag ollback-current (d5ae8cb…) onto the application
+  service with the same compose file; the rehearsal clone and its roles were
+  removed after the proof.
+
+## Promotion record — 2026-12-01 (P10 + P11)
+
+Promoted with the source-bound working-tree path; no worktree, no duplicate
+application container, no blanket Docker cleanup.
+
+- Source: `971490af9b174aed12271a4d62ddb6864e6380c5edf4351cd64efe390d23b500`
+  (commits `918ffd4b` unified collector + import entry, `531951a4` mobile map,
+  checkout redesign, emoji guard; release identity
+  `31b5adc3b096c0f9665be421128ac8cf6f1e3fa7`).
+- Image: `sha256:e7a2e67a4deb57ac10f57c525edfce305d6542ce27844e95012a61a733f83cdd`
+  (`metardu-metardu-app:candidate`, now the running application).
+- Rollback: `metardu-metardu-app:rollback-current` =
+  `sha256:cb5aaa90cf46aebfbb5b681ef163b59175d64e199a68ef82b0ad22f3a8912f1d`
+  (the release that was live before this promotion, `ecd42528…`).
+- Pre-promotion checkpoint: `db_20261201_001031.sql.gz` and
+  `uploads_20261201_001031.tar.gz`, produced by the existing backup service in
+  the existing backup volume; digests recorded in the recovery authorization
+  (`pairId 0cde120a…`).
+- Recovery gate: the named pair restored into the disposable rehearsal clone;
+  13/13 mandatory checks passed (133-file registry, archive integrity, restore,
+  customer tables unchanged, migration-128 schema evidence, restricted runtime
+  role, org/project RLS, complete cleanup). The live database was never
+  written.
+- Migration: one-shot exited 0; 133/133 ledger, no pending entries. App-only
+  promotion — no schema change.
+- Verification: `docker:verify` passed (all required services healthy, exactly
+  one application container); public `/api/public/health` reports release
+  `31b5adc3…`; `/`, `/login`, `/checkout`, `/field/collect`, `/map` return 200.
+- Open after this promotion: operator device acceptance of the mobile map,
+  fullscreen, drawing gestures and checkout on the S22; P2 NTRIP provenance
+  (scoped 2026-12-01); P3 client delivery; jurisdiction pack.
+
+## Promotion record — 2026-12-01 (P2 + P3)
+
+Promoted with the source-bound working-tree path; no worktree, no duplicate
+application container, no blanket Docker cleanup.
+
+- Source: `5d9dd49c0572dd2a14a5e3823676555fcf3988714852876f8c747f9fa66e75b0`
+  (commit `69f5fb1a` — P2 correction provenance, P3 client delivery; release
+  identity `27dd6fc92bd75cde4a6bd4fbe274e7aa128fb4e1`).
+- Image: `sha256:aa331b9328bcf0fc039c7a61c1466d44b51ede40a0f39c48377ea8f18a83d453`
+  (`metardu-metardu-app:candidate`, now the running application).
+- Rollback: `metardu-metardu-app:rollback-current` =
+  `sha256:e7a2e67a4deb57ac10f57c525edfce305d6542ce27844e95012a61a733f83cdd`
+  (the release that was live before this promotion, `31b5adc3…`).
+- Pre-promotion checkpoint: `db_20261201_183301.sql.gz` and
+  `uploads_20261201_183301.tar.gz` in the existing backup volume; digests
+  recorded in the recovery authorization (`pairId ac48f760…`).
+- Recovery gate: the named pair restored into the disposable rehearsal clone;
+  13/13 mandatory checks passed, complete cleanup; the live database was never
+  written.
+- Migration: one-shot exited 0; 133/133 ledger, no pending entries. App-only
+  promotion — no schema change.
+- Verification: `docker:verify` passed (all required services healthy, exactly
+  one application container); public `/api/public/health` reports release
+  `27dd6fc9…`; `/`, `/login`, `/field/collect`, `/checkout` return 200.
+- Open after this promotion: field acceptance of the CORR tokens and verdict
+  downgrade on a real rover/NTRIP session; a real client-package email
+  delivery end to end; P2/P3 device acceptance on the S22.

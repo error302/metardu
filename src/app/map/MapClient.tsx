@@ -1,69 +1,15 @@
 'use client'
 /**
- * METARDU Global Map Page — Premium OpenLayers Interface
- *
- * ┌──────────────────────────────────────────────────────────────┐
- * │  ARCHITECTURE: Split into sub-components for maintainability │
- * │                                                              │
- * │  MapClient.tsx    → Orchestrator (state + wiring)           │
- * │  ├─ hooks/useMapInit.ts        → Map initialization         │
- * │  ├─ hooks/useMapBasemaps.ts    → Basemap layer management   │
- * │  ├─ hooks/useMapState.ts       → View persistence           │
- * │  ├─ hooks/useMapInteractions.ts → Draw/Measure/GPS/Export   │
- * │  ├─ components/MapToolbar.tsx   → Left sidebar (context)    │
- * │  ├─ components/MapOverlays.tsx  → Zoom/GPS/Stakeout (ctx)   │
- * │  ├─ components/MapStatusBar.tsx → Bottom coord bar (ctx)    │
- * │  ├─ components/MapLoadingOverlay.tsx → Loading/Error (ctx)  │
- * │  ├─ components/MapNotifications.tsx  → Toast (context)      │
- * │  ├─ components/MapCoordSearch.tsx   → Coord search (ctx)    │
- * │  ├─ components/CogoInfoPanel.tsx    → COGO traverse (ctx)   │
- * │  ├─ components/CogoToolsPanel.tsx   → COGO compute (ctx)    │
- * │  ├─ components/RotationControl.tsx  → North arrow reset     │
- * │  ├─ components/MapPrintButton.tsx   → Print button (ctx)    │
- * │  ├─ LayerControl (reusable, props)  → Grid/XYZ/WMS/Opacity │
- * │  ├─ VertexEditToolbar (ctx version) → Vertex editing + snap │
- * │  ├─ ProjectionSwitcher (context)    → CRS switching         │
- * │  ├─ StakeoutPanel (context)         → GPS stakeout HUD      │
- * │  ├─ SchemeLayerPanel (context)      → Scheme layer controls │
- * │  ├─ OfflineTileDownloader (context) → Offline tile dialog   │
- * │  ├─ SheetLayout (dynamic)           → Print layout overlay  │
- * │  └─ MapReactContext                 → Zero-prop data bus    │
- * │                                                              │
- * │  Performance optimizations:                                  │
- * │  - All sub-components wrapped in React.memo                 │
- * │  - useMemo for stable object references                     │
- * │  - useCallback for all interaction handlers                 │
- * │  - 100ms mouse position throttle                            │
- * │  - Dynamic imports for all OpenLayers modules               │
- * │  - Tile cache size 2048 for all basemaps                    │
- * │  - Map state persistence every 10s (not per move)           │
- * │  - Safety timeout: force ready after 5s                     │
- * └──────────────────────────────────────────────────────────────┘
- *
- * Features:
- *  - Draw interaction (Point, Line, Polygon, Circle)
- *  - Modify interaction (vertex editing)
- *  - Select interaction + Popup overlays
- *  - Undo / Redo history (via useMapHistory hook)
- *  - Measurement (Distance & Area with bearing)
- *  - GeoJSON / KML / WKT import & export (DXF/LandXML export only — no import)
- *  - Drag & Drop file import
- *  - MousePosition (live EPSG:21037 coords)
- *  - Geolocation (GPS tracking)
- *  - GPS Stakeout mode (Pro+)
- *  - Cluster source for project markers
- *  - Multiple basemaps (OSM, Satellite, Dark, Terrain)
- *  - Bearing/distance annotations on drawn features
- *  - Save drawn features to project
- *  - Offline tile download (Pro+)
- *  - URL param ?projectId=xxx deep linking
- *  - Keyboard shortcuts (Ctrl+Z/Y, Del, Esc)
- *  - Map state persistence (localStorage)
- *  - Coordinate search (lat/lon, UTM, DMS)
+ * Global OpenLayers map. MapClient wires the shared survey engine, project
+ * layers, drawing, measurement, set-out and export hooks into the workspace.
+ * The header, tool panels, navigation controls and status strip share the
+ * scoped layout in map-workspace.css. Controls mount after initialization.
  */
 
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { logger } from '@/lib/logger'
+import { renderSketchPointEditor, type SketchPointEditor } from '@/app/map/utils/sketchPointDetails'
+import { defaultSketchAppearance } from '@/app/map/utils/sketchAppearance'
 import { useMapHistory } from '@/hooks/useMapHistory'
 import type { MapContext } from '@/hooks/useMapTypes'
 import MapErrorBoundary from '@/app/map/MapErrorBoundary'
@@ -71,44 +17,43 @@ import MapGlobalStyles from '@/app/map/MapGlobalStyles'
 import type { BasemapMode, DrawMode, MeasureMode } from '@/app/map/mapTypes'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useSearchParams, useRouter } from 'next/navigation'
+import { useSession } from 'next-auth/react'
+import { useSavedProjectDrawing } from '@/app/map/hooks/useSavedProjectDrawing'
+import { MapDrawingStatus } from '@/app/map/components/MapDrawingStatus'
 import dynamic from 'next/dynamic'
 import { useSubscription } from '@/lib/subscription/subscriptionContext'
-import { createSchemeLayers, zoomToSchemeExtent } from '@/lib/map/schemeLayer'
-import { createProjectPointsLayer } from '@/lib/map/projectPointsLayer'
-import { SchemeLayerPanel } from '@/app/map/components/SchemeLayerPanel'
-import type { StakeoutState } from '@/lib/map/stakeout'
+import { useSchemeLayers } from '@/app/map/hooks/useSchemeLayers'
+import { useDigitizingTools } from '@/app/map/hooks/useDigitizingTools'
+import { useTraverseParcelPreview } from '@/app/map/hooks/useTraverseParcelPreview'
+import { useGpsTracking } from '@/app/map/hooks/useGpsTracking'
+import { useMapGpsControl } from '@/app/map/hooks/useMapGpsControl'
+import { useProjectPoints } from '@/app/map/hooks/useProjectPoints'
+import { useMapPrintFlow } from '@/app/map/hooks/useMapPrintFlow'
+import { useMapSnapping } from '@/app/map/hooks/useMapSnapping'
+import type { StakeoutState } from '@/lib/surveyMapEngine/ol/stakeout'
 import type { MapCleanupRefs } from '@/lib/map/olTypes'
-import type { PlanGeometry } from '@/lib/engine/planGeometry'
-import {
-  createTraversePolygonPreview,
-  removeTraversePolygonPreview,
-  createParcelFromTraverse,
-} from '@/lib/map/traverseToParcel'
 
 // ── Sub-components (lazy where appropriate) ──
 import { MapOverlays } from '@/app/map/components/MapOverlays'
 import { MapStatusBar } from '@/app/map/components/MapStatusBar'
 import { MapLoadingOverlay } from '@/app/map/components/MapLoadingOverlay'
 import { MapNotifications } from '@/app/map/components/MapNotifications'
-import { RotationControl } from '@/app/map/components/RotationControl'
-import { NorthArrowOverlay } from '@/app/map/components/NorthArrowOverlay'
+import { MapRightDock } from '@/app/map/components/MapRightDock'
 import { MapOverlayProvider } from '@/app/map/components/MapOverlayManager'
-import { MapPrintButton } from '@/app/map/components/MapPrintButton'
-import MapRail from '@/app/map/components/MapRail'
-import { SurveyWorkflowBadge } from '@/app/map/components/SurveyWorkflowBadge'
-import { MapCoordSearch } from '@/app/map/components/MapCoordSearch'
+import { MapWorkspaceHeader } from '@/app/map/components/MapWorkspaceHeader'
 import { KeyboardShortcutsHelp } from '@/app/map/components/KeyboardShortcutsHelp'
-import { MapToolDock, ReconContent, CaptureContent, ComputeContent, SetOutContent, LayersContent, ExportContent } from '@/app/map/components/MapToolDock'
+import { MapToolDock } from '@/app/map/components/MapToolDock'
 import { MapInteractionToggle } from '@/app/map/components/MapInteractionToggle'
-import { OfflineDownloadButton } from '@/app/map/components/OfflineDownloadButton'
+import { MapFullscreenToggle } from '@/app/map/components/MapFullscreenToggle'
+import { StakeoutPanel } from '@/components/map/StakeoutPanel'
 import { IdentifyPanel, type IdentifiedFeature } from '@/app/map/components/IdentifyPanel'
 import { SnappingOptions } from '@/app/map/components/SnappingOptions'
-import { StakeoutRadar } from '@/components/survey/StakeoutRadar'
 import { OsmBuildingsLayer } from '@/app/map/components/OsmBuildingsLayer'
-import { VertexEditToolbarContext as VertexEditToolbar } from '@/components/map/VertexEditToolbar'
-import { ProjectionSwitcher } from '@/components/map/ProjectionSwitcher'
-import { switchMapView } from '@/lib/map/nativeProjectionView'
-import { SRID_21037, SRID_32737, SRID_3857, SRID_4326 } from '@/lib/map/projection'
+import { resolveAutoSurveyCrs, resolveMapSurveyCrs } from '@/app/map/mapSurveyCrs'
+import { toLonLat } from 'ol/proj'
+import { describeCrs } from '@/lib/spatial/projectCrs'
+import { useSelectionStore } from '@/lib/surveyMapEngine/ol/selection'
+import type { SnapMode, SnapType } from '@/lib/surveyMapEngine/ol/snapping'
 
 // ── Hooks ──
 import { useMapBasemaps } from '@/app/map/hooks/useMapBasemaps'
@@ -116,13 +61,12 @@ import { useMapInit } from '@/app/map/hooks/useMapInit'
 import { useMapState } from '@/app/map/hooks/useMapState'
 import { useMapInteractions } from '@/app/map/hooks/useMapInteractions'
 import { useVertexEditing } from '@/hooks/useVertexEditing'
-import { usePrint, type PrintOptions } from '@/hooks/usePrint'
+import type { PaperSize, Orientation } from '@/lib/surveyMapEngine/io/printSurface'
+import { SurveyMapEngineProvider } from '@/lib/surveyMapEngine/react/SurveyMapEngineContext'
 import type { MapExtent } from './MapReactContext'
-import { MapProvider, useMapContext, type MapContextValue } from '@/app/map/MapReactContext'
+import { MapProvider, type MapContextValue } from '@/app/map/MapReactContext'
 // LINT FIX (2026-08-30): StakeoutPanel is rendered by MapToolDock (and
 // FieldDataCollector) — the local import was dead. Building2 unused.
-import { Target, PenLine, Layers, Ruler, Binoculars, Crosshair, Calculator, Download } from 'lucide-react'
-
 // ── Dynamic imports for heavy components ──
 const OfflineTileDownloader = dynamic(
   () => import('@/components/map/OfflineTileDownloader').then(m => ({ default: m.OfflineTileDownloader })),
@@ -133,22 +77,6 @@ const SheetLayout = dynamic(
   () => import('@/components/map/SheetLayout'),
   { ssr: false, loading: () => null }
 )
-
-// ── MapRail panels (radio-switched via MapRail) ──
-function MeasureRailPanel() {
-  const ctx = useMapContext()
-  return (
-    <div className="space-y-2">
-      <div className="grid grid-cols-2 gap-1.5">
-        <button onClick={() => ctx.toggleMeasure(ctx.measureMode==='distance' ? 'none' : 'distance')} className={`px-3 py-2.5 rounded-lg border text-xs font-medium ${ctx.measureMode==='distance' ? 'bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] border-[color-mix(in_srgb,var(--accent)_30%,transparent)] text-[var(--accent)]' : 'border-white/[0.06] text-[var(--text-secondary)]'}`}>Distance</button>
-        <button onClick={() => ctx.toggleMeasure(ctx.measureMode==='area' ? 'none' : 'area')} className={`px-3 py-2.5 rounded-lg border text-xs font-medium ${ctx.measureMode==='area' ? 'bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] border-[color-mix(in_srgb,var(--accent)_30%,transparent)] text-[var(--accent)]' : 'border-white/[0.06] text-[var(--text-secondary)]'}`}>Area</button>
-      </div>
-      {ctx.measureResult && <div className="p-2.5 rounded-lg bg-white/[0.02] border border-white/[0.06] text-sm font-mono text-[var(--text-primary)]">{ctx.measureResult}</div>}
-      {!ctx.measureResult && <p className="text-[11px] text-[var(--text-muted)] px-1">Tap the map to measure. Distance shows bearing.</p>}
-    </div>
-  )
-}
-
 
 /* ══════════════════════════════════════════════════════════════════════
  *  POPUP RENDERER
@@ -162,12 +90,13 @@ function renderPopup(popupElement: HTMLDivElement, data: {
   geometryType?: string
   projectId?: string
   onDelete?: () => void
+  pointEditor?: SketchPointEditor
 }, hidePopup: () => void) {
   popupElement.replaceChildren()
   popupElement.className = ''
 
   const card = document.createElement('div')
-  card.className = 'bg-[color-mix(in_srgb,var(--bg-secondary)_95%,transparent)] border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] rounded-xl shadow-2xl backdrop-blur-xl p-4 min-w-[220px] max-w-[320px]'
+  card.className = 'bg-[color-mix(in_srgb,var(--bg-secondary)_95%,transparent)] border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] rounded-xl shadow-2xl backdrop-blur-xl p-4 min-w-[220px] max-w-[320px] max-h-[min(55dvh,440px)] overflow-y-auto'
 
   const header = document.createElement('div')
   header.className = 'flex items-start justify-between mb-2'
@@ -222,11 +151,20 @@ function renderPopup(popupElement: HTMLDivElement, data: {
   // FIX (2026-08-30): selection popup previously had no way to remove a wrong
   // point — Delete existed only via the tool dock / Del key (unavailable on
   // mobile). Add a delete action directly in the popup.
+  if (data.pointEditor) {
+    const details = document.createElement('details')
+    const summary = document.createElement('summary')
+    summary.className = 'mb-2 cursor-pointer py-2 text-sm font-medium'
+    summary.textContent = 'Edit point details'
+    details.append(summary, renderSketchPointEditor(data.pointEditor, hidePopup))
+    card.append(details)
+  }
+
   if (data.onDelete) {
     const deleteBtn = document.createElement('button')
     deleteBtn.type = 'button'
     deleteBtn.className = 'mt-3 w-full py-1.5 rounded-lg bg-[color-mix(in_srgb,var(--error)_15%,transparent)] border border-[color-mix(in_srgb,var(--error)_40%,transparent)] text-[11px] font-medium text-[var(--error)] hover:bg-[color-mix(in_srgb,var(--error)_25%,transparent)] transition-colors'
-    deleteBtn.textContent = 'Remove point'
+    deleteBtn.textContent = data.geometryType === 'Point' ? 'Remove point' : 'Remove sketch'
     deleteBtn.addEventListener('click', () => {
       data.onDelete?.()
       hidePopup()
@@ -241,13 +179,22 @@ function renderPopup(popupElement: HTMLDivElement, data: {
  *  MAIN COMPONENT
  * ══════════════════════════════════════════════════════════════════════ */
 export default function MapClient() {
+  const search = useSearchParams()
+  const session = useSession()
+  const projectId = search.get('projectId')
+  return <MapWorkspace key={projectId ? `${projectId}:${session.data?.user?.id ?? 'loading'}` : 'unlinked'} />
+}
+
+function MapWorkspace() {
   const router = useRouter()
   const isMobile = useIsMobile()
   const searchParams = useSearchParams()
-  const { hasFeature } = useSubscription()
+  const { hasFeature, plan, loading: subscriptionLoading } = useSubscription()
+  const [preferCompanyLogo, setPreferCompanyLogo] = useState(true)
 
   // ── Map refs ──
   const mapRef = useRef<HTMLDivElement>(null)
+  const attributionTargetRef = useRef<HTMLDivElement>(null)
   const mapInstance = useRef<import('ol/Map').default | null>(null)
   const popupRef = useRef<HTMLDivElement | null>(null)
   const mouseCoordThrottleRef = useRef(0)
@@ -255,9 +202,10 @@ export default function MapClient() {
   // ── OL layer/interaction refs ──
   const drawSourceRef = useRef<import('ol/source/Vector').default | null>(null)
   const drawLayerRef = useRef<import('ol/layer/Vector').default | null>(null)
-  const drawInteractionRef = useRef<import('ol/interaction').Interaction | null>(null)
+  const drawInteractionRef = useRef<import('ol/interaction/Draw').default | null>(null)
   const selectInteractionRef = useRef<import('ol/interaction/Select').default | null>(null)
   const modifyInteractionRef = useRef<import('ol/interaction').Interaction | null>(null)
+  const translateInteractionRef = useRef<import('ol/interaction').Interaction | null>(null)
   const measureInteractionRef = useRef<import('ol/interaction').Interaction | null>(null)
   const measureSourceRef = useRef<import('ol/source/Vector').default | null>(null)
   const measureLayerRef = useRef<import('ol/layer/Vector').default | null>(null)
@@ -274,69 +222,61 @@ export default function MapClient() {
 
   // ── UI state ──
   const [mapReady, setMapReady] = useState(false)
+  const [browserDrawingReady,setBrowserDrawingReady] = useState(false)
+  const [browserDrawingError,setBrowserDrawingError] = useState('')
+  const [toolsExpanded, setToolsExpanded] = useState(false)
   const [initError, setInitError] = useState('')
   const [projectCount, setProjectCount] = useState(0)
   const [basemap, setBasemap] = useState<BasemapMode>('osm')
   const [drawMode, setDrawMode] = useState<DrawMode>('none')
   const [measureMode, setMeasureMode] = useState<MeasureMode>('none')
   const [editMode, setEditMode] = useState(false)
-  const [mouseCoord, setMouseCoord] = useState<{ lon: number; lat: number; e: number; n: number } | null>(null)
+  const [moveMode, setMoveMode] = useState(false)
+  const [mouseCoord, setMouseCoord] = useState<{
+    lon: number
+    lat: number
+    e: number | null
+    n: number | null
+    epsg: string | null
+  } | null>(null)
   const [gpsTracking, setGpsTracking] = useState(false)
   const [gpsPos, setGpsPos] = useState<{ lon: number; lat: number; accuracy: number } | null>(null)
-  const [gpsPos21037, setGpsPos21037] = useState<{ easting: number; northing: number; accuracy: number } | null>(null)
   const [featureCount, setFeatureCount] = useState(0)
   const [importMsg, setImportMsg] = useState('')
   const [panelOpen, setPanelOpen] = useState(false)
   const [dragHint, setDragHint] = useState(true)
   const [selectedFeature, setSelectedFeature] = useState<import('ol/Feature').default | null>(null)
+  const [selectedFeatures, setSelectedFeatures] = useState<import('ol/Feature').default[]>([])
   const [featureName, setFeatureName] = useState('')
   const [measureResult, setMeasureResult] = useState('')
-  const [layerOpacity, setLayerOpacity] = useState(100)
+  const [layerOpacity, setLayerOpacity] = useState(1)
+  const [sketchAppearance, setSketchAppearance] = useState(defaultSketchAppearance)
+  const sketchAppearanceRef = useRef(sketchAppearance)
+  useEffect(() => {
+    sketchAppearanceRef.current = sketchAppearance
+    drawLayerRef.current?.changed()
+    drawInteractionRef.current?.getOverlay().changed()
+  }, [sketchAppearance])
   const [stakeoutTarget, setStakeoutTarget] = useState<{ e: number; n: number } | null>(null)
   const [stakeoutActive, setStakeoutActive] = useState(false)
   const [stakeoutState, setStakeoutState] = useState<StakeoutState | null>(null)
+  const [stakeoutPicking, setStakeoutPicking] = useState(false)
   const [audioMuted, setAudioMuted] = useState(false)
   const [saveMsg, setSaveMsg] = useState('')
+  /** Survey-grid change awaiting the operator's in-app confirmation. */
+  const [pendingSurveyCrs, setPendingSurveyCrs] = useState<string | null>(null)
   const [offlineDialogOpen, setOfflineDialogOpen] = useState(false)
   const [showAnnotations, setShowAnnotations] = useState(false)
   const [projectSearch, setProjectSearch] = useState('')
 
-  // ── Scheme layer state ──
-  const [schemeLoading, setSchemeLoading] = useState(false)
-  const [schemeError, setSchemeError] = useState('')
-  const [schemeLoaded, setSchemeLoaded] = useState(false)
-  const [schemeParcelCount, setSchemeParcelCount] = useState(0)
-  const [schemeBlockCount, setSchemeBlockCount] = useState(0)
-  const [schemeBeaconCount, setSchemeBeaconCount] = useState(0)
-  const [showSchemeParcels, setShowSchemeParcels] = useState(true)
-  const [showSchemeBlocks, setShowSchemeBlocks] = useState(true)
-  const [showSchemeBeacons, setShowSchemeBeacons] = useState(true)
-  const schemeCleanupRef = useRef<(() => void) | null>(null)
-  const schemeLayersRef = useRef<{ parcelLayer: import('ol/layer/Vector').default | null; blockLayer: import('ol/layer/Vector').default | null; beaconLayer: import('ol/layer/Vector').default | null; extent: number[] | null } | null>(null)
-
-  // ── Project survey points state (the #1 map gap — show your field data) ──
-  const [projectPointsCount, setProjectPointsCount] = useState(0)
-  const [projectPointsLoading, setProjectPointsLoading] = useState(false)
-  const [showProjectPoints, setShowProjectPoints] = useState(true)
-  const projectPointsCleanupRef = useRef<(() => void) | null>(null)
-  const projectPointsLayerRef = useRef<import('ol/layer/Vector').default | null>(null)
-
-  // ── Traverse-to-parcel state ──
-  const [traverseParcelPreviewActive, setTraverseParcelPreviewActive] = useState(false)
-  const [hasTraverse, setHasTraverse] = useState(false)
-  const traversePreviewLayerRef = useRef<import('ol/layer/Vector').default | null>(null)
+  // ── Scheme / project-points / traverse / print state ── (Phase 5: lives in
+  //    useSchemeLayers, useProjectPoints, useTraverseParcelPreview, useMapPrintFlow)
 
   // ── Vertex editing state (Tier 1: VertexEditToolbar) ──
   const [vertexEditingEnabled, setVertexEditingEnabled] = useState(false)
   const [snapEnabled, setSnapEnabled] = useState(true)
   const [snapTolerance, setSnapTolerance] = useState(10)
   const [vertexEditingVertices, setVertexEditingVertices] = useState<Array<{ easting: number; northing: number }>>([])
-
-  // ── Print/PDF state (Tier 1: usePrint + SheetLayout) ──
-  const [showSheetLayout, setShowSheetLayout] = useState(false)
-  // Derived at print time from the largest drawn polygon so the sheet's scale,
-  // area and perimeter reflect the actual survey (not the "As Noted" fallback).
-  const [printPlanGeometry, setPrintPlanGeometry] = useState<PlanGeometry | null>(null)
 
   // ── Identify Panel state ──
   const [identifiedFeature, setIdentifiedFeature] = useState<IdentifiedFeature | null>(null)
@@ -346,33 +286,26 @@ export default function MapClient() {
   const [offsetDistance, setOffsetDistance] = useState(5)
   const [rotateAngle, setRotateAngle] = useState(15)
   const [snappingEnabled, setSnappingEnabled] = useState(true)
-  const [snappingMode, setSnappingMode] = useState<'vertex' | 'segment' | 'vertex_segment'>('vertex_segment')
+  const [snappingMode, setSnappingMode] = useState<SnapMode>('vertex_segment')
   const [snappingTolerance, setSnappingTolerance] = useState(10)
-  const [snappingTypes, setSnappingTypes] = useState<Set<'osm' | 'parcels' | 'beacons' | 'grid' | 'all'>>(new Set(['parcels', 'beacons']))
+  const [snappingTypes, setSnappingTypes] = useState<Set<SnapType>>(new Set(['drawn', 'parcels', 'beacons']))
   const [showSnappingOptions, setShowSnappingOptions] = useState(false)
-
-  // ── Stakeout Radar state ──
-  const [showStakeoutRadar, setShowStakeoutRadar] = useState(false)
-  const [stakeoutRadarTarget, setStakeoutRadarTarget] = useState<{ e: number; n: number } | null>(null)
 
   // ── OSM Buildings overlay toggle ──
   const [showOsmBuildings, setShowOsmBuildings] = useState(false)
-  const [activeRailTool, setActiveRailTool] = useState<string | null>(null)
-
-  const {
-    print: printMap,
-    isPrinting,
-    paperSize,
-    setPaperSize,
-    orientation,
-    setOrientation,
-  } = usePrint({ printTarget: 'metardu-global-map' })
+  const [paperSize, setPaperSize] = useState<PaperSize>('a4')
+  const [orientation, setOrientation] = useState<Orientation>('landscape')
 
   // ── Map extent for offline tile dialog (async resolve) ──
   const [offlineMapExtent, setOfflineMapExtent] = useState<MapExtent | null>(null)
 
-  // ── Map projection (Tier 2: Projection switching) ──
-  const [activeProjection, setActiveProjection] = useState<string>('EPSG:3857')
+  // Map geometry and tile sources stay in EPSG:3857. For an unlinked map,
+  // this is only the explicitly selected working survey grid; linked projects
+  // always use their persisted reference system instead.
+  const [unlinkedSurveyCrs, setUnlinkedSurveyCrs] = useState<string>('EPSG:3857')
+  // Once the surveyor picks a grid themselves, location-based suggestions must
+  // never override it. Linked projects are excluded by resolveAutoSurveyCrs.
+  const [surveyGridManuallySet, setSurveyGridManuallySet] = useState(false)
 
   // ── History hook ──
   const ctx: MapContext = useMemo(() => ({
@@ -392,18 +325,29 @@ export default function MapClient() {
     setMeasureResult,
     setFeatureCount,
     setSelectedFeature,
+    setSelectedFeatures,
     setFeatureName,
     pushHistory: () => {},
   }), [])
 
-  const { pushHistory, undo, redo, canUndo, canRedo, clearHistory } = useMapHistory(ctx)
+  const { pushHistory, undo: undoCompleted, redo: redoCompleted, canUndo: canUndoCompleted, canRedo: canRedoCompleted, clearHistory } = useMapHistory(ctx)
 
   // ── Basemaps hook ──
   const { createBasemaps, toggleBasemap: toggleBasemapHook } = useMapBasemaps()
 
+  // Project points API returns the saved project CRS even when there are no
+  // points, so the map never infers survey mathematics from its display view.
+  const { projectPointsError, projectCrs, zoneWarning, loadProjectPoints, fitProjectPoints } = useProjectPoints({ schemeProjectId, mapInstance, mapReady })
+  const currentSurveyCrs = useMemo(() => resolveMapSurveyCrs({
+    projectId: schemeProjectId,
+    declaredProjectCrs: projectCrs,
+    selectedUnlinkedSurveyCrs: unlinkedSurveyCrs,
+  }), [schemeProjectId, projectCrs, unlinkedSurveyCrs])
+
   // ── Map initialization ──
   useMapInit({
     mapRef,
+    attributionTargetRef,
     setMapReady,
     setInitError,
     setProjectCount,
@@ -411,9 +355,11 @@ export default function MapClient() {
     setFeatureCount,
     setImportMsg,
     setSelectedFeature,
+    setSelectedFeatures,
     setFeatureName,
     mouseCoordThrottleRef,
     searchParams,
+    sketchAppearanceRef,
     pushHistory,
     drawSourceRef,
     drawLayerRef,
@@ -424,31 +370,101 @@ export default function MapClient() {
     cleanupRef,
     popupRef,
     createBasemaps,
+    currentSurveyCrs,
+    onBrowserDrawingRestored: error => {setBrowserDrawingError(error??'');setBrowserDrawingReady(!error)},
     onPopupRender: renderPopup,
   })
 
   // ── Map state persistence ──
-  useMapState(mapInstance, drawSourceRef, mapReady)
+  useMapState(mapInstance, drawSourceRef, mapReady, schemeProjectId, browserDrawingReady, setBrowserDrawingError)
+  const projectDrawing = useSavedProjectDrawing({ projectId:schemeProjectId,mapReady,source:drawSourceRef,map:mapInstance,
+    pushHistory,clearHistory,setMessage:setSaveMsg,
+    clearSelection:()=>{selectInteractionRef.current?.getFeatures().clear();setSelectedFeature(null);setSelectedFeatures([]);setFeatureName('')} })
 
   // ── Interactions hook ──
-  const currentUtmEpsg = useMemo(() => {
-    if (activeProjection.startsWith(SRID_21037)) return SRID_21037
-    if (activeProjection.startsWith(SRID_32737)) return SRID_32737
-    return SRID_21037
-  }, [activeProjection])
 
-  const applyOneShotTool = useCallback(() => {
-    // Placeholder — one-shot digitizing tools are triggered via activeDigitizingTool state
-    if (activeDigitizingTool) setActiveDigitizingTool(null)
-  }, [activeDigitizingTool])
+  // ── Scheme layer lifecycle (Phase 5: extracted from MapClient) ──
+  const {
+    schemeLoading,
+    schemeError,
+    schemeViewMessage,
+    schemeLoaded,
+    schemeParcelCount,
+    schemeBlockCount,
+    schemeBeaconCount,
+    schemeParcelSnapSource,
+    schemeBeaconSnapSource,
+    showSchemeParcels,
+    showSchemeBlocks,
+    showSchemeBeacons,
+    loadSchemeData,
+    toggleSchemeParcelVisibility,
+    toggleSchemeBlockVisibility,
+    toggleSchemeBeaconVisibility,
+    zoomToScheme,
+    removeScheme,
+  } = useSchemeLayers({
+    schemeProjectId,
+    mapInstance,
+    mapReady,
+    currentSurveyCrs,
+    setVertexEditingVertices,
+  })
+
+  const availableSnapTypes = useMemo(() => {
+    const available = new Set<SnapType>(['drawn'])
+    if (schemeLoaded && showSchemeParcels && schemeParcelCount > 0 && schemeParcelSnapSource) {
+      available.add('parcels')
+    }
+    if (schemeLoaded && showSchemeBeacons && schemeBeaconCount > 0 && schemeBeaconSnapSource) {
+      available.add('beacons')
+    }
+    return available
+  }, [
+    schemeLoaded,
+    showSchemeParcels,
+    showSchemeBeacons,
+    schemeParcelCount,
+    schemeBeaconCount,
+    schemeParcelSnapSource,
+    schemeBeaconSnapSource,
+  ])
+
+  // ── GPS tracking + project-CRS position (Phase 5: extracted to useGpsTracking) ──
+  // Declared before useMapInteractions because the interactions hook consumes
+  // the project-CRS GPS position this derives.
+  const { gpsPosInSurveyCrs } = useGpsTracking({
+    mapInstance,
+    mapReady,
+    cleanupRef,
+    gpsPos,
+    setGpsPos,
+    currentSurveyCrs,
+  })
+
+  // Snap one interaction to all enabled vector layers. It is installed before
+  // drawing/editing interactions so OpenLayers can adjust their input coords.
+  useMapSnapping({
+    mapInstance,
+    mapReady,
+    drawSource: drawSourceRef.current,
+    parcelSource: showSchemeParcels ? schemeParcelSnapSource : null,
+    beaconSource: showSchemeBeacons ? schemeBeaconSnapSource : null,
+    enabled: snappingEnabled,
+    mode: snappingMode,
+    pixelTolerance: snappingTolerance,
+    snapTypes: snappingTypes,
+  })
 
   const interactions = useMapInteractions({
     mapInstance,
+    sketchAppearanceRef,
     drawSourceRef,
     drawLayerRef,
     drawInteractionRef,
     selectInteractionRef,
     modifyInteractionRef,
+    translateInteractionRef,
     measureInteractionRef,
     measureSourceRef,
     measureLayerRef,
@@ -456,15 +472,19 @@ export default function MapClient() {
     cleanupRef,
     drawMode,
     editMode,
+    moveMode,
     measureMode,
     showAnnotations,
     gpsTracking,
+    stakeoutPicking,
     stakeoutActive,
     stakeoutTarget,
     gpsPos,
-    gpsPos21037,
-    currentUtmEpsg,
+    gpsPosInSurveyCrs,
+    currentSurveyCrs,
     projectId: schemeProjectId,
+    saveLinkedDrawing: projectDrawing.save,
+    onProjectCreated: id => router.push(`/map?projectId=${encodeURIComponent(id)}`),
     onDrawEnd: (areaSqM, perimeterM, featureType) => {
       if (featureType === 'Polygon') {
         setSaveMsg(`Area: ${areaSqM.toFixed(1)} m² (${(areaSqM / 10000).toFixed(4)} ha) · Perimeter: ${perimeterM.toFixed(1)} m`)
@@ -476,13 +496,37 @@ export default function MapClient() {
       setTimeout(() => setSaveMsg(''), 5000)
     },
     onIdentify: (feature) => {
+      const pointType: unknown = feature?.get('pointType')
+      if (feature && pointType === 'survey') {
+        const id: unknown = feature.get('pointId')
+        const pointName: unknown = feature.get('pointName')
+        const easting: unknown = feature.get('easting'), northing: unknown = feature.get('northing')
+        const elevation: unknown = feature.get('elevation'), horizontalCrs: unknown = feature.get('horizontalCrs')
+        const code: unknown = feature.get('code'), description: unknown = feature.get('description')
+        const selection = selectInteractionRef.current?.getFeatures()
+        selection?.clear()
+        setSelectedFeature(null)
+        setSelectedFeatures([])
+        setIdentifiedFeature(typeof id === 'string' && typeof pointName === 'string' &&
+          typeof easting === 'number' && Number.isFinite(easting) && typeof northing === 'number' && Number.isFinite(northing)
+          ? { id, type: 'point', beaconNumber: pointName, easting, northing,
+              horizontalCrs: typeof horizontalCrs === 'string' ? horizontalCrs : undefined,
+              elevation: typeof elevation === 'number' && Number.isFinite(elevation) ? elevation : null,
+              code: typeof code === 'string' ? code : undefined,
+              description: typeof description === 'string' ? description : undefined }
+          : null)
+        return
+      }
+      setIdentifiedFeature(null)
       setSelectedFeature(feature)
+      setSelectedFeatures(feature ? [feature] : [])
       const name = (feature?.get?.('pointName') || feature?.get?.('parcelNumber') || feature?.get?.('name')) as string | undefined
       if (name) setFeatureName(name)
     },
     hasFeature,
     setDrawMode,
     setEditMode,
+    setMoveMode,
     setMeasureMode,
     setMeasureResult,
     setFeatureCount,
@@ -493,10 +537,10 @@ export default function MapClient() {
     setStakeoutTarget,
     setStakeoutActive,
     setStakeoutState,
+    setStakeoutPicking,
     setShowAnnotations,
     setSaveMsg,
     pushHistory,
-    clearHistory,
     popupRef,
     toggleGPS: () => toggleGPSRef.current(), // wired via ref to real toggleGPS
   })
@@ -509,27 +553,11 @@ export default function MapClient() {
     onVerticesChange: setVertexEditingVertices,
     snapTolerance,
     snapEnabled,
+    epsg: currentSurveyCrs,
   })
 
   // Wire GPS toggle (needs interactions reference)
-  const toggleGPS = useCallback(() => {
-    if (!mapInstance.current) return
-    if (!cleanupRef.current?.geolocation) return
-
-    if (gpsTracking) {
-      cleanupRef.current.geolocation.setTracking(false)
-      setGpsTracking(false)
-      setStakeoutActive(false)
-    } else {
-      cleanupRef.current.geolocation.setTracking(true)
-      setGpsTracking(true)
-      const mi = mapInstance.current
-      cleanupRef.current.geolocation.once('change:position', () => {
-        const pos = cleanupRef.current?.geolocation?.getPosition()
-        if (pos && mi) mi.getView().animate({ center: pos, zoom: 16, duration: 1000 })
-      })
-    }
-  }, [gpsTracking])
+  const toggleGPS = useMapGpsControl({ mapInstance, cleanupRef, mapReady, setGpsTracking, setGpsPos, setStakeoutActive, setSaveMsg })
 
   // Keep the ref up-to-date so the interactions hook can call the real function
   toggleGPSRef.current = toggleGPS
@@ -539,36 +567,90 @@ export default function MapClient() {
     toggleBasemapHook(mapInstance, mode, setBasemap)
   }, [toggleBasemapHook])
 
-  // ── Projection switch handler (Tier 2) ──
-  const handleProjectionSwitch = useCallback(async (targetProjection: string) => {
-    if (!mapInstance.current) return
+  // ── Survey-grid selection (map tiles and geometry remain EPSG:3857) ──
+  const handleSurveyGridSelection = useCallback((targetCrs: string) => {
+    if (schemeProjectId) {
+      setSaveMsg('This project uses its saved CRS for survey calculations. Change it in Project Settings.')
+      setTimeout(() => setSaveMsg(''), 4000)
+      return
+    }
     try {
-      if (targetProjection === 'EPSG:3857') {
-        // Switch back to Web Mercator (default)
-        const { default: View } = await import('ol/View')
-        const { transform } = await import('ol/proj')
-        const currentView = mapInstance.current.getView()
-        const currentCenter = currentView.getCenter()
-        const currentZoom = currentView.getZoom() ?? 14
-        const newCenter = currentCenter
-          ? transform(currentCenter, currentView.getProjection(), 'EPSG:3857') as [number, number]
-          : undefined
-        mapInstance.current.setView(new View({
-          projection: 'EPSG:3857',
-          center: newCenter ?? [3900000, -500000],
-          zoom: currentZoom,
-        }))
-        setActiveProjection('EPSG:3857')
-      } else {
-        await switchMapView(mapInstance.current, targetProjection)
-        setActiveProjection(targetProjection)
-      }
+      resolveMapSurveyCrs({
+        projectId: null,
+        declaredProjectCrs: null,
+        selectedUnlinkedSurveyCrs: targetCrs,
+      })
+      // Confirm in-app: a native confirm() is a desktop-ism and is blocked
+      // outright in some embedded field browsers.
+      setPendingSurveyCrs(targetCrs)
     } catch (err) {
-      logger.error('[MapClient] Projection switch failed:', { error: err })
-      setSaveMsg('Failed to switch projection')
+      logger.warn('[MapClient] Rejected unsupported survey grid:', { error: err })
+      setSaveMsg(err instanceof Error ? err.message : 'Choose a supported projected CRS.')
       setTimeout(() => setSaveMsg(''), 3000)
     }
+  }, [schemeProjectId])
+
+  const applySurveyGridSelection = useCallback((targetCrs: string) => {
+    setUnlinkedSurveyCrs(targetCrs)
+    setSurveyGridManuallySet(true)
+    setMeasureMode('none')
+    setMeasureResult('')
+    setPendingSurveyCrs(null)
   }, [])
+
+
+  // ── Location-derived survey grid ──
+  // An unlinked map should not sit on "Grid needed" when the surveyor's
+  // position already determines the national grid. A device fix wins; while
+  // tracking is off, the visible map centre is the best available location.
+  // A manual grid choice is permanent for this session and linked projects
+  // always keep their saved CRS.
+  useEffect(() => {
+    if (!mapReady) return
+    const centre = mapInstance.current?.getView()?.getCenter()
+    const fromMap = centre
+      ? (() => {
+        const [lon, lat] = toLonLat(centre) as [number, number]
+        return { lat, lon }
+      })()
+      : null
+    const location = gpsPos ? { lat: gpsPos.lat, lon: gpsPos.lon } : fromMap
+    const inferred = resolveAutoSurveyCrs({
+      projectId: schemeProjectId,
+      manuallySelected: surveyGridManuallySet,
+      currentCrs: unlinkedSurveyCrs,
+      location,
+    })
+    if (!inferred) return
+    setUnlinkedSurveyCrs(inferred)
+    setMeasureMode('none')
+    setMeasureResult('')
+    setSaveMsg(`Survey grid set to ${inferred} from your location. You can change it in the grid menu.`)
+    const timer = setTimeout(() => setSaveMsg(''), 6000)
+    return () => clearTimeout(timer)
+  }, [mapReady, mapInstance, gpsPos, schemeProjectId, surveyGridManuallySet, unlinkedSurveyCrs])
+
+  const { sketchHistory, undoSketch, redoSketch } = interactions
+  const undo = useCallback(() => { if (!undoSketch()) void undoCompleted() }, [undoSketch, undoCompleted])
+  const redo = useCallback(() => { if (!redoSketch()) void redoCompleted() }, [redoSketch, redoCompleted])
+  const inSketchHistory = sketchHistory.canUndo || sketchHistory.canRedo
+  const canUndo = inSketchHistory ? sketchHistory.canUndo : canUndoCompleted
+  const canRedo = inSketchHistory ? sketchHistory.canRedo : canRedoCompleted
+  const fitSelectedSketch = useCallback(() => {
+    const geometry = selectedFeature?.getGeometry()
+    if (!geometry || !selectedFeature || !drawSourceRef.current?.hasFeature(selectedFeature)) {
+      setSaveMsg('Select a map sketch to fit it in view.')
+      return
+    }
+    const extent = geometry.getExtent()
+    if (!extent.every(Number.isFinite)) return
+    mapInstance.current?.getView().fit(extent, { padding: [72, 36, 72, 36], maxZoom: 20, duration: 260 })
+  }, [selectedFeature])
+
+  const onFitProject = useCallback(() => {
+    if (!fitProjectPoints()) setSaveMsg('No project points are available to fit. Check the point register or map connection.')
+  }, [fitProjectPoints])
+  const onPointSaved = useCallback(() => { void loadProjectPoints() }, [loadProjectPoints])
 
   // ── Keyboard shortcuts ──
   useEffect(() => {
@@ -579,7 +661,7 @@ export default function MapClient() {
       // briefly retarget events and cause accidental Delete mishits.
       const target = e.target as HTMLElement | null
       if (
-        e.isComposing ||
+        e.defaultPrevented || e.isComposing || target?.closest?.('[role="dialog"]') ||
         target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLSelectElement ||
@@ -588,10 +670,11 @@ export default function MapClient() {
         return
       }
 
-      if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
+      const key = e.key.toLowerCase()
+      if ((e.ctrlKey || e.metaKey) && key === 'z' && !e.shiftKey) {
         e.preventDefault()
         undo()
-      } else if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) {
+      } else if ((e.ctrlKey || e.metaKey) && (key === 'y' || (key === 'z' && e.shiftKey))) {
         e.preventDefault()
         redo()
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -601,6 +684,7 @@ export default function MapClient() {
         }
       } else if (e.key === 'Escape') {
         if (drawMode !== 'none') interactions.toggleDraw('none')
+        else if (moveMode) interactions.toggleMove()
         else if (editMode) interactions.toggleEdit()
         else if (measureMode !== 'none') interactions.toggleMeasure('none')
       }
@@ -608,24 +692,30 @@ export default function MapClient() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [undo, redo, selectedFeature, drawMode, editMode, measureMode, interactions])
+  }, [undo, redo, selectedFeature, drawMode, editMode, moveMode, measureMode, interactions])
+
+  useEffect(() => {
+    const store = useSelectionStore.getState()
+    if (selectedFeature) {
+      const rawId = selectedFeature.get('id') as unknown
+      store.setSelection({
+        kind: 'feature',
+        surface: 'map',
+        id: typeof rawId === 'string' ? rawId : null,
+        name: featureName,
+      })
+    } else {
+      store.clearSelectionFrom('map')
+    }
+  }, [selectedFeature, featureName])
+
+  useEffect(() => () => useSelectionStore.getState().clearSelectionFrom('map'), [])
 
   // ── Fade drag hint after 5s ──
   useEffect(() => {
     const timer = setTimeout(() => setDragHint(false), 5000)
     return () => clearTimeout(timer)
   }, [])
-
-  // ── Safety timeout: force mapReady after 5s ──
-  useEffect(() => {
-    const timeout = setTimeout(() => {
-      if (!mapReady) {
-        logger.warn('[MapClient] Forcing mapReady=true after 5s timeout')
-        setMapReady(true)
-      }
-    }, 5000)
-    return () => clearTimeout(timeout)
-  }, [mapReady])
 
   // ── Feature name update wrapper ──
   const handleUpdateFeatureName = useCallback((name: string) => {
@@ -643,46 +733,9 @@ export default function MapClient() {
     await interactions.handleCoordSearchLocal(input)
   }, [interactions])
 
-  // ── Print handler: show sheet layout overlay then trigger browser print ──
-  const handlePrintMap = useCallback(async (overrides?: Partial<PrintOptions>) => {
-    // Force the SheetLayout chunk to load BEFORE we show + print. Without this,
-    // the dynamic import races the 500ms delay and the first print can come out
-    // blank (overlay not yet mounted) on slow connections.
-    try { await import('@/components/map/SheetLayout') } catch {}
-    // Derive plan geometry from the largest drawn polygon so the sheet shows a
-    // real scale / area / perimeter instead of "As Noted". The state is
-    // cleared first so the sheet can never mount with a previous run's value.
-    setPrintPlanGeometry(null)
-    try {
-      const { derivePlanGeometryFromDrawSource } = await import('./utils/derivePlanGeometry')
-      const geom = await derivePlanGeometryFromDrawSource(drawSourceRef.current, currentUtmEpsg)
-      setPrintPlanGeometry(geom)
-    } catch {
-      setPrintPlanGeometry(null)
-    }
-    setShowSheetLayout(true)
-    await new Promise(resolve => setTimeout(resolve, 500))
-    await printMap(overrides)
-
-    // Fallback timer: clear sheet layout and plan geometry if afterprint never fires (iOS Safari / cancel path)
-    setTimeout(() => {
-      setShowSheetLayout(false)
-      setPrintPlanGeometry(null)
-    }, 10000)
-  }, [printMap, currentUtmEpsg])
-
-  // Hide the sheet-layout overlay when the print dialog closes. Also drop the
-  // derived geometry so a future sheet-open can never render the previous
-  // print's stale scale label — the sheet only ever shows a value derived in
-  // the same tick it was opened.
-  useEffect(() => {
-    const onAfterPrint = () => {
-      setShowSheetLayout(false)
-      setPrintPlanGeometry(null)
-    }
-    window.addEventListener('afterprint', onAfterPrint)
-    return () => window.removeEventListener('afterprint', onAfterPrint)
-  }, [])
+  // ── Print/sheet-layout flow (Phase 5: extracted to useMapPrintFlow) ──
+  const { showSheetLayout, setShowSheetLayout, printPlanGeometry, handlePrintMap, captureMap, printApi, isPrinting } =
+    useMapPrintFlow({ mapInstance, attributionTargetRef, drawSourceRef, currentSurveyCrs, useCompanyLogo: !subscriptionLoading && plan !== 'free' && preferCompanyLogo, onError: setSaveMsg })
 
   // ── Offline dialog toggle (async: resolves map extent when opening) ──
   const handleToggleOfflineDialog = useCallback(async (open: boolean) => {
@@ -693,617 +746,39 @@ export default function MapClient() {
     }
   }, [interactions])
 
-  // ── Scheme layer: load scheme data ── (projectId declared at top of component)
-  const loadSchemeData = useCallback(async () => {
-    if (!schemeProjectId || !mapInstance.current || schemeLoading) return
+  // ── Digitizing tool interactions (Phase 5: extracted to useDigitizingTools) ──
+  const { applyOneShotTool } = useDigitizingTools({
+    activeDigitizingTool,
+    setActiveDigitizingTool,
+    mapInstance,
+    mapReady,
+    selectedFeature,
+    selectedFeatures,
+    setSelectedFeature,
+    setSelectedFeatures,
+    selectInteractionRef,
+    offsetDistance,
+    rotateAngle,
+    drawSourceRef,
+    currentSurveyCrs,
+    pushHistory,
+    setSaveMsg,
+  })
 
-    setSchemeLoading(true)
-    setSchemeError('')
+  // ── Traverse-to-parcel (Phase 5: extracted to useTraverseParcelPreview) ──
+  const {
+    traverseParcelPreviewActive,
+    hasTraverse,
+    createParcelFromTraversePreview: handleCreateParcelFromTraverse,
+    confirmTraverseParcel: handleConfirmTraverseParcel,
+    cancelTraverseParcel: handleCancelTraverseParcel,
+  } = useTraverseParcelPreview({ schemeProjectId, mapInstance, schemeLoaded, setSaveMsg })
 
-    try {
-      // Clean up any existing scheme layers first
-      if (schemeCleanupRef.current) {
-        schemeCleanupRef.current()
-        schemeCleanupRef.current = null
-        schemeLayersRef.current = null
-      }
 
-      const result = await createSchemeLayers(schemeProjectId, mapInstance.current as unknown as import('@/lib/map/olTypes').OLMap, {
-        autoZoom: true,
-        showParcelLabels: true,
-      })
-
-      schemeCleanupRef.current = result.cleanup
-      schemeLayersRef.current = {
-        parcelLayer: result.parcelLayer,
-        blockLayer: result.blockLayer,
-        beaconLayer: result.beaconLayer,
-        extent: result.extent,
-      }
-
-      // ── Add scheme parcel + beacon sources to the Snap interaction ──
-      const snapInteraction = (mapInstance.current as unknown as { _snapInteraction?: import('ol/interaction/Snap').default } | null)?._snapInteraction
-      if (snapInteraction) {
-        const parcelSource = result.parcelLayer?.getSource?.()
-        const beaconSource = result.beaconLayer?.getSource?.()
-        if (parcelSource) {
-          // Add additional Snap interaction for parcels
-          const { default: Snap } = await import('ol/interaction/Snap')
-          const parcelSnap = new Snap({ source: parcelSource })
-          mapInstance.current.addInteraction(parcelSnap)
-          ;(mapInstance.current as unknown as { _parcelSnap?: import('ol/interaction/Snap').default })._parcelSnap = parcelSnap
-        }
-        if (beaconSource) {
-          const { default: Snap } = await import('ol/interaction/Snap')
-          const beaconSnap = new Snap({ source: beaconSource })
-          mapInstance.current.addInteraction(beaconSnap)
-          ;(mapInstance.current as unknown as { _beaconSnap?: import('ol/interaction/Snap').default })._beaconSnap = beaconSnap
-        }
-      }
-
-      setSchemeParcelCount(result.parcelCount)
-      setSchemeBlockCount(result.blockCount)
-      setSchemeBeaconCount(result.beaconCount)
-      setSchemeLoaded(true)
-
-      // ── Extract beacon vertices for vertex editing (Tier 2) ──
-      // Read beacon coordinates from the beacon layer source (already in EPSG:21037)
-      const beaconSource = result.beaconLayer.getSource()
-      if (beaconSource) {
-        const beaconFeatures = beaconSource.getFeatures()
-        const beaconVertices = beaconFeatures
-          .map((f: import('ol/Feature').default) => {
-            const geom = f.getGeometry()
-            if (!geom || geom.getType() !== 'Point') return null
-            // Beacon coordinates are stored in EPSG:3857 (display projection)
-            // We need to transform them back to EPSG:21037 for vertex editing
-            return { easting: f.get('easting') as number, northing: f.get('northing') as number }
-          })
-          .filter((v: { easting: number; northing: number } | null): v is { easting: number; northing: number } =>
-            v !== null && v.easting !== undefined && v.northing !== undefined
-          )
-        if (beaconVertices.length >= 3) {
-          setVertexEditingVertices(beaconVertices)
-        }
-      }
-    } catch (err) {
-      logger.error('[MapClient] Failed to load scheme data:', { error: err })
-      setSchemeError(err instanceof Error ? err.message : 'Failed to load scheme data')
-      setSchemeLoaded(false)
-    } finally {
-      setSchemeLoading(false)
-    }
-  }, [schemeProjectId, schemeLoading])
-
-  // ── Scheme layer: auto-load when projectId is available ──
+  const deactivateStakeout = interactions.deactivateStakeout
   useEffect(() => {
-    if (schemeProjectId && mapReady && !schemeLoaded && !schemeLoading && !schemeError) {
-      loadSchemeData()
-    }
-  }, [schemeProjectId, mapReady, schemeLoaded, schemeLoading, schemeError, loadSchemeData])
-
-  // ── Project survey points: load when projectId is available ──
-  const loadProjectPoints = useCallback(async () => {
-    if (!schemeProjectId || !mapInstance.current || projectPointsLoading) return
-
-    setProjectPointsLoading(true)
-    try {
-      // Clean up existing points layer
-      if (projectPointsCleanupRef.current) {
-        projectPointsCleanupRef.current()
-        projectPointsCleanupRef.current = null
-        projectPointsLayerRef.current = null
-      }
-
-      const result = await createProjectPointsLayer(schemeProjectId, mapInstance.current)
-      projectPointsCleanupRef.current = result.cleanup
-      projectPointsLayerRef.current = result.pointsLayer
-      setProjectPointsCount(result.pointCount)
-    } catch (err) {
-      logger.error('[MapClient] Failed to load project points:', { error: err })
-      setProjectPointsCount(0)
-    } finally {
-      setProjectPointsLoading(false)
-    }
-  }, [schemeProjectId, projectPointsLoading])
-
-  // Auto-load when projectId is available
-  useEffect(() => {
-    if (schemeProjectId && mapReady && !projectPointsLoading && projectPointsCount === 0) {
-      loadProjectPoints()
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schemeProjectId, mapReady])
-
-  // Toggle points layer visibility
-  const _toggleProjectPointsVisibility = useCallback(() => {
-    if (!projectPointsLayerRef.current) return
-    const newVisible = !showProjectPoints
-    projectPointsLayerRef.current.setVisible(newVisible)
-    setShowProjectPoints(newVisible)
-  }, [showProjectPoints])
-
-  // ── Digitizing tool: create OL interactions for split/merge/reshape/rotate/offset ──
-  const editingToolRef = useRef<import('ol/interaction').Interaction | null>(null) // current editing interaction
-
-  useEffect(() => {
-    if (!mapInstance.current || !mapReady) return
-
-    // Clean up previous editing interaction
-    if (editingToolRef.current) {
-      try { mapInstance.current.removeInteraction(editingToolRef.current) } catch { /* */ }
-      editingToolRef.current = null
-    }
-
-    if (!activeDigitizingTool || activeDigitizingTool === 'draw') return
-
-    const map = mapInstance.current
-    const drawSource = drawSourceRef.current
-
-    ;(async () => {
-      try {
-        if (activeDigitizingTool === 'split' || activeDigitizingTool === 'reshape') {
-          // Create a line draw interaction for splitting/reshaping
-          const { default: Draw } = await import('ol/interaction/Draw')
-          const { default: VectorSource } = await import('ol/source/Vector')
-          const { default: Style } = await import('ol/style/Style')
-          const { default: Stroke } = await import('ol/style/Stroke')
-          const { default: Fill } = await import('ol/style/Fill')
-
-          const tempSource = new VectorSource()
-          const draw = new Draw({
-            source: tempSource,
-            type: 'LineString',
-            style: new Style({
-              fill: new Fill({ color: 'rgba(209, 123, 71, 0.2)' }),
-              stroke: new Stroke({ color: '#D17B47', width: 2, lineDash: [8, 4] }),
-            }),
-          })
-
-          draw.on('drawend', async (e: import('ol/interaction/Draw').DrawEvent) => {
-            const lineFeature = e.feature
-            const lineGeom = lineFeature.getGeometry()
-            if (!lineGeom || !drawSource) return
-
-            const lineCoords3857 = (lineGeom as import('ol/geom/LineString').default).getCoordinates()
-            // Transform to UTM for geometry operations
-            const proj = await import('ol/proj')
-            const lineCoordsUTM = lineCoords3857.map((c: number[]) =>
-              proj.transform(c, SRID_3857, currentUtmEpsg),
-            )
-
-            if (activeDigitizingTool === 'split') {
-              // Find the first polygon in the draw source
-              const polygons = drawSource.getFeatures().filter((f: import('ol/Feature').default) => {
-                const g = f.getGeometry()
-                return g && g.getType() === 'Polygon'
-              })
-
-              if (polygons.length === 0) {
-                setSaveMsg('No polygon to split — draw a polygon first')
-                setTimeout(() => setSaveMsg(''), 3000)
-                return
-              }
-
-              const targetPolygon = polygons[0]
-              const polyCoords3857 = (targetPolygon.getGeometry() as import('ol/geom/Polygon').default).getCoordinates()[0]
-              const polyCoordsUTM = polyCoords3857.map((c: number[]) =>
-                proj.transform(c, SRID_3857, currentUtmEpsg),
-              )
-
-              const { splitPolygonWithLine } = await import('@/lib/map/editingTools')
-              const result = splitPolygonWithLine(polyCoordsUTM as [number, number][], lineCoordsUTM as [number, number][])
-
-              if (!result) {
-                setSaveMsg('Split failed — line must cross the polygon at two points')
-                setTimeout(() => setSaveMsg(''), 4000)
-                return
-              }
-
-              // Transform results back to 3857
-              const p1_3857 = result.polygon1.map(([e, n]) => proj.transform([e, n], currentUtmEpsg, SRID_3857))
-              const p2_3857 = result.polygon2.map(([e, n]) => proj.transform([e, n], currentUtmEpsg, SRID_3857))
-
-              const { default: Feature } = await import('ol/Feature')
-              const { default: Polygon } = await import('ol/geom/Polygon')
-
-              // Remove original polygon, add two new ones
-              drawSource.removeFeature(targetPolygon)
-              drawSource.addFeature(new Feature({ geometry: new Polygon([p1_3857]), source: 'split' }))
-              drawSource.addFeature(new Feature({ geometry: new Polygon([p2_3857]), source: 'split' }))
-
-              setSaveMsg(`Split into 2 polygons (${result.area1.toFixed(1)}m² + ${result.area2.toFixed(1)}m²)`)
-              setTimeout(() => setSaveMsg(''), 5000)
-            } else if (activeDigitizingTool === 'reshape') {
-              // Find the first polygon in the draw source to reshape
-              const polygons = drawSource.getFeatures().filter((f: import('ol/Feature').default) => {
-                const g = f.getGeometry()
-                return g && g.getType() === 'Polygon'
-              })
-
-              if (polygons.length === 0) {
-                setSaveMsg('No polygon to reshape — draw a polygon first')
-                setTimeout(() => setSaveMsg(''), 3000)
-                return
-              }
-
-              const targetPolygon = polygons[0]
-              const polyCoords3857 = (targetPolygon.getGeometry() as import('ol/geom/Polygon').default).getCoordinates()[0]
-              const polyCoordsUTM = polyCoords3857.map((c: number[]) =>
-                proj.transform(c, SRID_3857, currentUtmEpsg),
-              )
-
-              const { reshapePolygon } = await import('@/lib/map/editingTools')
-              const result = reshapePolygon(polyCoordsUTM as [number, number][], lineCoordsUTM as [number, number][])
-
-              if (!result) {
-                setSaveMsg('Reshape failed — line must intersect the polygon boundary')
-                setTimeout(() => setSaveMsg(''), 4000)
-                return
-              }
-
-              const reshaped3857 = result.map(([e, n]) => proj.transform([e, n], currentUtmEpsg, SRID_3857))
-
-              const { default: Feature } = await import('ol/Feature')
-              const { default: Polygon } = await import('ol/geom/Polygon')
-
-              // Remove original, add reshaped polygon
-              drawSource.removeFeature(targetPolygon)
-              drawSource.addFeature(new Feature({ geometry: new Polygon([reshaped3857]), source: 'reshape' }))
-
-              setSaveMsg('Polygon reshaped')
-              setTimeout(() => setSaveMsg(''), 3000)
-            }
-          })
-
-          map.addInteraction(draw)
-          editingToolRef.current = draw
-        }
-
-        if (activeDigitizingTool === 'merge') {
-          // Merge uses the selected features
-          const { mergePolygons } = await import('@/lib/map/editingTools')
-          const selectedFeatures = drawSource?.getFeatures().filter((f: import('ol/Feature').default) => {
-            const g = f.getGeometry()
-            return g && g.getType() === 'Polygon'
-          }) || []
-
-          if (selectedFeatures.length < 2) {
-            setSaveMsg('Select 2+ polygons to merge (draw them first)')
-            setTimeout(() => setSaveMsg(''), 3000)
-            return
-          }
-
-          const proj = await import('ol/proj')
-          const polyCoordsUTM = selectedFeatures.map((f: import('ol/Feature').default) => {
-            const coords3857 = (f.getGeometry() as import('ol/geom/Polygon').default).getCoordinates()[0]
-            return coords3857.map((c: number[]) => proj.transform(c, SRID_3857, currentUtmEpsg))
-          })
-
-          const merged = mergePolygons(polyCoordsUTM as [number, number][][])
-          if (!merged) {
-            setSaveMsg('Merge failed — polygons must be adjacent')
-            setTimeout(() => setSaveMsg(''), 4000)
-            return
-          }
-
-          const merged3857 = merged.map(([e, n]) => proj.transform([e, n], currentUtmEpsg, SRID_3857))
-
-          const { default: Feature } = await import('ol/Feature')
-          const { default: Polygon } = await import('ol/geom/Polygon')
-
-          // Remove originals, add merged
-          if (!drawSource) return
-          selectedFeatures.forEach((f) => drawSource.removeFeature(f))
-          drawSource.addFeature(new Feature({ geometry: new Polygon([merged3857]), source: 'merge' }))
-
-          setSaveMsg(`Merged ${selectedFeatures.length} polygons into 1`)
-          setTimeout(() => setSaveMsg(''), 4000)
-          setActiveDigitizingTool(null)
-        }
-
-        if (activeDigitizingTool === 'rotate' && selectedFeature) {
-          // Rotate the selected feature by 15° (simplified — full drag rotation is complex)
-          const { rotatePolygon } = await import('@/lib/map/editingTools')
-          const geom = selectedFeature.getGeometry?.()
-          if (!geom || geom.getType() !== 'Polygon') {
-            setSaveMsg('Select a polygon to rotate')
-            setTimeout(() => setSaveMsg(''), 3000)
-            return
-          }
-
-          const proj = await import('ol/proj')
-          const coords3857 = (geom as import('ol/geom/Polygon').default).getCoordinates()[0]
-          const coordsUTM = coords3857.map((c: number[]) => proj.transform(c, SRID_3857, currentUtmEpsg))
-
-          const rotated = rotatePolygon(coordsUTM as [number, number][], 15)
-          const rotated3857 = rotated.map(([e, n]) => proj.transform([e, n], currentUtmEpsg, SRID_3857))
-
-          const { default: Polygon } = await import('ol/geom/Polygon')
-          selectedFeature.setGeometry(new Polygon([rotated3857]))
-
-          setSaveMsg('Rotated 15° clockwise')
-          setTimeout(() => setSaveMsg(''), 3000)
-        }
-
-        if (activeDigitizingTool === 'offset' && selectedFeature) {
-          const { createOffset } = await import('@/lib/map/editingTools')
-          const geom = selectedFeature.getGeometry?.()
-          if (!geom) {
-            setSaveMsg('Select a feature to offset')
-            setTimeout(() => setSaveMsg(''), 3000)
-            return
-          }
-
-          const isPolygon = geom.getType() === 'Polygon'
-          const coords3857 = isPolygon ? (geom as import('ol/geom/Polygon').default).getCoordinates()[0] : (geom as import('ol/geom/LineString').default).getCoordinates()
-          const proj = await import('ol/proj')
-          const coordsUTM = coords3857.map((c: number[]) => proj.transform(c, SRID_3857, currentUtmEpsg))
-
-          const offset = createOffset(coordsUTM as [number, number][], offsetDistance, isPolygon)
-          if (!offset) {
-            setSaveMsg('Offset failed')
-            setTimeout(() => setSaveMsg(''), 3000)
-            return
-          }
-
-          const offset3857 = offset.map(([e, n]) => proj.transform([e, n], currentUtmEpsg, SRID_3857))
-
-          const { default: Feature } = await import('ol/Feature')
-          let newFeature: import('ol/Feature').default
-          if (isPolygon) {
-            const { default: Polygon } = await import('ol/geom/Polygon')
-            newFeature = new Feature({
-              geometry: new Polygon([offset3857]),
-              source: 'offset',
-              offsetDistance,
-            })
-          } else {
-            const { default: LineString } = await import('ol/geom/LineString')
-            newFeature = new Feature({
-              geometry: new LineString(offset3857),
-              source: 'offset',
-              offsetDistance,
-            })
-          }
-          drawSource?.addFeature(newFeature)
-
-          setSaveMsg(`Offset created at ${offsetDistance}m`)
-          setTimeout(() => setSaveMsg(''), 3000)
-          setActiveDigitizingTool(null)
-        }
-      } catch (err) {
-        logger.error('[DigitizingTool] Error:', { error: err })
-      }
-    })()
-
-    const mapToClean = mapInstance.current
-    const toolToClean = editingToolRef.current
-    return () => {
-      if (toolToClean && mapToClean) {
-        try { mapToClean.removeInteraction(toolToClean) } catch { /* */ }
-      }
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeDigitizingTool, mapReady, selectedFeature, offsetDistance])
-
-  // ── Scheme layer: toggle layer visibility ──
-  const toggleSchemeParcelVisibility = useCallback(() => {
-    if (!schemeLayersRef.current?.parcelLayer) return
-    const newVisible = !showSchemeParcels
-    schemeLayersRef.current.parcelLayer.setVisible(newVisible)
-    setShowSchemeParcels(newVisible)
-  }, [showSchemeParcels])
-
-  const toggleSchemeBlockVisibility = useCallback(() => {
-    if (!schemeLayersRef.current?.blockLayer) return
-    const newVisible = !showSchemeBlocks
-    schemeLayersRef.current.blockLayer.setVisible(newVisible)
-    setShowSchemeBlocks(newVisible)
-  }, [showSchemeBlocks])
-
-  const toggleSchemeBeaconVisibility = useCallback(() => {
-    if (!schemeLayersRef.current?.beaconLayer) return
-    const newVisible = !showSchemeBeacons
-    schemeLayersRef.current.beaconLayer.setVisible(newVisible)
-    setShowSchemeBeacons(newVisible)
-  }, [showSchemeBeacons])
-
-  // ── Scheme layer: zoom to scheme extent ──
-  const handleZoomToScheme = useCallback(() => {
-    if (!mapInstance.current || !schemeLayersRef.current?.extent) return
-    zoomToSchemeExtent(mapInstance.current as unknown as import('@/lib/map/olTypes').OLMap, schemeLayersRef.current.extent)
-  }, [])
-
-  // ── Scheme layer: remove all scheme layers ──
-  const handleRemoveScheme = useCallback(() => {
-    if (schemeCleanupRef.current) {
-      schemeCleanupRef.current()
-      schemeCleanupRef.current = null
-    }
-    schemeLayersRef.current = null
-    setSchemeLoaded(false)
-    setSchemeParcelCount(0)
-    setSchemeBlockCount(0)
-    setSchemeBeaconCount(0)
-    setSchemeError('')
-  }, [])
-
-  // ── Scheme layer: cleanup on unmount ──
-  useEffect(() => {
-    return () => {
-      if (schemeCleanupRef.current) {
-        schemeCleanupRef.current()
-      }
-    }
-  }, [])
-
-  // ── Traverse-to-parcel: check if traverse exists ──
-  useEffect(() => {
-    if (!schemeProjectId || !schemeLoaded) return
-    // Check if there are computed traverses for this project
-    const checkTraverse = async () => {
-      try {
-        const res = await fetch(`/api/scheme/traverse/summary?project_id=${schemeProjectId}`)
-        if (res.ok) {
-          const data = await res.json() as { data?: { hasTraverses?: boolean } }
-          setHasTraverse(data.data?.hasTraverses ?? false)
-        }
-      } catch {
-        // API not available — assume no traverse
-        setHasTraverse(false)
-      }
-    }
-    checkTraverse()
-  }, [schemeProjectId, schemeLoaded])
-
-  // ── Traverse-to-parcel: create preview ──
-  const handleCreateParcelFromTraverse = useCallback(async () => {
-    if (!schemeProjectId || !mapInstance.current) return
-
-    try {
-      // Fetch traverse data to get coordinates
-      const res = await fetch(`/api/scheme/traverse/summary?project_id=${schemeProjectId}`)
-      if (!res.ok) throw new Error('Failed to fetch traverse summary')
-      const summaryData = await res.json() as { data?: { parcels?: Array<{ id: string | number }> } }
-
-      // Get the first parcel with a traverse
-      const parcelId = summaryData.data?.parcels?.[0]?.id
-      if (!parcelId) throw new Error('No parcels with traverses found')
-
-      // Fetch the actual traverse coordinates
-      const traverseRes = await fetch(`/api/scheme/traverse?parcel_id=${parcelId}`)
-      if (!traverseRes.ok) throw new Error('Failed to fetch traverse coordinates')
-      const traverseData = await traverseRes.json() as { data?: { coordinates?: Array<{ easting: number; northing: number; station?: string }> } }
-
-      const coordinates = traverseData.data?.coordinates
-      if (!coordinates || coordinates.length < 3) {
-        throw new Error('Traverse has fewer than 3 stations — cannot form a polygon')
-      }
-
-      const traversePoints = coordinates.map((c) => ({
-        easting: c.easting,
-        northing: c.northing,
-        pointName: c.station || '',
-      }))
-
-      // Create the preview layer
-      const { layer } = await createTraversePolygonPreview(traversePoints)
-      mapInstance.current.addLayer(layer)
-      traversePreviewLayerRef.current = layer
-
-      // Zoom to the preview
-      const source = layer.getSource()
-      if (source) {
-        const extent = source.getExtent()
-        if (extent && extent[0] !== Infinity) {
-          mapInstance.current.getView().fit(extent, { padding: [80, 80, 80, 80], duration: 600 })
-        }
-      }
-
-      setTraverseParcelPreviewActive(true)
-    } catch (err) {
-      logger.error('[MapClient] Traverse preview failed:', { error: err })
-      setSaveMsg(err instanceof Error ? err.message : 'Failed to preview traverse')
-      setTimeout(() => setSaveMsg(''), 4000)
-    }
-  }, [schemeProjectId])
-
-  // ── Traverse-to-parcel: confirm and save ──
-  const handleConfirmTraverseParcel = useCallback(async () => {
-    if (!schemeProjectId) return
-
-    try {
-      // Get the first parcel with a traverse
-      const summaryRes = await fetch(`/api/scheme/traverse/summary?project_id=${schemeProjectId}`)
-      const summaryData = await summaryRes.json() as { data?: { parcels?: Array<{ id: string | number }> } }
-      const parcelId = summaryData.data?.parcels?.[0]?.id
-
-      if (!parcelId) throw new Error('No parcel found for traverse')
-
-      const result = await createParcelFromTraverse(schemeProjectId, String(parcelId))
-
-      // Remove the preview layer
-      removeTraversePolygonPreview(mapInstance.current, traversePreviewLayerRef.current)
-      traversePreviewLayerRef.current = null
-      setTraverseParcelPreviewActive(false)
-
-      const areaHa = result.areaHa?.toFixed(4) ?? 'unknown'
-      setSaveMsg(`Parcel boundary created: ${areaHa} ha`)
-      setTimeout(() => setSaveMsg(''), 4000)
-    } catch (err) {
-      logger.error('[MapClient] Traverse confirm failed:', { error: err })
-      setSaveMsg(err instanceof Error ? err.message : 'Failed to save parcel boundary')
-      setTimeout(() => setSaveMsg(''), 4000)
-    }
-  }, [schemeProjectId])
-
-  // ── Traverse-to-parcel: cancel and remove preview ──
-  const handleCancelTraverseParcel = useCallback(() => {
-    if (mapInstance.current && traversePreviewLayerRef.current) {
-      removeTraversePolygonPreview(mapInstance.current, traversePreviewLayerRef.current)
-      traversePreviewLayerRef.current = null
-    }
-    setTraverseParcelPreviewActive(false)
-  }, [])
-
-  // ── Geolocation position tracking ──
-  useEffect(() => {
-    if (!mapInstance.current) return
-    if (!cleanupRef.current?.geolocation) return
-
-    const geolocation = cleanupRef.current.geolocation
-
-    const onPositionChange = async () => {
-      const pos = geolocation.getPosition()
-      if (!pos) return
-      try {
-        const { transform } = await import('ol/proj')
-        const lonLat = transform(pos, 'EPSG:3857', 'EPSG:4326') as [number, number]
-        setGpsPos({ lon: lonLat[0], lat: lonLat[1], accuracy: geolocation.getAccuracy() })
-      } catch {
-        // If transform fails, skip this update rather than corrupt state with wrong coords.
-        // This can happen if the position is somehow not a valid coordinate.
-      }
-    }
-
-    geolocation.on('change:position', onPositionChange)
-    geolocation.on('change:error', () => {
-      setGpsPos(null)
-    })
-    return () => {
-      geolocation.un('change:position', onPositionChange)
-      geolocation.un('change:error', () => {
-        setGpsPos(null)
-      })
-    }
-  }, [mapReady])
-
-  // ── GPS position in EPSG:21037 (for StakeoutPanel) ──
-  // This replaces the synchronous require('ol/proj') that breaks ESM.
-  // We compute it asynchronously in an effect and store the result.
-  // (gpsPos21037 state declared at top with other GPS state)
-
-  useEffect(() => {
-    if (!gpsPos) {
-      setGpsPos21037(null)
-      return
-    }
-    const currentGpsPos = gpsPos // capture for async closure
-    let cancelled = false
-    async function transformGpsPos() {
-      try {
-        const { transform } = await import('ol/proj')
-        if (cancelled) return
-        const [e, n] = transform([currentGpsPos.lon, currentGpsPos.lat], SRID_4326, currentUtmEpsg) as [number, number]
-        setGpsPos21037({ easting: e, northing: n, accuracy: currentGpsPos.accuracy })
-      } catch {
-        if (!cancelled) setGpsPos21037({ easting: 0, northing: 0, accuracy: currentGpsPos.accuracy })
-      }
-    }
-    transformGpsPos()
-    return () => { cancelled = true }
-  }, [gpsPos, currentUtmEpsg])
+    if (!stakeoutActive && stakeoutTarget) void deactivateStakeout()
+  }, [stakeoutActive, stakeoutTarget, deactivateStakeout])
 
   // ── Update stakeout overlay on each GPS position change ──
   useEffect(() => {
@@ -1336,22 +811,28 @@ export default function MapClient() {
     drawMode,
     measureMode,
     editMode,
+    moveMode,
     mouseCoord,
     gpsTracking,
     gpsPos,
     featureCount,
+    projectPointsError,
+    zoneWarning,
     importMsg,
     panelOpen,
     dragHint,
     selectedFeature,
+    selectedFeatures,
     featureName,
     measureResult,
     layerOpacity,
     stakeoutTarget,
     stakeoutActive,
     stakeoutState,
+    stakeoutPicking,
     audioMuted,
     saveMsg,
+    setSaveMsg,
     offlineDialogOpen,
     showAnnotations,
     projectSearch,
@@ -1360,6 +841,7 @@ export default function MapClient() {
     toggleOsmBuildings: () => setShowOsmBuildings(v => !v),
     schemeLoading,
     schemeError,
+    schemeViewMessage,
     schemeLoaded,
     schemeParcelCount,
     schemeBlockCount,
@@ -1375,9 +857,9 @@ export default function MapClient() {
     snapTolerance,
     vertexEditState: vertexEditState,
     vertexEditingVertices,
-    gpsPos21037,
-    activeProjection,
-    currentUtmEpsg,
+    gpsPosInSurveyCrs,
+    activeSurveyCrs: unlinkedSurveyCrs,
+    currentSurveyCrs,
     applyOneShotTool,
     showSheetLayout,
     isPrinting,
@@ -1386,7 +868,7 @@ export default function MapClient() {
     setPaperSize,
     setOrientation,
     offlineMapExtent,
-    retryInit: () => { setInitError(''); setMapReady(false) },
+    retryInit: () => window.location.reload(),
     schemeProjectId,
     hasFeature,
     canUndo,
@@ -1400,17 +882,25 @@ export default function MapClient() {
     setSnapTolerance,
     setShowSheetLayout,
     toggleDraw: interactions.toggleDraw,
+    canFinishPath: interactions.canFinishPath,
+    finishPath: interactions.finishPath,
     toggleEdit: interactions.toggleEdit,
+    toggleMove: interactions.toggleMove,
     toggleMeasure: interactions.toggleMeasure,
     toggleAnnotations: interactions.toggleAnnotations,
     toggleBasemap,
     toggleGPS,
-    toggleStakeout: interactions.toggleStakeout,
+    startStakeout: (target, options) => interactions.activateStakeout(target, options),
+    setStakeoutPicking,
     deleteSelected: interactions.deleteSelected,
+    sketchHistory: inSketchHistory,
+    sketchAppearance,
+    setSketchAppearance,
     undo,
     redo,
     fitToKenya: interactions.fitToKenya,
     fitToDrawn: interactions.fitToDrawn,
+    fitSelectedSketch,
     saveToProject: interactions.saveToProject,
     exportFeatures: interactions.exportFeatures,
     clearDrawn: interactions.clearDrawn,
@@ -1424,39 +914,43 @@ export default function MapClient() {
     toggleSchemeParcelVisibility,
     toggleSchemeBlockVisibility,
     toggleSchemeBeaconVisibility,
-    zoomToScheme: handleZoomToScheme,
-    removeScheme: handleRemoveScheme,
+    zoomToScheme,
+    removeScheme,
     createParcelFromTraverse: handleCreateParcelFromTraverse,
     confirmTraverseParcel: handleConfirmTraverseParcel,
     cancelTraverseParcel: handleCancelTraverseParcel,
-    switchProjection: handleProjectionSwitch,
+    selectSurveyGrid: handleSurveyGridSelection,
     printMap: handlePrintMap,
+    captureMap,
+    preferCompanyLogo,
+    setPreferCompanyLogo,
     toggleOfflineDialog: handleToggleOfflineDialog,
   }), [
     mapInstance, popupRef, mapReady, initError, projectCount, basemap, drawMode,
     activeDigitizingTool, offsetDistance, rotateAngle, snappingEnabled, showSnappingOptions,
-    measureMode, editMode, mouseCoord, gpsTracking, gpsPos, featureCount, importMsg,
-    panelOpen, dragHint, selectedFeature, featureName, measureResult, layerOpacity,
+    measureMode, editMode, moveMode, mouseCoord, gpsTracking, gpsPos, featureCount, projectPointsError, zoneWarning, importMsg,
+    panelOpen, dragHint, selectedFeature, selectedFeatures, featureName, measureResult, layerOpacity,
     stakeoutTarget, stakeoutActive, stakeoutState, audioMuted, saveMsg,
     offlineDialogOpen, showAnnotations, projectSearch, isMobile, showOsmBuildings,
-    schemeLoading, schemeError, schemeLoaded, schemeParcelCount, schemeBlockCount,
+    schemeLoading, schemeError, schemeViewMessage, schemeLoaded, schemeParcelCount, schemeBlockCount,
     schemeBeaconCount, showSchemeParcels, showSchemeBlocks, showSchemeBeacons,
     hasTraverse, traverseParcelPreviewActive, schemeProjectId,
     vertexEditingEnabled, snapEnabled, snapTolerance, vertexEditState, vertexEditingVertices,
-    gpsPos21037,
-    activeProjection, currentUtmEpsg, applyOneShotTool, showSheetLayout, isPrinting,
+    gpsPosInSurveyCrs,
+    unlinkedSurveyCrs, currentSurveyCrs, setSaveMsg, applyOneShotTool, showSheetLayout, isPrinting,
     paperSize, orientation, offlineMapExtent,
-    hasFeature, canUndo, canRedo,
-    setPanelOpen, setProjectSearch, setAudioMuted, setOfflineDialogOpen,
+    hasFeature, canUndo, canRedo, inSketchHistory, sketchAppearance,
+    stakeoutPicking,
+    setPanelOpen, setProjectSearch, setAudioMuted, setOfflineDialogOpen, setStakeoutPicking,
     setOrientation, setPaperSize,
     setVertexEditingEnabled, setSnapEnabled, setSnapTolerance, setShowSheetLayout,
     interactions, toggleBasemap, toggleGPS,
     handleUpdateFeatureName, handleOpacityChange, handleCoordSearch,
     loadSchemeData, toggleSchemeParcelVisibility, toggleSchemeBlockVisibility,
-    toggleSchemeBeaconVisibility, handleZoomToScheme, handleRemoveScheme,
+    toggleSchemeBeaconVisibility, zoomToScheme, removeScheme,
     handleCreateParcelFromTraverse, handleConfirmTraverseParcel,
-    handleCancelTraverseParcel, handleProjectionSwitch, handlePrintMap,
-    handleToggleOfflineDialog,
+    handleCancelTraverseParcel, handleSurveyGridSelection, handlePrintMap,
+    handleToggleOfflineDialog, captureMap, preferCompanyLogo, fitSelectedSketch,
     undo, redo,
   ])
 
@@ -1465,48 +959,66 @@ export default function MapClient() {
   // ══════════════════════════════════════════════════════════════════
   return (
     <MapErrorBoundary>
+      <SurveyMapEngineProvider printApi={printApi}>
       <MapProvider value={mapContextValue}>
       <MapOverlayProvider>
       <div
         id="metardu-global-map"
-        className="h-[calc(100vh-4rem)] bg-[var(--bg-primary)] relative overflow-hidden"
-        style={{ '--map-bottom-offset': isMobile ? '64px' : '0px' } as React.CSSProperties}
+        className="map-workspace relative h-full overflow-hidden bg-[var(--bg-primary)]"
+        style={{
+          '--map-bottom-offset': isMobile ? '64px' : '0px',
+          '--map-bottom-clearance': toolsExpanded ? '98px' : '0px',
+          '--map-center-clearance': stakeoutActive ? '72px' : '0px',
+        } as React.CSSProperties}
         role="application"
         aria-label="Survey map — use arrow keys to pan, plus/minus to zoom. Press question mark for keyboard shortcuts."
       >
         {/* Map container */}
-        <div className="w-full h-full relative">
-          <div ref={mapRef} className="w-full h-full" aria-label="Interactive survey map" />
+        <div className="map-canvas-area">
+          <div ref={mapRef} className={`w-full h-full${stakeoutPicking ? ' map-picking-cursor' : ''}`} aria-label="Interactive survey map" />
 
           {/* ── Overlays (only when map is ready) ── */}
           {mapReady && (
             <>
               <MapOverlays />
 
-              <MapCoordSearch />
+              <MapWorkspaceHeader />
 
-              {/* ── Tool Dock — MOBILE ONLY (bottom-sheet UX) ── */}
-              {isMobile && <MapToolDock />}
+              {/* ── Unified Tool Dock (matching UX on desktop & mobile) ── */}
+              <MapToolDock expanded={toolsExpanded} onExpandedChange={setToolsExpanded} onPointSaved={onPointSaved} onFitProject={onFitProject} />
+              {schemeProjectId && <MapDrawingStatus drawing={projectDrawing} />}
+              {!schemeProjectId&&browserDrawingError&&<div role="alert" className="absolute z-20 left-3 bottom-24 max-w-[min(90vw,28rem)] rounded-lg bg-[var(--bg-secondary)] border border-[var(--error)] p-3 text-sm">
+                <p>{browserDrawingError}</p>
+                <button className="underline mt-2" onClick={()=>{
+                  const raw=localStorage.getItem('metardu-map-features')
+                  const url=URL.createObjectURL(new Blob([raw??''],{type:'application/json'})),a=document.createElement('a')
+                  a.href=url;a.download='retained-original-browser-map.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)
+                }}>Download retained browser record</button>
+              </div>}
 
               {/* ── Mobile Gesture Lock (bottom-left, above status bar) ── */}
               <MapInteractionToggle mapInstance={mapInstance} />
+      <MapFullscreenToggle />
 
               {/* ── Snapping Options Panel (top-right, below zoom) ── */}
               <SnappingOptions
                 open={showSnappingOptions}
                 onClose={() => setShowSnappingOptions(false)}
                 enabled={snappingEnabled}
-                onToggleEnabled={() => setSnappingEnabled(!snappingEnabled)}
+                onToggleEnabled={() => setSnappingEnabled((current) => !current)}
                 mode={snappingMode}
                 onModeChange={setSnappingMode}
                 tolerance={snappingTolerance}
                 onToleranceChange={setSnappingTolerance}
                 snapTypes={snappingTypes}
+                availableSnapTypes={availableSnapTypes}
                 onSnapTypeToggle={(type) => {
-                  const next = new Set(snappingTypes)
-                  if (next.has(type)) next.delete(type)
-                  else next.add(type)
-                  setSnappingTypes(next)
+                  setSnappingTypes((current) => {
+                    const next = new Set(current)
+                    if (next.has(type)) next.delete(type)
+                    else next.add(type)
+                    return next
+                  })
                 }}
               />
 
@@ -1515,7 +1027,7 @@ export default function MapClient() {
                 feature={identifiedFeature}
                 onClose={() => setIdentifiedFeature(null)}
                 onZoomTo={(feature) => {
-                  if (feature.centroidE && feature.centroidN) {
+                  if (feature.centroidE != null && feature.centroidN != null) {
                     mapInstance.current?.getView().animate({
                       center: [feature.centroidE, feature.centroidN],
                       zoom: 18,
@@ -1535,110 +1047,22 @@ export default function MapClient() {
                 }}
               />
 
-              {/* Stakeout Radar moved into the right-side control dock */}
-              {/* ── Stakeout Radar (full-screen when active) ── */}
-              {showStakeoutRadar && stakeoutRadarTarget && (
-                <StakeoutRadar
-                  targetE={stakeoutRadarTarget.e}
-                  targetN={stakeoutRadarTarget.n}
-                  onClose={() => setShowStakeoutRadar(false)}
-                />
-              )}
-
-              {/* ── Offline Download button (bottom-left, above radar) ── */}
-              {/* ── Offline Tile Download Button (bottom-right) ── */}
-              <OfflineDownloadButton />
-
               <MapStatusBar />
+
+              {/* ── Stakeout navigation HUD (workspace-level: visible while
+                  navigating even when the tool panels are closed) ── */}
+              <StakeoutPanel />
 
               <MapNotifications />
 
-              {/* Scheme Layer Panel (right side, zero-prop) */}
-              <SchemeLayerPanel />
-
-              {/* ── Right side controls ── */}
-              <div className="absolute top-14 right-3 z-20 sm:top-16 sm:right-4 flex flex-col gap-2 items-end">
-                {/* Projection Switcher (zero-prop) */}
-                <ProjectionSwitcher />
-
-                {/* Rotation Control (north reset) */}
-                <RotationControl />
-
-
-                {/* Always-on North Arrow (rotates with map) */}
-                <NorthArrowOverlay mapInstance={mapInstance} />
-
-                {/* Stakeout Radar — beacon recovery from current map center */}
-                {!showStakeoutRadar && (
-                  <button
-                    onClick={() => {
-                      const view = mapInstance.current?.getView()
-                      if (view) {
-                        const center = view.getCenter()
-                        if (center) {
-                          setStakeoutRadarTarget({ e: center[0], n: center[1] })
-                          setShowStakeoutRadar(true)
-                        }
-                      }
-                    }}
-                    className="flex items-center justify-center w-9 h-9 rounded-lg bg-[color-mix(in_srgb,var(--bg-secondary)_60%,transparent)] backdrop-blur-xl border border-[var(--border-color)]/[0.08] text-[var(--text-secondary)] hover:text-[var(--accent)] hover:border-[color-mix(in_srgb,var(--accent)_30%,transparent)] transition-all shadow-lg"
-                    title="Launch stakeout radar for beacon recovery"
-                    aria-label="Stakeout radar"
-                  >
-                    <Target className="w-4 h-4" />
-                  </button>
-                )}
-
-                {/* Print */}
-                <MapPrintButton />
-              </div>
+              <MapRightDock />
 
               {/* OSM Buildings Overlay Layer */}
               {mapInstance.current && (
                 <OsmBuildingsLayer map={mapInstance.current} visible={showOsmBuildings} />
               )}
 
-              {/* ── Tool rail (desktop): single radio-switched rail, no overlap.
-                   Absorbs the Dock's Recon/Capture/Compute/SetOut/Export panels;
-                   the Dock itself is mobile-only (bottom-sheet UX). ── */}
-              {!isMobile && (
-                <>
-                  <MapRail
-                    items={[
-                      { id: 'recon', label: 'Recon & Search', icon: Binoculars, shortcut: '1', accent: '#3B82F6', panel: <ReconContent /> },
-                      { id: 'capture', label: 'Draw & Capture', icon: Crosshair, shortcut: '2', accent: '#D17B47', panel: <CaptureContent /> },
-                      { id: 'vertex', label: 'Vertex Editing', icon: PenLine, shortcut: '3', accent: '#D17B47', dividerAfter: true, panel: <VertexEditToolbar /> },
-                      { id: 'compute', label: 'Compute (COGO / Traverse)', icon: Calculator, shortcut: '4', accent: '#8B5CF6', panel: <ComputeContent /> },
-                      { id: 'measure', label: 'Measure', icon: Ruler, shortcut: '5', accent: '#8B5CF6', dividerAfter: true, panel: <MeasureRailPanel /> },
-                      { id: 'stakeout', label: 'Stakeout & GPS', icon: Target, shortcut: '6', accent: '#10B981', dividerAfter: true, panel: <SetOutContent /> },
-                      { id: 'layers', label: 'Layers', icon: Layers, shortcut: '7', accent: '#6366F1', panel: <LayersContent /> },
-                      { id: 'export', label: 'Export & Print', icon: Download, shortcut: '8', accent: '#F59E0B', panel: <ExportContent /> },
-                    ]}
-                    activeId={activeRailTool}
-                    onActivate={setActiveRailTool}
-                  />
 
-                  {/* Desktop active workflow badge */}
-                  {activeRailTool && (
-                    <SurveyWorkflowBadge
-                      activeItems={(() => {
-                        const defs: Record<string, { id: string; label: string; accent: string }> = {
-                          recon: { id: 'recon', label: 'Recon', accent: '#3B82F6' },
-                          capture: { id: 'capture', label: 'Capture', accent: '#D17B47' },
-                          vertex: { id: 'vertex', label: 'Vertex', accent: '#D17B47' },
-                          compute: { id: 'compute', label: 'Compute', accent: '#8B5CF6' },
-                          measure: { id: 'measure', label: 'Measure', accent: '#8B5CF6' },
-                          stakeout: { id: 'stakeout', label: 'Set Out', accent: '#10B981' },
-                          layers: { id: 'layers', label: 'Layers', accent: '#6366F1' },
-                          export: { id: 'export', label: 'Export', accent: '#F59E0B' },
-                        }
-                        const def = defs[activeRailTool]
-                        return def ? [def] : []
-                      })()}
-                    />
-                  )}
-                </>
-              )}
 
               {/* ── Sheet Layout Overlay (print-only — no manual toggle) ── */}
               {showSheetLayout && (
@@ -1646,6 +1070,7 @@ export default function MapClient() {
                   show={showSheetLayout}
                   map={mapInstance.current}
                   planGeometry={printPlanGeometry}
+                  epsg={currentSurveyCrs}
                   projectName={schemeProjectId ? `Project ${schemeProjectId}` : 'Global Map'}
                 />
               )}
@@ -1655,9 +1080,32 @@ export default function MapClient() {
           {/* Loading / Error overlay (zero-prop, reads from context) */}
           <MapLoadingOverlay />
         </div>
+        <div ref={attributionTargetRef} className="map-attribution-footer" aria-label="Map sources and licences" />
 
         {/* Keyboard shortcuts modal (global overlay) */}
         <KeyboardShortcutsHelp />
+
+        {/* Survey-grid change confirmation (in-app dialog; replaces window.confirm,
+            which field browsers block or style as a desktop-ism) */}
+        {pendingSurveyCrs && (
+          <div className="fixed inset-0 z-[1002] flex items-center justify-center bg-black/60 p-4" role="presentation">
+            <div role="dialog" aria-modal="true" aria-labelledby="survey-grid-confirm-title" className="w-full max-w-md rounded-2xl border border-[var(--border-color)] bg-[var(--bg-primary)] p-5 shadow-2xl">
+              <h2 id="survey-grid-confirm-title" className="text-base font-semibold text-[var(--text-primary)]">Switch survey calculation grid?</h2>
+              <p className="mt-2 text-sm text-[var(--text-secondary)]">
+                Use {describeCrs(pendingSurveyCrs)?.name ?? pendingSurveyCrs} ({pendingSurveyCrs}) for this unlinked map.
+              </p>
+              <ul className="mt-3 space-y-1 list-disc pl-4 text-xs leading-relaxed text-[var(--text-muted)]">
+                <li>Recomputes pointer coordinates, measure results, GNSS positions and any survey mathematics shown on the map.</li>
+                <li>Raw observations are never modified; captured data keeps the CRS it was taken in.</li>
+                <li>Map tiles and drawing geometry stay in EPSG:3857 (display only).</li>
+              </ul>
+              <div className="mt-4 flex flex-wrap justify-end gap-2">
+                <button type="button" className="btn btn-secondary min-h-11" onClick={() => setPendingSurveyCrs(null)}>Keep current grid</button>
+                <button type="button" className="btn btn-primary min-h-11" onClick={() => applySurveyGridSelection(pendingSurveyCrs)}>Switch grid</button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Global styles */}
         <MapGlobalStyles />
@@ -1667,6 +1115,7 @@ export default function MapClient() {
       </div>
       </MapOverlayProvider>
       </MapProvider>
+      </SurveyMapEngineProvider>
     </MapErrorBoundary>
   )
 }

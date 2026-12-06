@@ -40,6 +40,7 @@
  *   }
  */
 
+import { readMonitoringEpoch } from './deformationInput'
 import { type ReferenceFrame } from '@/lib/geo/epochManager'
 import { propagateToEpochRigorous } from '@/lib/geo/epochManagerRigorous'
 
@@ -99,6 +100,7 @@ export interface DeformationVector {
     criticalValue: number
     passed: boolean
     interpretation: string
+    assessedDimensions?: Array<'horizontal' | 'vertical'>
   }
 }
 
@@ -201,6 +203,20 @@ export interface TimeSeriesAnalysis {
   interpretation: string
 }
 
+function validateMonitoringUncertainty(observation: MonumentObservation): void {
+  for (const field of ['sigmaE', 'sigmaN', 'sigmaH'] as const) {
+    const sigma = observation[field]
+    if (sigma !== undefined && (!Number.isFinite(sigma) || sigma <= 0 || !Number.isFinite(sigma ** 2) || sigma ** 2 === 0)) {
+      throw new Error('Monitoring standard deviation must be finite and positive for ' + observation.monumentId + '.')
+    }
+  }
+  if (observation.sigmaEN !== undefined && (!Number.isFinite(observation.sigmaEN)
+    || observation.sigmaE === undefined || observation.sigmaN === undefined
+    || Math.abs(observation.sigmaEN) >= observation.sigmaE * observation.sigmaN)) {
+    throw new Error('Monitoring horizontal covariance must define a positive-definite uncertainty matrix for ' + observation.monumentId + '.')
+  }
+}
+
 // ─── Main: Compare Two Epochs ───────────────────────────────────────────────
 
 /**
@@ -216,24 +232,59 @@ export interface TimeSeriesAnalysis {
  * @returns DeformationReport with per-monument vectors + alerts
  */
 export function compareEpochs(
-  baseline: EpochSet,
-  current: EpochSet,
-  tolerance: DeformationTolerance = {},
-  confidenceLevel: number = 0.95,
+  baselineOrOptions: EpochSet | {
+    baseline: EpochSet
+    current: EpochSet
+    tolerance?: DeformationTolerance
+    confidenceLevel?: number
+  },
+  currentArg?: EpochSet,
+  toleranceArg: DeformationTolerance = {},
+  confidenceLevelArg: number = 0.95,
 ): DeformationReport {
+  const isOptionsObject = typeof baselineOrOptions === 'object' && baselineOrOptions !== null && 'baseline' in baselineOrOptions && 'current' in baselineOrOptions
+  const baseline = readMonitoringEpoch(isOptionsObject ? (baselineOrOptions as { baseline: EpochSet }).baseline : baselineOrOptions)
+  const current = readMonitoringEpoch(isOptionsObject ? (baselineOrOptions as { current: EpochSet }).current : currentArg)
+  const tolerance = isOptionsObject ? (baselineOrOptions as { tolerance?: DeformationTolerance }).tolerance ?? {} : toleranceArg
+  const confidenceLevel = isOptionsObject ? (baselineOrOptions as { confidenceLevel?: number }).confidenceLevel ?? 0.95 : confidenceLevelArg
+
   const tolH = tolerance.horizontal ?? 0.005  // 5mm default
   const tolV = tolerance.vertical ?? 0.003    // 3mm default
+  if (!baseline || !current || !Number.isFinite(baseline.epoch) || !Number.isFinite(current.epoch)) {
+    throw new Error('Baseline and current epochs must be finite decimal years.')
+  }
+  if (!Number.isFinite(tolH) || tolH <= 0 || !Number.isFinite(tolV) || tolV <= 0) {
+    throw new Error('Deformation tolerances must be finite positive distances in metres.')
+  }
+  if (!Number.isFinite(confidenceLevel) || confidenceLevel <= 0 || confidenceLevel >= 1) {
+    throw new Error('Confidence level must be between 0 and 1.')
+  }
+  if (confidenceLevel !== 0.95 && confidenceLevel !== 0.99) {
+    throw new Error('This comparison supports 95% or 99% component-test confidence only.')
+  }
   const commonEpoch = Math.max(baseline.epoch, current.epoch)
 
   // Build lookup maps
   const baselineMap = new Map<string, MonumentObservation>()
   for (const m of baseline.monuments) {
-    baselineMap.set(m.monumentId, m)
+    const id = String(m?.monumentId ?? '').trim()
+    if (!id || ![m.latitude, m.longitude, m.height, m.epoch].every(Number.isFinite)) {
+      throw new Error(`Invalid baseline observation for monument ${m?.monumentId || '(unnamed)'}`)
+    }
+    validateMonitoringUncertainty(m)
+    if (baselineMap.has(id)) throw new Error(`Duplicate baseline monument ${id}`)
+    baselineMap.set(id, { ...m, monumentId: id })
   }
 
   const currentMap = new Map<string, MonumentObservation>()
   for (const m of current.monuments) {
-    currentMap.set(m.monumentId, m)
+    const id = String(m?.monumentId ?? '').trim()
+    if (!id || ![m.latitude, m.longitude, m.height, m.epoch].every(Number.isFinite)) {
+      throw new Error(`Invalid current observation for monument ${m?.monumentId || '(unnamed)'}`)
+    }
+    validateMonitoringUncertainty(m)
+    if (currentMap.has(id)) throw new Error(`Duplicate current monument ${id}`)
+    currentMap.set(id, { ...m, monumentId: id })
   }
 
   // Find common, missing, and new monuments
@@ -244,6 +295,7 @@ export function compareEpochs(
   const vectors: DeformationVector[] = []
   const alerts: DeformationAlert[] = []
   const stable: string[] = []
+  const incompleteUncertainty: string[] = []
 
   for (const id of commonIds) {
     const baseMon = baselineMap.get(id)
@@ -252,7 +304,9 @@ export function compareEpochs(
       throw new Error(`Missing monitoring epoch for point ${id}`)
     }
 
-    // Propagate both to the common epoch (remove tectonic drift)
+    if (baseMon.frame !== currMon.frame) throw new Error('Monitoring epochs need the same verified reference frame; align the source coordinates before comparison.')
+
+    // Propagate both to the common epoch using the existing Somali plate model.
     // Use the RIGOROUS Rodrigues' rotation formula (no linearization error)
     // — critical for dam monitoring where sub-mm precision is needed.
     const baseProp = propagateToEpochRigorous(
@@ -296,27 +350,72 @@ export function compareEpochs(
     let significance: DeformationVector['significance']
     let isSignificant = false
 
-    if (baseMon.sigmaE !== undefined && currMon.sigmaE !== undefined &&
-        baseMon.sigmaN !== undefined && currMon.sigmaN !== undefined) {
-      // Combined standard deviation (error propagation: σ_diff = √(σ1² + σ2²))
-      const sigmaE_combined = Math.sqrt(baseMon.sigmaE ** 2 + currMon.sigmaE ** 2)
-      const sigmaN_combined = Math.sqrt(baseMon.sigmaN ** 2 + currMon.sigmaN ** 2)
+    const hasHorizontalSigmas =
+      baseMon.sigmaE !== undefined && currMon.sigmaE !== undefined &&
+      baseMon.sigmaN !== undefined && currMon.sigmaN !== undefined
+    const hasVerticalSigmas = baseMon.sigmaH !== undefined && currMon.sigmaH !== undefined
+    if (!hasHorizontalSigmas || !hasVerticalSigmas) incompleteUncertainty.push(id)
 
-      // Test statistic: horizontal displacement / combined sigma
-      const sigmaH_combined = Math.sqrt(sigmaE_combined ** 2 + sigmaN_combined ** 2)
-      const testStatistic = sigmaH_combined > 0 ? horizontalDisplacement / sigmaH_combined : 0
+    if (hasHorizontalSigmas || hasVerticalSigmas) {
+      let isSigH = false
+      let isSigV = false
+      let testStatH = 0
+      let critValH = 0
+      let testStatV = 0
+      let critValV = 0
 
-      // Critical value: for 2D, 95% confidence → 2.45 (chi-square 2D)
-      const criticalValue = confidenceLevel === 0.99 ? 3.03 : 2.45
-      isSignificant = testStatistic > criticalValue
+      // 2D Horizontal Significance Test (Chi-square Mahalanobis distance)
+      if (hasHorizontalSigmas) {
+        const sigmaE_comb = Math.sqrt((baseMon.sigmaE as number) ** 2 + (currMon.sigmaE as number) ** 2)
+        const sigmaN_comb = Math.sqrt((baseMon.sigmaN as number) ** 2 + (currMon.sigmaN as number) ** 2)
+
+        if (sigmaE_comb > 0 && sigmaN_comb > 0) {
+          // Epoch errors are assumed independent; include the supplied within-epoch E-N covariances.
+          const varianceE = sigmaE_comb ** 2, varianceN = sigmaN_comb ** 2
+          const covariance = (baseMon.sigmaEN ?? 0) + (currMon.sigmaEN ?? 0)
+          const determinant = varianceE * varianceN - covariance ** 2
+          if (!Number.isFinite(determinant) || determinant <= 0) throw new Error('Combined monitoring covariance is singular.')
+          testStatH = Math.sqrt(Math.max(0, (varianceN * deltaE ** 2 - 2 * covariance * deltaE * deltaN + varianceE * deltaN ** 2) / determinant))
+          // Chi-square with two degrees of freedom: CDF inverse is -2 ln(1-p).
+          // NIST EDA 1.3.6.7.4, df=2: 95%=5.991, 99%=9.210 before square root.
+          critValH = Math.sqrt(-2 * Math.log(1 - confidenceLevel))
+          isSigH = testStatH > critValH
+        }
+      }
+
+      // 1D Vertical Significance Test (Standard Normal Z-score)
+      if (hasVerticalSigmas) {
+        const sigmaH_comb = Math.sqrt((baseMon.sigmaH as number) ** 2 + (currMon.sigmaH as number) ** 2)
+        if (!Number.isFinite(sigmaH_comb) || sigmaH_comb <= 0) throw new Error('Combined vertical uncertainty is not finite and positive.')
+        if (sigmaH_comb > 0) {
+          testStatV = Math.abs(deltaH) / sigmaH_comb
+          critValV = confidenceLevel === 0.99 ? 2.5758293035489004 : 1.959963984540054
+          isSigV = testStatV > critValV
+        }
+      }
+
+      isSignificant = isSigH || isSigV
+      const primaryIsHorizontal = critValH > 0 && (critValV === 0 || testStatH / critValH >= testStatV / critValV)
+      const primaryTestStat = primaryIsHorizontal ? testStatH : testStatV
+      const primaryCritVal = primaryIsHorizontal ? critValH : critValV
+
+      let interpretation = ''
+      if (isSignificant) {
+        interpretation = `A tested component is statistically significant at ${(confidenceLevel * 100).toFixed(0)}% component-test confidence ` +
+          `(${isSigH ? `horizontal test stat ${testStatH.toFixed(2)} > ${critValH.toFixed(2)}` : ''}` +
+          `${isSigH && isSigV ? ', ' : ''}` +
+          `${isSigV ? `vertical test stat ${testStatV.toFixed(2)} > ${critValV.toFixed(2)}` : ''}). Review the observation and reference/control evidence.`
+      } else {
+        interpretation = `No tested component is statistically significant at ${(confidenceLevel * 100).toFixed(0)}% component-test confidence ` +
+          `(test stat ${primaryTestStat.toFixed(2)} ≤ ${primaryCritVal.toFixed(2)}). Measurement noise cannot be ruled out.`
+      }
 
       significance = {
-        testStatistic,
-        criticalValue,
+        testStatistic: primaryTestStat,
+        criticalValue: primaryCritVal,
         passed: !isSignificant,
-        interpretation: isSignificant
-          ? `Movement is statistically significant at ${(confidenceLevel * 100).toFixed(0)}% confidence (test stat ${testStatistic.toFixed(2)} > ${criticalValue}). This is real movement, not measurement noise.`
-          : `Movement is NOT statistically significant at ${(confidenceLevel * 100).toFixed(0)}% confidence (test stat ${testStatistic.toFixed(2)} ≤ ${criticalValue}). Likely measurement noise.`,
+        interpretation,
+        assessedDimensions: [...(hasHorizontalSigmas ? ['horizontal' as const] : []), ...(hasVerticalSigmas ? ['vertical' as const] : [])],
       }
     }
 
@@ -335,8 +434,8 @@ export function compareEpochs(
     }
     vectors.push(vector)
 
-    // Generate alert if exceeds tolerance AND is significant (or no sigma data)
-    if (exceedsTolerance && (isSignificant || !significance)) {
+    // Generate alert if exceeds tolerance
+    if (exceedsTolerance) {
       const severity = horizontalDisplacement > tolH * 3 || Math.abs(deltaH) > tolV * 3
         ? 'critical'
         : 'warning'
@@ -344,20 +443,30 @@ export function compareEpochs(
       const directionStr = formatBearing(bearing)
       const magMm = horizontalDisplacement * 1000
 
+      let message = `${id} has moved ${magMm.toFixed(1)}mm ${directionStr}` +
+        (Math.abs(deltaH) > tolV ? ` and ${(deltaH * 1000).toFixed(1)}mm ${deltaH > 0 ? 'up' : 'down'}` : '') +
+        ` (tolerance: ${tolH * 1000}mm H / ${tolV * 1000}mm V).`
+
+      if (significance) {
+        message += ` ${significance.interpretation}`
+      }
+
       alerts.push({
         monumentId: id,
         severity,
-        message: `${id} has moved ${magMm.toFixed(1)}mm ${directionStr}` +
-          (Math.abs(deltaH) > tolV ? ` and ${(deltaH * 1000).toFixed(1)}mm ${deltaH > 0 ? 'up' : 'down'}` : '') +
-          ` (tolerance: ${tolH * 1000}mm H / ${tolV * 1000}mm V).` +
-          (significance ? ` ${significance.interpretation}` : ''),
+        message,
         magnitudeMm: magMm,
         direction: directionStr,
       })
-    } else {
+    } else if (hasHorizontalSigmas && hasVerticalSigmas) {
       stable.push(id)
     }
   }
+
+  const coverageNotes: string[] = []
+  if (missingIds.length) coverageNotes.push('Missing baseline monuments: ' + missingIds.join(', ') + '.')
+  if (newIds.length) coverageNotes.push('No baseline for new monuments: ' + newIds.join(', ') + '.')
+  if (incompleteUncertainty.length) coverageNotes.push('Incomplete horizontal/vertical uncertainty: ' + incompleteUncertainty.join(', ') + '.')
 
   // Overall verdict
   let verdict: 'STABLE' | 'DEFORMING' | 'INCONCLUSIVE'
@@ -366,9 +475,12 @@ export function compareEpochs(
   if (vectors.length === 0) {
     verdict = 'INCONCLUSIVE'
     summary = 'No common monuments between epochs. Cannot compare.'
+  } else if (alerts.length === 0 && coverageNotes.length) {
+    verdict = 'INCONCLUSIVE'
+    summary = 'The available readings do not establish a complete monitoring comparison.'
   } else if (alerts.length === 0) {
     verdict = 'STABLE'
-    summary = `All ${stable.length} monuments stable within tolerance (±${tolH * 1000}mm H / ±${tolV * 1000}mm V) between ${baseline.label} and ${current.label}.`
+    summary = `All ${stable.length} compared monuments have measured changes within the supplied tolerance (±${tolH * 1000}mm H / ±${tolV * 1000}mm V) between ${baseline.label} and ${current.label}.`
   } else {
     verdict = 'DEFORMING'
     const criticalCount = alerts.filter(a => a.severity === 'critical').length
@@ -376,6 +488,8 @@ export function compareEpochs(
       (criticalCount > 0 ? ` ${criticalCount} CRITICAL.` : '') +
       ` Affected: ${alerts.map(a => a.monumentId).join(', ')}.`
   }
+
+  summary += (coverageNotes.length ? ' ' + coverageNotes.join(' ') : '') + ' This is not a determination of structural safety.'
 
   return {
     vectors,
@@ -658,7 +772,7 @@ export function formatDeformationVector(v: DeformationVector): string {
     parts.push(v.isSignificant ? 'SIGNIFICANT' : 'not significant')
   }
   if (v.exceedsTolerance) {
-    parts.push('⚠ EXCEEDS TOLERANCE')
+    parts.push('EXCEEDS TOLERANCE')
   }
   return parts.join('  ')
 }

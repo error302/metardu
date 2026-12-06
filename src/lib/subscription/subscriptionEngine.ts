@@ -1,5 +1,5 @@
 import { db } from '@/lib/db'
-import { TIERS, canAccess, getLimit, type FeatureKey } from './featureGates'
+import { TIERS, canAccess, getLimit, getMaxMembers, type FeatureKey } from './featureGates'
 import type { PlanId } from './catalog'
 
 // Admin emails get free enterprise access - no payment required
@@ -20,7 +20,14 @@ export interface SubscriptionInfo {
   currency: string
   isUnlimitedProjects: boolean
   isUnlimitedPoints: boolean
+  /** Base seats included in the plan price. -1 = unlimited. */
+  includedSeats: number
+  /** Additional seats purchased beyond the base includedSeats. */
+  purchasedExtraSeats: number
+  /** Effective max team members = includedSeats + purchasedExtraSeats. -1 = unlimited. */
   maxTeamMembers: number
+  /** Whether the plan supports purchasing additional seats. */
+  isPerSeat: boolean
 }
 
 export interface UsageInfo {
@@ -32,10 +39,13 @@ export interface UsageInfo {
 export interface AccessCheck {
   allowed: boolean
   reason?: string
+  trialExportLimitReached?: boolean
   upgradeTo?: PlanId
+  /** If true, the user can resolve by adding seats instead of upgrading. */
+  canAddSeats?: boolean
 }
 
-export async function getSubscription(userId: string, email?: string): Promise<SubscriptionInfo | null> {
+export async function getSubscription(userId: string, email?: string, reader: Pick<typeof db, 'query'> = db): Promise<SubscriptionInfo | null> {
   // Admin emails bypass all subscription checks - free enterprise access
   if (isAdminEmail(email)) {
     const now = new Date().toISOString()
@@ -50,11 +60,14 @@ export async function getSubscription(userId: string, email?: string): Promise<S
       currency: 'KES',
       isUnlimitedProjects: true,
       isUnlimitedPoints: true,
+      includedSeats: -1,
+      purchasedExtraSeats: 0,
       maxTeamMembers: -1,
+      isPerSeat: false,
     }
   }
 
-  const { rows } = await db.query<{
+  const { rows } = await reader.query<{
     plan_id?: string
     status?: string
     trial_ends_at?: string | null
@@ -62,8 +75,9 @@ export async function getSubscription(userId: string, email?: string): Promise<S
     current_period_end?: string | null
     payment_method?: string | null
     currency?: string
+    seat_count?: number
   }>(
-    'SELECT plan_id, status, trial_ends_at, current_period_start, current_period_end, payment_method, currency FROM user_subscriptions WHERE user_id = $1 LIMIT 1',
+    'SELECT plan_id, status, trial_ends_at, current_period_start, current_period_end, payment_method, currency, COALESCE(seat_count, 0) AS seat_count FROM user_subscriptions WHERE user_id = $1 LIMIT 1',
     [userId]
   )
 
@@ -86,7 +100,7 @@ export async function getSubscription(userId: string, email?: string): Promise<S
   let effectiveStatus = sub.status as SubscriptionInfo['status']
 
   if (sub.status === 'trial') {
-    if (trialEndMs !== null && trialEndMs < now) {
+    if (trialEndMs === null || !Number.isFinite(trialEndMs) || trialEndMs <= now) {
       effectivePlan = 'free'
       effectiveStatus = 'expired'
     }
@@ -99,6 +113,8 @@ export async function getSubscription(userId: string, email?: string): Promise<S
   }
 
   const tier = TIERS[effectivePlan]
+  const purchasedExtraSeats = sub.seat_count ?? 0
+  const effectiveMaxMembers = getMaxMembers(effectivePlan, purchasedExtraSeats)
 
   return {
     plan: effectivePlan,
@@ -110,15 +126,20 @@ export async function getSubscription(userId: string, email?: string): Promise<S
     currency: sub.currency || 'KES',
     isUnlimitedProjects: tier.maxProjects < 0,
     isUnlimitedPoints: tier.maxPointsPerProject < 0,
-    maxTeamMembers: tier.maxTeamMembers,
+    includedSeats: tier.includedSeats,
+    purchasedExtraSeats,
+    maxTeamMembers: effectiveMaxMembers,
+    isPerSeat: tier.isPerSeat,
   }
 }
 
-export async function getUsage(userId: string): Promise<UsageInfo> {
-  const [projectResult, memberResult] = await Promise.all([
-    db.query<{ count?: string }>('SELECT COUNT(*) as count FROM projects WHERE user_id = $1', [userId]),
-    db.query<{ count?: string }>('SELECT COUNT(*) as count FROM project_members WHERE user_id = $1', [userId]),
-  ])
+export async function getUsage(userId: string, reader: Pick<typeof db, 'query'> = db): Promise<UsageInfo> {
+  const projectCount = () => reader.query<{ count?: string }>('SELECT COUNT(*) as count FROM projects WHERE user_id = $1', [userId])
+  const memberCount = () => reader.query<{ count?: string }>('SELECT COUNT(*) as count FROM project_members WHERE user_id = $1', [userId])
+  // A transaction client executes one query at a time; independent pooled reads may run in parallel.
+  const [projectResult, memberResult] = reader === db
+    ? await Promise.all([projectCount(), memberCount()])
+    : [await projectCount(), await memberCount()]
 
   return {
     projectCount: parseInt(projectResult.rows[0]?.count || '0', 10),
@@ -130,7 +151,8 @@ export async function getUsage(userId: string): Promise<UsageInfo> {
 export async function checkFeatureAccess(
   userId: string,
   feature: FeatureKey,
-  email?: string
+  email?: string,
+  options?: { reserveTrialExport: boolean },
 ): Promise<AccessCheck> {
   // Admin always has access
   if (isAdminEmail(email)) {
@@ -156,13 +178,26 @@ export async function checkFeatureAccess(
   if (!canAccess(sub.plan, feature)) {
     return { allowed: false, reason: `${feature} requires a higher plan`, upgradeTo: 'team' }
   }
+  if (options?.reserveTrialExport && !await reserveTrialExport(sub)) {
+    return { allowed: false, trialExportLimitReached: true, reason: TRIAL_EXPORT_LIMIT_MESSAGE }
+  }
   return { allowed: true }
 }
 
-export async function checkProjectLimit(userId: string, email?: string): Promise<AccessCheck> {
+export const TRIAL_EXPORT_LIMIT_MESSAGE = 'The Pro trial export limit has been reached. Try again after 00:00 UTC or compare paid plans.'
+
+export async function reserveTrialExport(subscription: Pick<SubscriptionInfo, 'status'>): Promise<boolean> {
+  if (subscription.status !== 'trial') return true
+  const { rows } = await db.query<{ allowed: boolean }>('SELECT public.metardu_consume_trial_export() AS allowed')
+  return rows[0]?.allowed === true
+}
+
+export async function checkProjectLimit(userId: string, email?: string, reader: Pick<typeof db, 'query'> = db): Promise<AccessCheck> {
   if (isAdminEmail(email)) return { allowed: true }
 
-  const [sub, usage] = await Promise.all([getSubscription(userId, email), getUsage(userId)])
+  const [sub, usage] = reader === db
+    ? await Promise.all([getSubscription(userId, email, reader), getUsage(userId, reader)])
+    : [await getSubscription(userId, email, reader), await getUsage(userId, reader)]
   if (!sub) {
     // No subscription — enforce free tier limits
     const freeLimit = getLimit('free', 'projects')
@@ -200,13 +235,23 @@ export async function checkMemberLimit(userId: string, email?: string): Promise<
     return { allowed: true }
   }
 
-  const limit = getLimit(sub.plan, 'members')
-  if (limit < 0) return { allowed: true }
+  // Use the effective limit that includes purchased extra seats
+  const effectiveLimit = sub.maxTeamMembers
+  if (effectiveLimit < 0) return { allowed: true } // unlimited
 
-  if (usage.memberCount >= limit) {
+  if (usage.memberCount >= effectiveLimit) {
+    // If the plan supports per-seat, suggest adding seats as an alternative
+    if (sub.isPerSeat) {
+      return {
+        allowed: false,
+        reason: `Seat limit reached (${usage.memberCount}/${effectiveLimit}). Add more seats or upgrade your plan.`,
+        upgradeTo: sub.plan,
+        canAddSeats: true,
+      }
+    }
     return {
       allowed: false,
-      reason: `Member limit reached (${usage.memberCount}/${limit})`,
+      reason: `Member limit reached (${usage.memberCount}/${effectiveLimit})`,
       upgradeTo: 'team',
     }
   }
@@ -250,4 +295,15 @@ export async function reactivateSubscription(userId: string): Promise<void> {
       ]
     )
   }
+}
+
+/**
+ * Update the number of additional purchased seats on a subscription.
+ * This is called after a successful seat purchase payment.
+ */
+export async function updateSeatCount(userId: string, newSeatCount: number): Promise<void> {
+  await db.query(
+    'UPDATE user_subscriptions SET seat_count = $1 WHERE user_id = $2',
+    [Math.max(0, newSeatCount), userId]
+  )
 }

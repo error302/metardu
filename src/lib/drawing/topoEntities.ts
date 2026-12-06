@@ -9,7 +9,7 @@
  *
  * All geometry is in world coordinates (easting/northing metres).
  */
-import Drawing from 'dxf-writer'
+import Drawing, { type TagsManager } from 'dxf-writer'
 import {
   type SurveyPointWithCode,
   type LayerMappingResult,
@@ -30,8 +30,9 @@ export interface Extents {
 
 export type DrawingEntity =
   | { kind: 'line'; layer: string; x1: number; y1: number; x2: number; y2: number }
-  | { kind: 'polyline'; layer: string; pts: Array<[number, number]>; closed?: boolean }
-  | { kind: 'point'; layer: string; e: number; n: number }
+  | { kind: 'polyline'; layer: string; pts: Array<[number, number]>; closed?: boolean; elevation?: number }
+  | { kind: 'polyline3d'; layer: string; pts: Array<[number, number, number]> }
+  | { kind: 'point'; layer: string; e: number; n: number; elevation?: number }
   | { kind: 'text'; layer: string; e: number; n: number; height: number; text: string; rotation?: number }
 
 export interface DrawingLayerInfo {
@@ -50,7 +51,10 @@ export interface TopoEntitySettings {
 }
 
 export interface TopoEntityOptions {
+  /** Only source-sequenced observations can imply consecutive coded linework. */
+  featureLineMode?: 'source-sequence' | 'explicit-only'
   projectName?: string
+  reference?: { horizontalCrs: string; verticalDatum: string | null }
   /** Pre-generated contours to draw (from generateContours). */
   contours?: ContourLine[]
   /** Draw contour elevation labels on index contours. Default true when contours provided. */
@@ -72,7 +76,7 @@ const STANDARD_ANNOTATION_LAYERS: Array<[string, string, string]> = [
 
 // ─── Builder ────────────────────────────────────────────────────────────────
 
-export function computeExtents(points: Array<{ easting: number; northing: number }>, paddingFactor = 0.15): Extents {
+export function computeExtents(points: Iterable<{ easting: number; northing: number }>, paddingFactor = 0.15): Extents {
   let minX = Infinity, maxX = -Infinity
   let minY = Infinity, maxY = -Infinity
   for (const p of points) {
@@ -82,7 +86,7 @@ export function computeExtents(points: Array<{ easting: number; northing: number
     if (p.northing > maxY) maxY = p.northing
   }
   if (!isFinite(minX)) return { minX: 0, maxX: 100, minY: 0, maxY: 100 }
-  const padding = Math.max(maxX - minX, maxY - minY) * paddingFactor
+  const padding = Math.max(maxX - minX, maxY - minY, 1) * paddingFactor
   return {
     minX: minX - padding,
     maxX: maxX + padding,
@@ -100,11 +104,12 @@ export function buildTopoEntities(
   settings: TopoEntitySettings,
   options: TopoEntityOptions = {},
 ): { entities: DrawingEntity[]; layers: DrawingLayerInfo[]; layerResults: LayerMappingResult[]; extents: Extents } {
+  if (!Number.isFinite(settings.gridTickInterval) || settings.gridTickInterval <= 0) throw new RangeError('Grid interval must be finite and positive.')
   const { projectName = 'Topographic Survey', contours = [], labelContours = true } = options
   const entities: DrawingEntity[] = []
 
   // ─── Layers ──────────────────────────────────────────────────────────────
-  const layerResults = mapPointsToLayers(points)
+  const layerResults = mapPointsToLayers(points, { joinSourceSequence: options.featureLineMode !== 'explicit-only' })
   const layerMap = new Map<string, DrawingLayerInfo>()
 
   for (const [name, colorHex, lt] of STANDARD_ANNOTATION_LAYERS) {
@@ -121,7 +126,11 @@ export function buildTopoEntities(
     }
   }
 
-  const extents = computeExtents(points)
+  function* drawingCoordinates() {
+    yield* points
+    for (const contour of contours) for (const path of contour.coordinates) for (const [easting, northing] of path) yield { easting, northing }
+  }
+  const extents = computeExtents(drawingCoordinates())
   const { minX, maxX, minY, maxY } = extents
   const worldW = maxX - minX
   const worldH = maxY - minY
@@ -130,15 +139,18 @@ export function buildTopoEntities(
   // ─── Grid ticks ──────────────────────────────────────────────────────────
   {
     const gi = settings.gridTickInterval
-    const gx0 = Math.floor(minX / gi) * gi
-    const gy0 = Math.floor(minY / gi) * gi
+    const gx0 = Math.ceil(minX / gi) * gi
+    const gy0 = Math.ceil(minY / gi) * gi
+    const gridLines = Math.max(0, Math.floor((maxX - gx0) / gi) + 1) + Math.max(0, Math.floor((maxY - gy0) / gi) + 1)
+    if (!Number.isFinite(gridLines) || gridLines * 2 > 2000) throw new RangeError('Grid would exceed 2,000 ticks. Choose a larger grid interval; no ticks were truncated.')
+    const tick = Math.min(2, worldW / 2, worldH / 2)
     for (let x = gx0; x <= maxX; x += gi) {
-      entities.push({ kind: 'line', layer: 'GRID', x1: x, y1: minY, x2: x, y2: minY + 2 })
-      entities.push({ kind: 'line', layer: 'GRID', x1: x, y1: maxY - 2, x2: x, y2: maxY })
+      entities.push({ kind: 'line', layer: 'GRID', x1: x, y1: minY, x2: x, y2: minY + tick })
+      entities.push({ kind: 'line', layer: 'GRID', x1: x, y1: maxY - tick, x2: x, y2: maxY })
     }
     for (let y = gy0; y <= maxY; y += gi) {
-      entities.push({ kind: 'line', layer: 'GRID', x1: minX, y1: y, x2: minX + 2, y2: y })
-      entities.push({ kind: 'line', layer: 'GRID', x1: maxX - 2, y1: y, x2: maxX, y2: y })
+      entities.push({ kind: 'line', layer: 'GRID', x1: minX, y1: y, x2: minX + tick, y2: y })
+      entities.push({ kind: 'line', layer: 'GRID', x1: maxX - tick, y1: y, x2: maxX, y2: y })
     }
   }
 
@@ -160,19 +172,30 @@ export function buildTopoEntities(
   }
 
   // ─── Contours ────────────────────────────────────────────────────────────
+  const minXValid = minX + inset
+  const maxXValid = maxX - inset
+  const minYValid = minY + inset
+  const maxYValid = maxY - inset
+
   for (const c of contours) {
     const layer = c.isIndex ? 'CONTOUR_I' : 'CONTOURS'
     for (const ring of c.coordinates) {
       if (ring.length < 2) continue
-      entities.push({ kind: 'polyline', layer, pts: ring, closed: true })
+      // Padding belongs to the sheet frame, never to the survey coordinates.
+      const vertices: Array<[number, number]> = ring.map(([e, n]) => [e, n])
+      const first = vertices[0], last = vertices[vertices.length - 1]
+      const closed = vertices.length > 2 && first[0] === last[0] && first[1] === last[1]
+      entities.push({ kind: 'polyline', layer, pts: vertices, closed, elevation: c.elevation })
       if (c.isIndex && labelContours) {
-        const mid = ring[Math.floor(ring.length / 4)]
-        entities.push({
-          kind: 'text', layer: 'ANNOTATIONS',
-          e: mid[0], n: mid[1],
-          height: worldW * 0.006,
-          text: c.elevation.toFixed(1),
-        })
+        const mid = vertices[Math.floor(vertices.length / 4)]
+        if (mid[0] > minXValid + inset && mid[0] < maxXValid - inset && mid[1] > minYValid + inset && mid[1] < maxYValid - inset) {
+          entities.push({
+            kind: 'text', layer: 'ANNOTATIONS',
+            e: mid[0], n: mid[1],
+            height: worldW * 0.006,
+            text: c.elevation.toFixed(1),
+          })
+        }
       }
     }
   }
@@ -185,7 +208,7 @@ export function buildTopoEntities(
       }
     }
     for (const pt of lr.points) {
-      entities.push({ kind: 'point', layer: lr.layer, e: pt.e, n: pt.n })
+      entities.push({ kind: 'point', layer: lr.layer, e: pt.e, n: pt.n, elevation: pt.z })
     }
   }
 
@@ -217,13 +240,13 @@ export function buildTopoEntities(
 
   // ─── North arrow ─────────────────────────────────────────────────────────
   {
-    const ax = maxX - worldW * 0.06
+    const ax = maxX - worldW * 0.05
     const ay = maxY - worldH * 0.06
-    const len = worldW * 0.04
+    const len = worldW * 0.03
     entities.push({ kind: 'line', layer: 'NORTH_ARROW', x1: ax, y1: ay - len, x2: ax, y2: ay + len })
-    entities.push({ kind: 'line', layer: 'NORTH_ARROW', x1: ax, y1: ay + len, x2: ax - len * 0.2, y2: ay + len * 0.6 })
-    entities.push({ kind: 'line', layer: 'NORTH_ARROW', x1: ax, y1: ay + len, x2: ax + len * 0.2, y2: ay + len * 0.6 })
-    entities.push({ kind: 'text', layer: 'NORTH_ARROW', e: ax, n: ay + len * 1.3, height: worldW * 0.012, text: 'N' })
+    entities.push({ kind: 'line', layer: 'NORTH_ARROW', x1: ax, y1: ay + len, x2: ax - len * 0.25, y2: ay + len * 0.6 })
+    entities.push({ kind: 'line', layer: 'NORTH_ARROW', x1: ax, y1: ay + len, x2: ax + len * 0.25, y2: ay + len * 0.6 })
+    entities.push({ kind: 'text', layer: 'NORTH_ARROW', e: ax - len * 0.15, n: ay + len * 1.25, height: worldW * 0.011, text: 'N' })
   }
 
   // ─── Scale bar ───────────────────────────────────────────────────────────
@@ -249,29 +272,49 @@ export function buildTopoEntities(
     const subSize = worldW * 0.008
     const date = new Date().toISOString().split('T')[0]
 
-    entities.push({ kind: 'text', layer: 'TITLE_BLOCK', e: tbX, n: tbY, height: titleSize, text: 'REPUBLIC OF KENYA — TOPOGRAPHIC SURVEY' })
+    entities.push({ kind: 'text', layer: 'TITLE_BLOCK', e: tbX, n: tbY, height: titleSize, text: 'TOPOGRAPHIC SURVEY — DRAFT' })
     entities.push({ kind: 'text', layer: 'TITLE_BLOCK', e: tbX, n: tbY - titleSize * 2, height: subSize, text: `Project: ${projectName}` })
     entities.push({ kind: 'text', layer: 'TITLE_BLOCK', e: tbX, n: tbY - titleSize * 3.5, height: subSize, text: `Scale: 1:${settings.scale}` })
     entities.push({ kind: 'text', layer: 'TITLE_BLOCK', e: tbX, n: tbY - titleSize * 5, height: subSize, text: `Total Points: ${points.length}  |  Layers: ${layerResults.length}` })
     entities.push({ kind: 'text', layer: 'TITLE_BLOCK', e: tbX, n: tbY - titleSize * 6.5, height: subSize * 0.85, text: `Date: ${date}  |  Generated by METARDU` })
-    entities.push({ kind: 'text', layer: 'TITLE_BLOCK', e: tbX, n: tbY - titleSize * 8, height: subSize * 0.85, text: `Coordinate System: Arc 1960 / UTM Zone ${minX > 500000 ? '37S' : '36N'}` })
   }
 
-  // ─── Legend ──────────────────────────────────────────────────────────────
-  if (settings.includeLegend && layerResults.length > 0) {
-    const lgX = maxX - worldW * 0.2
-    const lgY = maxY - inset * 2
-    const rowH = worldH * 0.025
-    const textH = worldW * 0.007
+  // Reference/proof annotations survive hiding the decorative title block.
+  for (const [index, text] of [
+    `Coordinate System: ${options.reference?.horizontalCrs || 'Not declared'}; units: metres`,
+    `Height reference: ${options.reference?.verticalDatum || 'Not declared'}`,
+    'DRAFT - source coordinates; no field verification or professional approval established',
+  ].entries()) entities.push({ kind: 'text', layer: 'ANNOTATIONS', e: minX, n: minY - inset * (12 + index * 2), height: worldW * 0.006, text })
 
-    entities.push({ kind: 'text', layer: 'LEGEND', e: lgX, n: lgY, height: textH * 1.4, text: 'LEGEND' })
+  // ─── Legend (Positioned cleanly below North Arrow with neat container box) ──
+  if (settings.includeLegend && layerResults.length > 0) {
+    const lgW = worldW * 0.18
+    const lgX = maxX - lgW - inset * 1.5
+    const lgY = maxY - worldH * 0.14
+    const rowH = worldH * 0.024
+    const textH = worldW * 0.0065
+
+    const totalBoxH = rowH * (layerResults.length + 1.2)
+    entities.push({
+      kind: 'polyline',
+      layer: 'LEGEND',
+      pts: [
+        [lgX - inset * 0.5, lgY + rowH * 0.8],
+        [lgX + lgW, lgY + rowH * 0.8],
+        [lgX + lgW, lgY - totalBoxH],
+        [lgX - inset * 0.5, lgY - totalBoxH],
+      ],
+      closed: true,
+    })
+
+    entities.push({ kind: 'text', layer: 'LEGEND', e: lgX, n: lgY, height: textH * 1.3, text: 'LEGEND' })
 
     let row = 0
     for (const lr of layerResults) {
       const y = lgY - rowH * (row + 1)
       if (y < minY + inset * 5) break
-      entities.push({ kind: 'line', layer: lr.layer, x1: lgX, y1: y, x2: lgX + worldW * 0.015, y2: y })
-      entities.push({ kind: 'text', layer: 'LEGEND', e: lgX + worldW * 0.02, n: y, height: textH, text: `${lr.layer} (${lr.points.length} pts)` })
+      entities.push({ kind: 'line', layer: lr.layer, x1: lgX, y1: y, x2: lgX + worldW * 0.018, y2: y })
+      entities.push({ kind: 'text', layer: 'LEGEND', e: lgX + worldW * 0.024, n: y - textH * 0.3, height: textH, text: `${lr.layer} (${lr.points.length} pts)` })
       row++
     }
   }
@@ -304,11 +347,8 @@ export function entitiesToDxfString(entities: DrawingEntity[], layers: DrawingLa
     }
   }
 
-  const active = new Set<string>()
   function setLayer(layer: string) {
-    if (active.has(layer)) return
     drawing.setActiveLayer(layer)
-    active.add(layer)
   }
 
   for (const e of entities) {
@@ -319,19 +359,69 @@ export function entitiesToDxfString(entities: DrawingEntity[], layers: DrawingLa
         break
       case 'polyline':
         setLayer(e.layer)
-        for (let i = 0; i < e.pts.length - 1; i++) {
-          drawing.drawLine(e.pts[i][0], e.pts[i][1], e.pts[i + 1][0], e.pts[i + 1][1])
-        }
-        if (e.closed && e.pts.length > 2) {
-          const last = e.pts[e.pts.length - 1]
-          drawing.drawLine(last[0], last[1], e.pts[0][0], e.pts[0][1])
+        if (e.pts.length < 2) break
+        if (e.pts.some(point => !point.every(Number.isFinite)) || e.elevation !== undefined && !Number.isFinite(e.elevation)) throw new RangeError('DXF polylines require finite coordinates and elevations.')
+        drawing.drawPolyline(e.pts, e.closed ?? false)
+        if (e.elevation !== undefined) {
+          // dxf-writer exposes shape tags but has no elevation option. Extend
+          // this contour's tags with standard LWPOLYLINE group 38 before its
+          // first vertex. All handles, owner IDs and normal tags remain native.
+          const shape = drawing.activeLayer?.getShapes().slice(-1)[0]
+          if (!shape || !('tags' in shape) || typeof shape.tags !== 'function') throw new Error('DXF writer did not create a tagged polyline.')
+          const originalTags = shape.tags as (manager: TagsManager) => void
+          const elevation = e.elevation
+          shape.tags = function (manager: TagsManager) {
+            const contourTags = Object.create(manager) as TagsManager
+            let wroteElevation = false
+            contourTags.push = (code, value) => {
+              if (Number(code) === 10 && !wroteElevation) { manager.push(38, elevation); wroteElevation = true }
+              manager.push(code, value)
+            }
+            originalTags.call(this, contourTags)
+          }
         }
         break
+      case 'polyline3d': {
+        if (e.pts.length < 2 || e.pts.some(point => point.length !== 3 || !point.every(Number.isFinite))) throw new RangeError('DXF breaklines require at least two finite XYZ vertices.')
+        setLayer(e.layer)
+        drawing.drawPolyline3d(e.pts)
+        // The installed writer emits the 2D POLYLINE flag despite creating
+        // AcDb3dPolyline. Supply standard bit 8 on the parent only; preserve
+        // its handles, vertex flag 32, ownership and sequence tags.
+        const shape=drawing.activeLayer?.getShapes().slice(-1)[0]
+        if(!shape || !('tags' in shape) || typeof shape.tags!=='function')throw new Error('DXF writer did not create a tagged 3D polyline.')
+        const originalTags=shape.tags as (manager:TagsManager)=>void
+        shape.tags=function(manager:TagsManager) {
+          const lineTags=Object.create(manager) as TagsManager
+          let parentFlag=true
+          lineTags.push=(code,value)=>{
+            if(Number(code)===70&&parentFlag){manager.push(70,8);parentFlag=false}
+            else manager.push(code,value)
+          }
+          originalTags.call(this,lineTags)
+        }
+        break
+      }
       case 'point':
+        if (![e.e, e.n].every(Number.isFinite) || e.elevation !== undefined && !Number.isFinite(e.elevation)) throw new RangeError('DXF points require finite coordinates and measured elevations.')
         setLayer(e.layer)
         drawing.drawPoint(e.e, e.n)
+        if (e.elevation !== undefined) {
+          // dxf-writer's public point API is 2D. Retain its native handles and
+          // entity tags, supplying the measured standard group-30 ordinate.
+          const shape = drawing.activeLayer?.getShapes().slice(-1)[0]
+          if (!shape || !('tags' in shape) || typeof shape.tags !== 'function') throw new Error('DXF writer did not create a tagged point.')
+          const originalTags = shape.tags as (manager: TagsManager) => void
+          const elevation = e.elevation
+          shape.tags = function (manager: TagsManager) {
+            const pointTags = Object.create(manager) as TagsManager
+            pointTags.point = (x, y) => manager.point(x, y, elevation)
+            originalTags.call(this, pointTags)
+          }
+        }
         break
       case 'text':
+        if (![e.e,e.n,e.height,e.rotation ?? 0].every(Number.isFinite) || e.height <= 0 || /[\x00-\x1f\x7f]/.test(e.text)) throw new RangeError('DXF text requires finite coordinates, positive height and single-line content.')
         setLayer(e.layer)
         drawing.drawText(e.e, e.n, e.height, e.rotation ?? 0, e.text)
         break

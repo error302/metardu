@@ -3,26 +3,24 @@
 import { useState } from 'react'
 import type { SurveyPlanData, PlanOptions } from '@/lib/reports/surveyPlan/types'
 import { SurveyPlanRenderer } from '@/lib/reports/surveyPlan/renderer'
+import { FormNo4Renderer } from '@/lib/reports/surveyPlan/formNo4Renderer'
+import { surveyPlanSheets } from '@/lib/print/surveyPlanSheet'
 import type { PlanId } from '@/lib/subscription/catalog'
-
-type JsPdf = import('jspdf').jsPDF
-
-interface JsPdfWithSvg extends JsPdf {
-  addSvg(element: SVGElement, x: number, y: number, options: { width: number; height: number }): Promise<void>
-}
 
 interface SurveyPlanExportProps {
   data: SurveyPlanData
   options?: PlanOptions
   projectId?: string
   plan?: PlanId
+  layout?: 'standard' | 'form4'
 }
 
-export default function SurveyPlanExport({ data, options, projectId, plan = 'free' }: SurveyPlanExportProps) {
+export default function SurveyPlanExport({ data, options, projectId, plan = 'free', layout = 'standard' }: SurveyPlanExportProps) {
   const [exporting, setExporting] = useState(false)
   const [signing, setSigning] = useState(false)
 
-  const buildSvgString = () => {
+  const buildSvgString = async () => {
+    if (layout === 'form4') return new FormNo4Renderer(data, { ...options, watermarkPlan: plan }).renderFormNo4()
     const renderer = new SurveyPlanRenderer(data, { ...options, watermarkPlan: plan })
     return renderer.render()
   }
@@ -30,23 +28,26 @@ export default function SurveyPlanExport({ data, options, projectId, plan = 'fre
   const handleExport = async () => {
     setExporting(true)
     try {
-      const svgString = buildSvgString()
-
-      const container = document.createElement('div')
-      container.innerHTML = svgString
-      const svgEl = container.querySelector('svg')
-      if (!svgEl) throw new Error('SVG element not found')
+      const svgString = await buildSvgString()
 
       const [, { jsPDF }] = await Promise.all([
         import('svg2pdf.js'),
         import('jspdf'),
       ])
 
-      const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a3' }) as JsPdfWithSvg
-      await pdf.addSvg(svgEl, 0, 0, { width: 420, height: 297 })
+      const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a3' })
+      const sheets = surveyPlanSheets(svgString)
+      for (const [index, sheet] of sheets.entries()) {
+        const container = document.createElement('div')
+        container.innerHTML = sheet
+        const svgEl = container.querySelector('svg')
+        if (!svgEl) throw new Error('SVG sheet not found')
+        if (index > 0) pdf.addPage('a3', 'landscape')
+        await pdf.svg(svgEl, { x: 0, y: 0, width: 420, height: 297 })
+      }
 
       const date = new Date().toISOString().slice(0, 10)
-      const filename = `${data.project.name.replace(/\s+/g, '_')}_Survey_Plan_${date}.pdf`
+      const filename = `${data.project.name.replace(/\s+/g, '_')}_DRAFT_Survey_Plan_${date}.pdf`
       pdf.save(filename)
     } catch (err) {
       // AUDIT FIX (M15, 2026-07-02): Actionable error message.
@@ -63,7 +64,7 @@ export default function SurveyPlanExport({ data, options, projectId, plan = 'fre
     if (!projectId) { alert('Project ID missing'); return }
     setSigning(true)
     try {
-      const svgString = buildSvgString()
+      const svgString = await buildSvgString()
       
       // Hash SVG
       const encoder = new TextEncoder()

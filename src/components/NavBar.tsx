@@ -1,4 +1,6 @@
 'use client';
+import { ModeSwitch } from '@/components/layout/ModeSwitch'
+import { disconnectPushBeforeSignOut } from '@/lib/notifications/pushClient'
 
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useSession, signOut } from 'next-auth/react'
@@ -11,8 +13,13 @@ import { useLanguage, languages } from '@/lib/i18n/LanguageContext'
 import MetarduLogo from '@/components/MetarduLogo'
 import SubscriptionBadge from '@/components/SubscriptionBadge'
 import type { PlanId } from '@/lib/subscription/catalog'
-import { APP_SHELL_LINKS, PUBLIC_SHELL_LINKS, isExplicitPublicRoute, isNavItemActive } from '@/lib/navigation-shell'
+import { APP_DESKTOP_NAV, APP_SHELL_LINKS, PHONE_DOCK_LINKS, PHONE_MORE_LINKS, PUBLIC_SHELL_LINKS, isExplicitPublicRoute, isWebsiteRoute, isNavGroupActive, isNavItemActive, type PrimaryNavItem } from '@/lib/navigation-shell'
 import FieldModeToggle from '@/components/shared/FieldModeToggle'
+
+const LANDING_NAV_LINKS: PrimaryNavItem[] = [
+  { href: '/#workflow', label: 'How it works' },
+  { href: '/demo', label: 'Product demo' },
+]
 
 // ── Schemas ────────────────────────────────────────────────────────────────
 const subscriptionResponseSchema = z.object({
@@ -52,8 +59,10 @@ const searchablePages = [
   { category: 'Engineering', group: 'Machine', href: '/tools/machine-control', labelKey: 'Machine Control Export' },
   { category: 'Engineering', group: 'Progress', href: '/tools/progress-monitor', labelKey: 'Progress Monitor' },
   // Cadastral - additional
+  { category: 'Cadastral', group: 'Documents', href: '/tools/fee-quotation', labelKey: 'Statutory Fee Quotation' },
   { category: 'Cadastral', group: 'Documents', href: '/tools/statutory-workbook', labelKey: 'Statutory Workbook' },
   { category: 'Cadastral', group: 'Documents', href: '/tools/survey-plan-demo', labelKey: 'Survey Plan Viewer' },
+  { category: 'Cadastral', group: 'Documents', href: '/tools/legal-description', labelKey: 'Legal Description Writer' },
   { category: 'Cadastral', group: 'Documents', href: '/tools/billable-documents', labelKey: 'Billable Documents' },
   { category: 'Cadastral', group: 'Reference', href: '/tools/control-marks-register', labelKey: 'Control Marks Register' },
   // Geodesy - additional
@@ -70,6 +79,7 @@ const searchablePages = [
   { category: 'Tools', group: 'Traverse', href: '/tools/traverse', labelKey: 'traverse.title' },
   { category: 'Tools', group: 'Traverse', href: '/tools/coordinates', labelKey: 'tools.coordinates' },
   { category: 'Tools', group: 'Traverse', href: '/tools/cogo', labelKey: 'tools.cogo' },
+  { category: 'Tools', group: 'Traverse', href: '/tools/pin-cushion', labelKey: 'Pin Cushion Recovery Analysis' },
   { category: 'Tools', group: 'Traverse', href: '/tools/gnss', labelKey: 'tools.gnss' },
   // Tools - Levelling
   { category: 'Tools', group: 'Levelling', href: '/tools/leveling', labelKey: 'leveling.title' },
@@ -77,10 +87,12 @@ const searchablePages = [
   // Tools - Curves & Roads
   { category: 'Tools', group: 'Curves & Roads', href: '/tools/curves', labelKey: 'tools.curves' },
   { category: 'Tools', group: 'Curves & Roads', href: '/tools/chainage', labelKey: 'tools.chainage' },
+  { category: 'Tools', group: 'Curves & Roads', href: '/tools/pipe-network', labelKey: 'Pipe Network & Storm Drainage' },
   { category: 'Tools', group: 'Curves & Roads', href: '/tools/tacheometry', labelKey: 'tools.tacheometry' },
   // Tools - Earthworks
   { category: 'Tools', group: 'Earthworks', href: '/tools/cross-sections', labelKey: 'tools.crossSections' },
   { category: 'Tools', group: 'Earthworks', href: '/tools/setting-out', labelKey: 'tools.settingOut' },
+  { category: 'Tools', group: 'Earthworks', href: '/tools/stakeout-report', labelKey: 'Stakeout Cut Sheet' },
   { category: 'Tools', group: 'Earthworks', href: '/tools/cut-fill', labelKey: 'Cut & Fill Volumes' },
   { category: 'Tools', group: 'Geodesy', href: '/tools/gnss-rinex', labelKey: 'GNSS RINEX Processing' },
   { category: 'Tools', group: 'Monitoring', href: '/tools/deformation-monitoring', labelKey: 'Deformation Monitoring' },
@@ -91,6 +103,7 @@ const searchablePages = [
   { category: 'Tools', group: 'Regulatory', href: '/tools/regulatory-checklist', labelKey: 'Regulatory Checklist' },
   // Tools - Specialized (scope narrowing v1: mining + hydrographic removed)
   { category: 'Tools', group: 'Specialized', href: '/tools/drone', labelKey: 'tools.drone' },
+  { category: 'Tools', group: 'Specialized', href: '/tools/drone-flight-plan', labelKey: 'Automated Drone Flight Planner' },
   // Field
   { category: 'Field', group: 'Field', href: '/field', labelKey: 'field.fieldMode' },
   { category: 'Field', group: 'Field', href: '/fieldbook', labelKey: 'field.fieldBook' },
@@ -100,10 +113,13 @@ const searchablePages = [
   { category: 'Documents', group: 'Documents', href: '/tools/survey-report-builder', labelKey: 'documents.surveyReport' },
   { category: 'Documents', group: 'Documents', href: '/tools/beacon-certificate', labelKey: 'documents.beaconReference' },
   // Resources
-  { category: 'Resources', group: 'Resources', href: '/online', labelKey: 'resources.datumConverter' },
+  { category: 'Resources', group: 'Resources', href: '/online', labelKey: 'resources.onlineServices' },
   { category: 'Resources', group: 'Resources', href: '/kencors', labelKey: 'resources.kencorsRtk' },
-  { category: 'Resources', group: 'Resources', href: '/docs', labelKey: 'resources.knowledgeBase' },
   { category: 'Resources', group: 'Resources', href: '/pricing', labelKey: 'nav.pricing' },
+  // Core Platform
+  { category: 'Platform', group: 'Marketplace', href: '/marketplace', labelKey: 'Equipment Marketplace' },
+  { category: 'Platform', group: 'Equipment', href: '/equipment', labelKey: 'Equipment Tracker' },
+  { category: 'Platform', group: 'Projects', href: '/projects', labelKey: 'Survey Projects' },
 ]
 
 interface DropdownProps {
@@ -152,8 +168,9 @@ type Translator = (key: string, values?: Record<string, string | number>) => str
 // just dispatches a synthetic Cmd+K to open it. Removes the duplicate
 // search index, modal, and keyboard listener that were fighting with
 // CommandPalette for the Cmd+K binding.
-function SearchTrigger({ t }: { t: Translator }) {
-  const isMac = typeof navigator !== 'undefined' ? /mac|iphone|ipad|ipod/i.test(navigator.platform) : false
+export function SearchTrigger({ t }: { t: Translator }) {
+  const [isMac, setIsMac] = useState(false)
+  useEffect(() => { setIsMac(/mac|iphone|ipad|ipod/i.test(navigator.platform)) }, [])
   const hint = isMac ? '⌘K' : 'Ctrl K'
 
   const openPalette = () => {
@@ -172,17 +189,15 @@ function SearchTrigger({ t }: { t: Translator }) {
       <svg className="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
       </svg>
-      <span className="hidden sm:inline">{t('nav.search')}</span>
-      <kbd className="hidden sm:inline px-1.5 py-0.5 text-xs bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded">{hint}</kbd>
+      <span className="hidden 2xl:inline">{t('nav.search')}</span>
+      <kbd className="hidden 2xl:inline px-1.5 py-0.5 text-xs bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded">{hint}</kbd>
     </button>
   )
 }
 
-export default function NavBar() {
-  const [, setInstallPrompt] = useState<{ prompt: () => Promise<{ outcome: string }> } | null>(null)
+export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: boolean }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [openDropdown, setOpenDropdown] = useState<string | null>(null)
-  const [mounted, setMounted] = useState(false)
   const [userPlan, setUserPlan] = useState<PlanId>('free')
   const navRef = useRef<HTMLDivElement>(null)
 
@@ -190,7 +205,9 @@ export default function NavBar() {
   const user = session?.user as { email?: string; name?: string; id?: string; role?: string } | undefined
   const isAuthenticated = !!session
   const userRole = user?.role ?? ''
-  const isAdminUser = ['super_admin', 'admin', 'org_admin'].includes(userRole)
+  const isAdminUser = ['super_admin', 'admin'].includes(userRole)
+  const hasAdministrativeRole = isAdminUser || userRole === 'org_admin'
+  const roleLabel = userRole === 'super_admin' ? 'SUPER ADMIN' : userRole === 'org_admin' ? 'ORG ADMIN' : 'ADMIN'
 
   const { language, setLanguage, t } = useLanguage()
   const pathname = usePathname()
@@ -198,12 +215,14 @@ export default function NavBar() {
 
   // Helper to check if a route is a mobile root-level view
   const isRootPath = (path: string) => {
-    const roots = ['/', '/dashboard', '/fieldbook', '/map', '/tools', '/reports', '/community']
+    const roots = ['/', '/install', '/dashboard', '/projects', '/fieldbook', '/map', '/tools', '/reports', '/marketplace', '/equipment']
     return roots.includes(path)
   }
 
   // Helper to determine the logical parent path for back button fallback
   const getParentPath = (path: string) => {
+    if (path === '/project/new') return '/projects'
+    if (path.startsWith('/mobile/')) return '/dashboard'
     if (path.startsWith('/tools/')) return '/tools'
     if (path.startsWith('/fieldbook/')) return '/fieldbook'
     if (path.startsWith('/reports/')) return '/reports'
@@ -218,6 +237,7 @@ export default function NavBar() {
 
   // Helper to handle back click
   const handleBack = (e: React.MouseEvent) => {
+    if (pathname === '/project/new') return
     if (window.history.length > 1) {
       e.preventDefault()
       router.back()
@@ -226,6 +246,10 @@ export default function NavBar() {
 
   // Resolve dynamic sub-page titles using searchablePages definitions
   const pageTitle = useMemo(() => {
+    if (pathname === '/offline') return 'Connection help'
+    if (pathname === '/field/tools') return 'Field tools'
+    if (pathname === '/field/setout') return 'Set out'
+    if (pathname === '/project/new') return 'New project'
     const matchedPage = searchablePages.find(p => p.href === pathname)
     if (matchedPage) return t(matchedPage.labelKey)
 
@@ -246,8 +270,6 @@ export default function NavBar() {
     }
     return 'METARDU'
   }, [pathname, t])
-
-  useEffect(() => { setMounted(true) }, [])
 
   // Fetch user subscription plan when session changes (uses server API which detects admin emails)
   useEffect(() => {
@@ -273,18 +295,8 @@ export default function NavBar() {
     fetchPlan()
   }, [user?.id])
 
-  useEffect(() => {
-    const handleBeforeInstall = (e: Event) => {
-      e.preventDefault()
-      setInstallPrompt(e as unknown as { prompt: () => Promise<{ outcome: string }> })
-    }
-    window.addEventListener('beforeinstallprompt', handleBeforeInstall)
-    return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstall)
-    }
-  }, [])
-
   const handleSignOut = async () => {
+    await disconnectPushBeforeSignOut()
     try {
       await signOut({ redirect: false })
     } catch {
@@ -310,16 +322,20 @@ export default function NavBar() {
       if (!target) return
       if (navRef.current && navRef.current.contains(target)) return
       setOpenDropdown(null)
+      setMobileMenuOpen(false)
     }
-    const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenDropdown(null)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenDropdown(null)
+        setMobileMenuOpen(false)
+      }
     }
 
     document.addEventListener('mousedown', onDocMouseDown)
-    window.addEventListener('keydown', onEsc)
+    window.addEventListener('keydown', onKey)
     return () => {
       document.removeEventListener('mousedown', onDocMouseDown)
-      window.removeEventListener('keydown', onEsc)
+      window.removeEventListener('keydown', onKey)
     }
   }, [])
 
@@ -329,21 +345,20 @@ export default function NavBar() {
   }, [pathname])
 
   const currentLang = languages.find((l) => l.code === language) || languages[0]
-  const shellVariant = authStatus !== 'loading' && !isAuthenticated && isExplicitPublicRoute(pathname) ? 'public' : 'app'
-  const desktopLinks = shellVariant === 'app' ? APP_SHELL_LINKS : PUBLIC_SHELL_LINKS
-  const mobileLinks = shellVariant === 'app' ? APP_SHELL_LINKS : PUBLIC_SHELL_LINKS
-
-  if (!mounted) {
-    return (
-      <div className="h-16 border-b border-[var(--border-color)] bg-[var(--bg-primary)]" />
-    )
-  }
+  const shellVariant = isWebsiteRoute(pathname) || (!isAuthenticated && isExplicitPublicRoute(pathname)) ? 'public' : 'app'
+  const landingPage = pathname === '/'
+  const showDashboardEntry = landingPage || shellVariant === 'public'
+  const shellLinks = shellVariant === 'app' ? APP_SHELL_LINKS : PUBLIC_SHELL_LINKS
+  const desktopLinks = landingPage ? LANDING_NAV_LINKS : shellLinks
+  const mobileLinks = landingPage ? LANDING_NAV_LINKS : shellLinks
+  const useGroupedDesktopNav = shellVariant === 'app' && !landingPage
+  const phoneLinks = useGroupedDesktopNav && !hasMobileDock ? [...PHONE_DOCK_LINKS, ...PHONE_MORE_LINKS] : []
 
   return (
-    <nav className="border-b border-[var(--border-color)] bg-[var(--bg-primary)] sticky top-0 z-50 pt-[env(safe-area-inset-top,0px)]">
+    <nav aria-label="Primary navigation" className="border-b border-[var(--border-color)] bg-[var(--bg-primary)] sticky top-0 z-50 pt-[env(safe-area-inset-top,0px)]">
       <div ref={navRef} className="max-w-7xl mx-auto px-4">
         {/* Main Navbar */}
-        <div className="relative h-16 flex items-center justify-between">
+        <div className="flex min-h-16 min-w-0 items-center justify-between gap-2 py-2">
           {/* Mobile Back Button (only on sub-pages) */}
           <div className="flex md:hidden items-center">
             {!isRootPath(pathname) ? (
@@ -360,34 +375,95 @@ export default function NavBar() {
               </Link>
             ) : (
               /* Default Logo on mobile root pages */
-              <Link href="/" prefetch={false}>
+              <Link href={showDashboardEntry ? '/' : '/dashboard'} prefetch={false}>
                 <MetarduLogo color="var(--text-primary)" size={24} showWordmark={true} />
               </Link>
             )}
           </div>
 
           {/* Desktop Logo (always visible on desktop) */}
-          <div className="hidden md:flex items-center">
-            <Link href="/" prefetch={false}>
+          <div className="hidden shrink-0 md:flex items-center gap-3">
+            <Link href={showDashboardEntry ? '/' : '/dashboard'} prefetch={false}>
               <MetarduLogo color="var(--text-primary)" size={28} showWordmark={true} />
             </Link>
+            {!showDashboardEntry && <span className="hidden xl:block border-l border-[var(--border-color)] pl-3 text-[10px] font-medium text-[var(--text-muted)]">Work mode</span>}
           </div>
 
           {/* Centered Page Title on Mobile Sub-pages */}
           {!isRootPath(pathname) && (
-            <div className="absolute left-1/2 -translate-x-1/2 md:hidden text-sm font-bold text-[var(--text-primary)] max-w-[45%] truncate tracking-wide uppercase">
+            <div className="min-w-0 flex-1 px-2 text-center md:hidden text-sm font-semibold text-[var(--text-primary)] truncate">
               {pageTitle}
             </div>
           )}
 
-          {/* Desktop Navigation */}
-          <div className="hidden md:flex items-center gap-1">
-            {desktopLinks.map((item) => (
+          {/* Desktop Navigation — signed-in workspace: grouped menus from md up,
+              so desktop never depends on the collapsible menu. */}
+          {useGroupedDesktopNav ? (
+            <div className="hidden lg:flex items-center gap-0.5 min-w-0">
+              {APP_DESKTOP_NAV.map((entry) => {
+                if (entry.kind === 'link') {
+                  const active = isNavItemActive(pathname, entry.item.href)
+                  return (
+                    <Link
+                      key={entry.item.href}
+                      href={entry.item.href}
+                      prefetch={false}
+                      aria-current={active ? 'page' : undefined}
+                      className={`inline-flex items-center px-2.5 py-2 text-[13px] whitespace-nowrap rounded-lg transition-colors ${
+                        active ? 'text-[var(--accent)] bg-white/5' : 'text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-white/5'
+                      }`}
+                    >
+                      {entry.item.label}
+                    </Link>
+                  )
+                }
+                const group = entry.group
+                const groupActive = isNavGroupActive(pathname, group)
+                return (
+                  <Dropdown
+                    key={group.id}
+                    label={group.label}
+                    isOpen={openDropdown === `nav-${group.id}`}
+                    onToggle={() => handleDropdownToggle(`nav-${group.id}`)}
+                    panelClassName="w-72 p-1.5"
+                    buttonClassName={`inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-[13px] whitespace-nowrap transition-colors hover:bg-white/5 hover:text-[var(--accent)] ${
+                      groupActive ? 'text-[var(--accent)] bg-white/5' : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <div role="menu" aria-label={group.label}>
+                      {group.items.map((item) => {
+                        const active = isNavItemActive(pathname, item.href)
+                        return (
+                          <Link
+                            key={item.href}
+                            href={item.href}
+                            role="menuitem"
+                            prefetch={false}
+                            aria-current={active ? 'page' : undefined}
+                            onClick={() => setOpenDropdown(null)}
+                            className="block rounded-md px-3 py-2 transition-colors hover:bg-white/5"
+                          >
+                            <span className={`block text-sm ${active ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]'}`}>{item.label}</span>
+                            {item.description ? (
+                              <span className="block text-xs text-[var(--text-muted)]">{item.description}</span>
+                            ) : null}
+                          </Link>
+                        )
+                      })}
+                    </div>
+                  </Dropdown>
+                )
+              })}
+            </div>
+          ) : (
+          <div className="hidden lg:flex items-center gap-0.5 min-w-0">
+            {desktopLinks.map((item, index) => (
               <Link
                 key={item.href}
                 href={item.href}
                 prefetch={false}
-                className={`px-3 py-2 text-sm transition-colors rounded-lg ${item.icon ? 'inline-flex items-center gap-1.5' : ''} ${
+                aria-current={isNavItemActive(pathname, item.href) ? 'page' : undefined}
+                className={`${index >= 4 ? 'hidden xl:inline-flex' : 'inline-flex'} px-2 py-2 text-[13px] whitespace-nowrap transition-colors rounded-lg ${item.icon ? 'items-center gap-1.5' : ''} ${
                   isNavItemActive(pathname, item.href)
                     ? 'text-[var(--accent)] bg-white/5'
                     : 'text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-white/5'
@@ -401,17 +477,56 @@ export default function NavBar() {
                 {item.label}
               </Link>
             ))}
+            {desktopLinks.length > 4 && (
+              <div className="lg:block xl:hidden">
+                <Dropdown
+                  label="More"
+                  isOpen={openDropdown === 'nav-more'}
+                  onToggle={() => handleDropdownToggle('nav-more')}
+                  panelClassName="min-w-[200px] py-1"
+                  buttonClassName="inline-flex items-center gap-1 rounded-lg px-2 py-2 text-[13px] text-[var(--text-secondary)] transition-colors hover:bg-white/5 hover:text-[var(--accent)]"
+                >
+                  {desktopLinks.slice(4).map((item) => (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      prefetch={false}
+                      aria-current={isNavItemActive(pathname, item.href) ? 'page' : undefined}
+                      onClick={() => setOpenDropdown(null)}
+                      className={`block rounded px-3 py-2 text-sm transition-colors hover:bg-white/5 ${isNavItemActive(pathname, item.href) ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]'}`}
+                    >
+                      {item.label}
+                    </Link>
+                  ))}
+                </Dropdown>
+              </div>
+            )}
           </div>
+          )}
 
           {/* Right Side */}
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2 min-w-0">
+            <ModeSwitch target={showDashboardEntry?'workspace':'website'} authenticated={isAuthenticated}/>
+            {/* Quick action: the most common start-of-day step */}
+            {useGroupedDesktopNav && (
+              <Link
+                href="/project/new"
+                prefetch={false}
+                className="hidden 2xl:inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-[13px] font-semibold text-black hover:bg-[var(--accent-dim)] transition-colors"
+              >
+                <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.2} viewBox="0 0 24 24">
+                  <path strokeLinecap="round" d="M12 5v14M5 12h14" />
+                </svg>
+                New project
+              </Link>
+            )}
             {/* Global Search — opens CommandPalette via synthetic Cmd+K (UI-5) */}
-            <SearchTrigger t={t} />
+            {!landingPage && <div className="hidden md:block"><SearchTrigger t={t} /></div>}
 
-            {/* Language Selector — compact on mobile */}
-            <div className={isRootPath(pathname) ? "block" : "hidden md:block"}>
+            {/* Narrow screens use the language control inside the menu. */}
+            <div className={useGroupedDesktopNav ? 'hidden xl:block' : 'hidden md:block'}>
               <Dropdown
-                label={`${currentLang.flag} ${currentLang.code.toUpperCase()}`}
+                label={currentLang.code.toUpperCase()}
                 isOpen={openDropdown === 'lang'}
                 onToggle={() => handleDropdownToggle('lang')}
                 align="right"
@@ -429,23 +544,26 @@ export default function NavBar() {
                       language === lang.code ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]'
                     }`}
                   >
-                    {lang.flag} {lang.name}
+                    {lang.name}
                   </button>
                 ))}
               </Dropdown>
             </div>
 
             {/* Field mode / dark toggle — always visible in navbar */}
-            <div className="block">
-              <FieldModeToggle />
-            </div>
+            {!landingPage && (
+              <div className="block">
+                <FieldModeToggle />
+              </div>
+            )}
 
-            {authStatus === 'loading' ? (
+            {authStatus === 'loading' ? (!showDashboardEntry && (
               <div className="w-20 h-8 bg-[var(--bg-tertiary)] animate-pulse rounded"></div>
-            ) : isAuthenticated ? (
-              <div className="hidden md:block relative">
+            )) : isAuthenticated ? (
+              <div className="hidden lg:block relative">
                 <button
                   onClick={() => handleDropdownToggle('user')}
+                  aria-label="Account menu"
                   aria-expanded={openDropdown === 'user'}
                   aria-haspopup="menu"
                   className="flex items-center gap-2 px-2 py-1.5 rounded-lg border border-[var(--border-color)] bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] hover:border-[var(--accent)] transition-colors"
@@ -453,13 +571,13 @@ export default function NavBar() {
                   <span className="w-8 h-8 rounded-full bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] text-[var(--accent)] flex items-center justify-center font-bold">
                     {(user?.email || 'U').slice(0, 1).toUpperCase()}
                   </span>
-                  <div className="hidden lg:flex flex-col">
+                  <div className="hidden 2xl:flex flex-col">
                     <span className="text-sm text-[var(--text-primary)] max-w-[180px] truncate leading-tight">{user?.email}</span>
                     {/* AUDIT FIX (M-005, 2026-07-27): Admin users shouldn't show "FREE"
                         even on the free plan — it's confusing. Show role badge instead. */}
-                    {isAdminUser ? (
+                    {hasAdministrativeRole ? (
                       <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-amber-900/50 text-amber-400 border border-amber-700/50">
-                        {userRole === 'super_admin' ? 'SUPER ADMIN' : 'ADMIN'}
+                        {roleLabel}
                       </span>
                     ) : (
                       <SubscriptionBadge plan={userPlan} compact />
@@ -476,9 +594,9 @@ export default function NavBar() {
                       <div className="px-4 pb-2 flex items-center justify-between">
                         <div className="text-xs text-[var(--text-muted)] uppercase tracking-wider font-semibold">Account</div>
                         {/* AUDIT FIX (M-005, 2026-07-27): show ADMIN badge for admin users. */}
-                        {isAdminUser ? (
+                        {hasAdministrativeRole ? (
                           <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-amber-900/50 text-amber-400 border border-amber-700/50">
-                            {userRole === 'super_admin' ? 'SUPER ADMIN' : 'ADMIN'}
+                            {roleLabel}
                           </span>
                         ) : (
                           <SubscriptionBadge plan={userPlan} compact />
@@ -513,6 +631,21 @@ export default function NavBar() {
                         >
                           Notifications
                         </Link>
+                        {useGroupedDesktopNav && (
+                          <div className="xl:hidden mt-1 flex flex-wrap gap-1 px-2 py-1" aria-label="Language">
+                            {languages.map((lang) => (
+                              <button
+                                key={lang.code}
+                                type="button"
+                                onClick={() => { setLanguage(lang.code); setOpenDropdown(null) }}
+                                aria-pressed={language === lang.code}
+                                className={`rounded px-2 py-1 text-xs border border-[var(--border-color)] hover:border-[var(--accent)] ${language === lang.code ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'}`}
+                              >
+                                {lang.code.toUpperCase()}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                         {isAdminUser && (
                           <>
                             <div className="border-t border-white/5 my-2" />
@@ -552,8 +685,8 @@ export default function NavBar() {
                   </div>
                 )}
               </div>
-              ) : authStatus === 'unauthenticated' && (
-              <div className="hidden md:flex items-center gap-2">
+              ) : authStatus === 'unauthenticated' && !showDashboardEntry && (
+              <div className="hidden lg:flex items-center gap-2">
                 <Link href="/login" className="px-4 py-2 text-sm border border-[var(--accent)] text-[var(--accent)] rounded hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] transition-colors">
                   Log In
                 </Link>
@@ -564,11 +697,13 @@ export default function NavBar() {
             )}
 
             {/* Mobile hamburger */}
-            <div className={isRootPath(pathname) ? "block" : "hidden md:block"}>
+            <div className="block lg:hidden">
               <button
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
                 aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
-                className="md:hidden p-2 text-[var(--text-primary)]"
+                aria-expanded={mobileMenuOpen}
+                aria-controls="primary-nav-menu"
+                className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]"
               >
                 <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   {mobileMenuOpen ? (
@@ -584,14 +719,24 @@ export default function NavBar() {
 
         {/* Mobile Menu */}
         {mobileMenuOpen && (
-          <div className="md:hidden bg-[var(--bg-primary)] border-t border-[var(--border-color)] max-h-[80vh] overflow-y-auto pb-4">
+          <div id="primary-nav-menu" className="lg:hidden bg-[var(--bg-primary)] border-t border-[var(--border-color)] max-h-[calc(100dvh-5rem)] overflow-y-auto pb-4">
             <div className="py-2">
+              <label className="mx-4 mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-color)] py-3 text-sm text-[var(--text-secondary)]">
+                Language
+                <select aria-label="Language" value={language} onChange={event => {
+                  const selected = languages.find(item => item.code === event.target.value)
+                  if (selected) setLanguage(selected.code)
+                }} className="min-h-10 max-w-full rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 text-[var(--text-primary)]">
+                  {languages.map(item => <option key={item.code} value={item.code}>{item.name}</option>)}
+                </select>
+              </label>
               {mobileLinks.map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
                   prefetch={false}
-                  className={`block px-4 py-2 transition-colors ${
+                  aria-current={isNavItemActive(pathname, item.href) ? 'page' : undefined}
+                  className={`px-4 py-2 transition-colors ${useGroupedDesktopNav ? 'hidden md:block' : 'block'} ${
                     isNavItemActive(pathname, item.href)
                       ? 'text-[var(--accent)]'
                       : 'text-[var(--text-primary)] hover:text-[var(--accent)]'
@@ -601,23 +746,28 @@ export default function NavBar() {
                 </Link>
               ))}
 
+              {phoneLinks.map(item => (
+                <Link key={item.href} href={item.href} prefetch={false} onClick={() => setMobileMenuOpen(false)}
+                  aria-current={isNavItemActive(pathname, item.href) ? 'page' : undefined}
+                  className="flex min-h-11 items-center px-4 text-sm text-[var(--text-primary)] aria-[current=page]:text-[var(--accent)] md:hidden">
+                  {item.label}
+                </Link>
+              ))}
+
               {shellVariant === 'app' && (
-                <>
+                <div className="hidden md:block">
                   <div className="border-t border-[var(--border-color)] my-2"></div>
                   <div className="px-4 py-1">
                     <span className="text-[10px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">Field Operations</span>
                   </div>
+                  <Link href="/field/collect" className="block px-4 py-2 text-[var(--text-primary)] hover:text-[var(--accent)]">
+                    Collect points
+                  </Link>
+                  <Link href="/field/setout" className="block px-4 py-2 text-[var(--text-primary)] hover:text-[var(--accent)]">
+                    Set out
+                  </Link>
                   <Link href="/schedule" className="block px-4 py-2 text-[var(--text-primary)] hover:text-[var(--accent)]">
                     Job Schedule
-                  </Link>
-                  <Link href="/equipment" className="block px-4 py-2 text-[var(--text-primary)] hover:text-[var(--accent)]">
-                    Equipment Tracker
-                  </Link>
-                  <Link href="/marketplace" className="block px-4 py-2 text-[var(--text-primary)] hover:text-[var(--accent)]">
-                    Equipment Marketplace
-                  </Link>
-                  <Link href="/fieldbook" className="block px-4 py-2 text-[var(--text-primary)] hover:text-[var(--accent)]">
-                    {t('field.fieldBook')}
                   </Link>
                   <Link href="/field" className="block px-4 py-2 text-[var(--text-primary)] hover:text-[var(--accent)]">
                     {t('field.fieldMode')}
@@ -628,7 +778,7 @@ export default function NavBar() {
                   <Link href="/docs" className="block px-4 py-2 text-[var(--text-primary)] hover:text-[var(--accent)]">
                     Documentation
                   </Link>
-                </>
+                </div>
               )}
               
               {isAuthenticated && (
@@ -639,10 +789,10 @@ export default function NavBar() {
                   </Link>
                   {isAdminUser && (
                     <>
-                      <Link href="/admin" className="block px-4 py-2 text-[var(--accent)] font-medium">
+                      <Link href="/admin" className="hidden px-4 py-2 font-medium text-[var(--accent)] md:block">
                         Admin Dashboard
                       </Link>
-                      <Link href="/admin/users" className="block px-4 py-2 text-[var(--accent)]">
+                      <Link href="/admin/users" className="hidden px-4 py-2 text-[var(--accent)] md:block">
                         User Management
                       </Link>
                     </>

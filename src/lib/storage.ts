@@ -5,12 +5,12 @@
  * Otherwise, saves to local filesystem under STORAGE_ROOT (default: ./uploads).
  */
 
-import { promises as fs } from 'fs'
+import { promises as fs, createReadStream } from 'fs'
 import path from 'path'
 import crypto from 'crypto'
 import { logger } from '@/lib/logger'
 
-const STORAGE_ROOT = process.env.STORAGE_ROOT || path.join(process.cwd(), 'uploads')
+const STORAGE_ROOT = process.env.STORAGE_ROOT || path.join(process.cwd(), 'upload')
 const USE_GCS = !!(process.env.GCS_PROJECT_ID && process.env.GCS_BUCKET_NAME)
 
 async function ensureDir(dirPath: string) {
@@ -28,6 +28,10 @@ export async function uploadFile(
   contentType: string,
   folder: string = 'uploads'
 ): Promise<string> {
+  const hash = crypto.randomBytes(8).toString('hex')
+  const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/[. ]+$/g, '') || 'upload'
+  const storagePath = `${folder}/${hash}-${safeName}`
+
   if (USE_GCS) {
     const { Storage } = await import('@google-cloud/storage')
     const gcs = new Storage({
@@ -37,23 +41,20 @@ export async function uploadFile(
         : undefined,
     })
     const bucket = gcs.bucket(process.env.GCS_BUCKET_NAME || 'metardu-storage')
-    const storagePath = `${folder}/${Date.now()}-${filename}`
     const fileRef = bucket.file(storagePath)
     await fileRef.save(file, {
       contentType,
-      metadata: { CacheControl: 'public, max-age=31536000' },
+      // Uploaded survey files, reports, and project evidence are private data.
+      metadata: { cacheControl: 'private, no-store' },
     })
-    return `https://storage.googleapis.com/${bucket.name}/${storagePath}`
+    return storagePath
   }
 
   // Local filesystem fallback
-  const hash = crypto.randomBytes(4).toString('hex')
-  const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, '_')
-  const relativePath = `${folder}/${hash}-${safeName}`
-  const fullPath = path.join(STORAGE_ROOT, relativePath)
+  const fullPath = path.join(STORAGE_ROOT, storagePath)
   await ensureDir(path.dirname(fullPath))
   await fs.writeFile(fullPath, file)
-  return relativePath
+  return storagePath
 }
 
 export async function downloadFile(filePath: string): Promise<Buffer> {
@@ -72,6 +73,25 @@ export async function downloadFile(filePath: string): Promise<Buffer> {
 
   const fullPath = path.join(STORAGE_ROOT, filePath)
   return fs.readFile(fullPath)
+}
+
+/** Stop a retained-artifact read at its declared window, including provider streams. */
+export async function downloadFileBounded(filePath:string,maxBytes:number):Promise<Buffer>{
+  if(!Number.isSafeInteger(maxBytes)||maxBytes<1)throw new Error('A positive artifact read limit is required.')
+  let stream:import('node:stream').Readable
+  if(USE_GCS){
+    const {Storage}=await import('@google-cloud/storage')
+    const gcs=new Storage({projectId:process.env.GCS_PROJECT_ID,credentials:process.env.GCS_KEY_FILE?JSON.parse(process.env.GCS_KEY_FILE) as Record<string,string>:undefined})
+    stream=gcs.bucket(process.env.GCS_BUCKET_NAME||'metardu-storage').file(filePath).createReadStream()
+  }else stream=createReadStream(path.join(STORAGE_ROOT,filePath))
+  const parts:Buffer[]=[];let size=0
+  for await(const part of stream){
+    if(!Buffer.isBuffer(part))throw new Error('Unexpected artifact stream encoding.')
+    size+=part.length
+    if(size>maxBytes)throw new Error('The retained artifact exceeds its read limit.')
+    parts.push(part)
+  }
+  return Buffer.concat(parts,size)
 }
 
 export async function deleteFile(filePath: string): Promise<void> {

@@ -5,18 +5,19 @@
  * createHistoryManager factory is tested for its return contract.
  * Orthogonal constraint logic is tested indirectly via the editing stack.
  *
- * OpenLayers modules are mocked because they require a browser DOM
- * and can't run in Jest's Node environment. The HistoryManager class
- * itself doesn't call OL at import time — it only uses OL types
- * for method signatures, which are erased at runtime.
+ * This legacy history suite isolates HistoryManager with OpenLayers mocks.
+ * Actual OL sources, geometry, snapping and draw events are exercised by the
+ * cadastralInteractionIntegrity and drawMeasurementIntegrity suites.
  */
 
 // Mock all OpenLayers imports — cadastralEditing.ts imports these at the
 // top level, but the test only exercises HistoryManager which is pure JS.
 jest.mock('ol/Map', () => ({ default: class Map {} }))
+jest.mock('ol/Collection', () => ({ default: class Collection {} }))
 jest.mock('ol/Feature', () => ({ default: class Feature {} }))
 jest.mock('ol/geom/Polygon', () => ({ default: class Polygon {} }))
 jest.mock('ol/geom/Point', () => ({ default: class Point {} }))
+jest.mock('ol/geom/LineString', () => ({ default: class LineString {} }))
 jest.mock('ol/source/Vector', () => ({ default: class VectorSource {} }))
 jest.mock('ol/layer/Vector', () => ({ default: class VectorLayer {} }))
 jest.mock('ol/interaction/Snap', () => ({ default: class Snap {} }))
@@ -31,7 +32,7 @@ jest.mock('ol/proj', () => ({ transform: jest.fn() }))
 jest.mock('ol/Observable', () => ({ unByKey: jest.fn() }))
 jest.mock('proj4', () => ({ default: { defs: jest.fn(), fromProj4: jest.fn() } }))
 
-import { HistoryManager, type HistorySource } from '../cadastralEditing'
+import { HistoryManager, type HistorySource } from '@/lib/surveyMapEngine/ol/cadastralEditing'
 
 // ---------------------------------------------------------------------------
 // Helpers to create mock OL features and sources
@@ -495,12 +496,12 @@ describe('HistoryManager', () => {
 describe('createHistoryManager', () => {
   it('is exported as a function', async () => {
     // createHistoryManager is an async factory exported from the module
-    const mod = await import('../cadastralEditing')
+    const mod = await import('@/lib/surveyMapEngine/ol/cadastralEditing')
     expect(typeof mod.createHistoryManager).toBe('function')
   })
 
   it('returns a HistoryManager instance', async () => {
-    const { createHistoryManager } = await import('../cadastralEditing')
+    const { createHistoryManager } = await import('@/lib/surveyMapEngine/ol/cadastralEditing')
     const source = createMockSource()
     const hm = await createHistoryManager(source as unknown as HistorySource)
     expect(hm).toBeInstanceOf(HistoryManager)

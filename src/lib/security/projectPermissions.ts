@@ -1,61 +1,75 @@
 /**
- * Central permission policy for project collaboration (Tier 2 #7).
+ * Central permission policy for project collaboration.
  *
- * Roles are ranked, not string-compared ad hoc: every API route and UI surface
- * asks `can(role, action)` instead of re-deriving "who may do what" locally.
+ * Role vocabulary matches what production actually stores and enforces:
+ * project_members.role is validated against the same list as
+ * src/lib/auth/rbac.ts (`super_admin | org_admin | project_manager |
+ * surveyor | viewer`), and canAccessProject() returns one of those, the
+ * literal 'owner', or null. Every route/UI asks this module instead of
+ * re-deriving "who may do what" with raw string compares.
+ *
  * Unknown or missing roles fail closed.
  */
 
-export const PROJECT_ROLES = ['viewer', 'editor', 'surveyor', 'admin'] as const
+/** Roles that may be granted to an invited member of a single project. */
+export const PROJECT_MEMBER_ROLES = ['viewer', 'surveyor', 'project_manager'] as const
 
-export type ProjectRole = (typeof PROJECT_ROLES)[number]
+export type ProjectMemberRole = (typeof PROJECT_MEMBER_ROLES)[number]
 
-const ROLE_RANK: Record<ProjectRole, number> = {
-  viewer: 0,
-  editor: 1,
-  surveyor: 2,
-  admin: 3,
+/** Any role canAccessProject() may return for an authorized caller. */
+export type ProjectAccessRole =
+  | 'owner'
+  | 'super_admin'
+  | 'org_admin'
+  | 'project_manager'
+  | 'surveyor'
+  | 'viewer'
+
+export function isProjectMemberRole(role: unknown): role is ProjectMemberRole {
+  return typeof role === 'string' && (PROJECT_MEMBER_ROLES as readonly string[]).includes(role)
 }
 
-export type ProjectAction =
-  | 'project.read'
-  | 'project.write'
-  | 'workflow.advance'
-  | 'observation.capture'
-  | 'members.manage'
-
-/**
- * The one table of "who may do what". Minimum role is inclusive: a role at or
- * above the minimum may perform the action.
- */
-const ACTION_MINIMUM: Record<ProjectAction, ProjectRole> = {
-  /** Read the project and its data. */
-  'project.read': 'viewer',
-  /** Change project content: engineering data, drawings, parcels, deliverables. */
-  'project.write': 'editor',
-  /** Advance workflow steps and acknowledge tolerance gates. */
-  'workflow.advance': 'editor',
-  /** Capture field observations, import raw readings, run instruments. */
-  'observation.capture': 'surveyor',
-  /** Invite members, change their roles, remove them. */
-  'members.manage': 'admin',
-}
-
-export function isProjectRole(role: unknown): role is ProjectRole {
-  return typeof role === 'string' && (PROJECT_ROLES as readonly string[]).includes(role)
-}
-
-export function can(role: unknown, action: ProjectAction): boolean {
-  if (!isProjectRole(role)) return false
-  return ROLE_RANK[role] >= ROLE_RANK[ACTION_MINIMUM[action]]
+/** Read the project and its data. Any recognized access role may read. */
+export function canReadProject(accessRole: unknown): boolean {
+  return (
+    accessRole === 'owner' ||
+    accessRole === 'super_admin' ||
+    accessRole === 'org_admin' ||
+    accessRole === 'project_manager' ||
+    accessRole === 'surveyor' ||
+    accessRole === 'viewer'
+  )
 }
 
 /**
- * Resolve the caller's effective role on a project. The owner holds full
- * authority; an invited member contributes exactly the role they were granted.
- * Unknown member roles (garbage rows) resolve to null — fail closed.
+ * Advance workflow steps / acknowledge tolerance gates. Viewers are
+ * read-only; every other recognized role may advance.
  */
-export function effectiveRole(access: { isOwner: boolean; memberRole: string | null }): ProjectRole | null {
-  if (access.isOwner) return 'admin'
-  return isProjectRole(access.memberRole) ? access.memberRole : null
+export function canAdvanceWorkflow(accessRole: unknown): boolean {
+  return canReadProject(accessRole) && accessRole !== 'viewer'
+}
+
+/**
+ * Invite members, change their roles, or revoke them.
+ *
+ * Personal projects: only the owner — project_members RLS
+ * (project_child_members) permits writes only by the project owner, so a
+ * member-level "manager" would pass this check and then be silently
+ * denied by the database. Org projects: the owner, org_admin and
+ * project_manager manage members.
+ */
+export function canManageMembers(
+  accessRole: unknown,
+  context: { isProjectOwner: boolean; isOrganizationProject: boolean },
+): boolean {
+  if (!context.isOrganizationProject) {
+    return context.isProjectOwner && accessRole === 'owner'
+  }
+  // Firm authority comes from the caller's current organization role, never
+  // from the original projects.user_id creator after a demotion or removal.
+  return (
+    accessRole === 'org_admin' ||
+    accessRole === 'project_manager' ||
+    accessRole === 'super_admin'
+  )
 }

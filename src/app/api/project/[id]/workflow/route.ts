@@ -3,8 +3,8 @@ export const dynamic = 'force-dynamic'
 import { NextResponse } from 'next/server'
 import { apiHandler } from '@/lib/apiHandler'
 import { db } from '@/lib/db'
-import { checkProjectAccess } from '@/lib/security/projectAccess'
-import { can, effectiveRole } from '@/lib/security/projectPermissions'
+import {canAccessProject} from '@/lib/auth/rbac'
+import {canAdvanceWorkflow} from '@/lib/security/projectPermissions'
 import {
   getWorkflowStatus,
   advanceWorkflow,
@@ -18,6 +18,7 @@ interface ProjectRow {
   location: string | null
   utm_zone: number | null
   hemisphere: string | null
+  boundary_data: { computation?: { source?: string; passes?: boolean }; adjustedStations?: unknown[] } | null
   workflow_step: number | null
   workflow_max_unlocked: number | null
 }
@@ -38,18 +39,18 @@ interface QcRow {
 export const GET = apiHandler({ auth: true, rateLimit: { max: 60, windowMs: 60000 } }, async (_req, ctx) => {
   const { id } = ctx.params
 
-  // Fetch project data — membership-aware: owners and invited members both
-  // see the workflow; everyone else gets the same 404 (no existence leak).
+  if(!await canAccessProject(ctx.userId,id))return NextResponse.json({error:'Project not found'},{status:404})
+
+  // Fetch project data
   const { rows } = await db.query<ProjectRow>(
     `SELECT p.id, p.name, p.survey_type, p.location, p.utm_zone, p.hemisphere,
-            p.workflow_step, p.workflow_max_unlocked
+            p.workflow_step, p.workflow_max_unlocked, p.boundary_data
      FROM projects p
      WHERE p.id = $1`,
     [id]
   )
 
-  const access = rows.length > 0 ? await checkProjectAccess(ctx.userId, id) : null
-  if (rows.length === 0 || !access?.allowed) {
+  if (rows.length === 0) {
     return NextResponse.json({ error: 'Project not found' }, { status: 404 })
   }
 
@@ -58,15 +59,15 @@ export const GET = apiHandler({ auth: true, rateLimit: { max: 60, windowMs: 6000
   // Fetch related counts
   const [pointsRes, fieldbookRes, computationsRes, deedPlanRes, submissionRes] = await Promise.all([
     db.query<CntRow>('SELECT COUNT(*)::int AS cnt FROM survey_points WHERE project_id = $1', [id]),
-    db.query<CntRow>('SELECT COUNT(*)::int AS cnt FROM fieldbook_entries WHERE project_id = $1 AND deleted_at IS NULL', [id]).catch(() => ({ rows: [{ cnt: 0 }] })),
+    db.query<CntRow>('SELECT COUNT(*)::int AS cnt FROM project_fieldbook_entries WHERE project_id = $1 AND deleted_at IS NULL', [id]).catch(() => ({ rows: [{ cnt: 0 }] })),
     db.query<CntRow>("SELECT COUNT(*)::int AS cnt FROM computations WHERE project_id = $1 AND status = 'completed'", [id]).catch(() => ({ rows: [{ cnt: 0 }] })),
-    db.query<CntRow>('SELECT COUNT(*)::int AS cnt FROM deed_plans WHERE project_id = $1', [id]).catch(() => ({ rows: [{ cnt: 0 }] })),
-    db.query<CntRow>('SELECT COUNT(*)::int AS cnt FROM submissions WHERE project_id = $1', [id]).catch(() => ({ rows: [{ cnt: 0 }] })),
+    db.query<CntRow>("SELECT COUNT(*)::int AS cnt FROM submission_documents WHERE project_id = $1 AND document_id = 'deed-plan' AND status = 'ready' AND file_url IS NOT NULL", [id]).catch(() => ({ rows: [{ cnt: 0 }] })),
+    db.query<CntRow>("SELECT COUNT(*)::int AS cnt FROM submission_documents WHERE project_id = $1 AND document_id = 'full-package' AND status = 'ready' AND file_url IS NOT NULL", [id]).catch(() => ({ rows: [{ cnt: 0 }] })),
   ])
 
   const pointCount = pointsRes.rows[0]?.cnt ?? 0
   const fieldbookEntryCount = fieldbookRes.rows[0]?.cnt ?? 0
-  const hasComputationResults = (computationsRes.rows[0]?.cnt ?? 0) > 0
+  const hasComputationResults = project.survey_type === 'cadastral' ? project.boundary_data?.computation?.source === 'field-observations' && (project.boundary_data?.adjustedStations?.length ?? 0) >= 3 : (computationsRes.rows[0]?.cnt ?? 0) > 0
   const hasDeedPlan = (deedPlanRes.rows[0]?.cnt ?? 0) > 0
   const hasSubmissionPackage = (submissionRes.rows[0]?.cnt ?? 0) > 0
 
@@ -84,6 +85,11 @@ export const GET = apiHandler({ auth: true, rateLimit: { max: 60, windowMs: 6000
     }
   } catch {
     // quality_checks table may not exist yet — that's OK
+  }
+
+  if(project.survey_type === 'cadastral') {
+    toleranceCheckPassed = project.boundary_data?.computation?.passes ?? null;
+    toleranceAcknowledged = false;
   }
 
   const workflowData: ProjectWorkflowData = {
@@ -106,7 +112,7 @@ export const GET = apiHandler({ auth: true, rateLimit: { max: 60, windowMs: 6000
 
   const status = getWorkflowStatus(workflowData)
 
-  return NextResponse.json({ data: status })
+  return NextResponse.json({ data: status, projectData: workflowData },{headers:{'Cache-Control':'private, no-store'}})
 })
 
 /**
@@ -117,27 +123,23 @@ export const GET = apiHandler({ auth: true, rateLimit: { max: 60, windowMs: 6000
 export const POST = apiHandler({ auth: true, rateLimit: { max: 30, windowMs: 60000 } }, async (_req, ctx) => {
   const { id } = ctx.params
   const body = ctx.body as { acknowledgeTolerance?: boolean } | undefined
+  const role=await canAccessProject(ctx.userId,id)
+  if(!role)return NextResponse.json({error:'Project not found'},{status:404})
+  if(!canAdvanceWorkflow(role))return NextResponse.json({error:'An editing project role is required.'},{status:403})
 
-  // Fetch project data — membership-aware, but step changes are role-aware:
-  // viewers can read the workflow yet cannot advance it.
+  // Fetch project data. Access was verified above: an invited editing member
+  // advances the shared project, not only its creator. Filtering by
+  // p.user_id here made "Continue" silently 404 for every member.
   const { rows } = await db.query<ProjectRow>(
     `SELECT p.id, p.name, p.survey_type, p.location, p.utm_zone, p.hemisphere,
-            p.workflow_step, p.workflow_max_unlocked
+            p.workflow_step, p.workflow_max_unlocked, p.boundary_data
      FROM projects p
      WHERE p.id = $1`,
     [id]
   )
 
-  const access = rows.length > 0 ? await checkProjectAccess(ctx.userId, id) : null
-  if (rows.length === 0 || !access?.allowed) {
+  if (rows.length === 0) {
     return NextResponse.json({ error: 'Project not found' }, { status: 404 })
-  }
-  const role = effectiveRole(access)
-  if (!can(role, 'workflow.advance')) {
-    return NextResponse.json(
-      { error: 'Viewers cannot advance the workflow. Ask the project owner for editor access.' },
-      { status: 403 }
-    )
   }
 
   const project = rows[0]
@@ -159,10 +161,10 @@ export const POST = apiHandler({ auth: true, rateLimit: { max: 30, windowMs: 600
   // Fetch related counts
   const [pointsRes, fieldbookRes, computationsRes, deedPlanRes, submissionRes] = await Promise.all([
     db.query<CntRow>('SELECT COUNT(*)::int AS cnt FROM survey_points WHERE project_id = $1', [id]),
-    db.query<CntRow>('SELECT COUNT(*)::int AS cnt FROM fieldbook_entries WHERE project_id = $1 AND deleted_at IS NULL', [id]).catch(() => ({ rows: [{ cnt: 0 }] })),
+    db.query<CntRow>('SELECT COUNT(*)::int AS cnt FROM project_fieldbook_entries WHERE project_id = $1 AND deleted_at IS NULL', [id]).catch(() => ({ rows: [{ cnt: 0 }] })),
     db.query<CntRow>("SELECT COUNT(*)::int AS cnt FROM computations WHERE project_id = $1 AND status = 'completed'", [id]).catch(() => ({ rows: [{ cnt: 0 }] })),
-    db.query<CntRow>('SELECT COUNT(*)::int AS cnt FROM deed_plans WHERE project_id = $1', [id]).catch(() => ({ rows: [{ cnt: 0 }] })),
-    db.query<CntRow>('SELECT COUNT(*)::int AS cnt FROM submissions WHERE project_id = $1', [id]).catch(() => ({ rows: [{ cnt: 0 }] })),
+    db.query<CntRow>("SELECT COUNT(*)::int AS cnt FROM submission_documents WHERE project_id = $1 AND document_id = 'deed-plan' AND status = 'ready' AND file_url IS NOT NULL", [id]).catch(() => ({ rows: [{ cnt: 0 }] })),
+    db.query<CntRow>("SELECT COUNT(*)::int AS cnt FROM submission_documents WHERE project_id = $1 AND document_id = 'full-package' AND status = 'ready' AND file_url IS NOT NULL", [id]).catch(() => ({ rows: [{ cnt: 0 }] })),
   ])
 
   let toleranceCheckPassed: boolean | null = null
@@ -180,6 +182,11 @@ export const POST = apiHandler({ auth: true, rateLimit: { max: 30, windowMs: 600
     // OK
   }
 
+  if(project.survey_type === 'cadastral') {
+    toleranceCheckPassed = project.boundary_data?.computation?.passes ?? null;
+    toleranceAcknowledged = false;
+  }
+
   const workflowData: ProjectWorkflowData = {
     id: project.id,
     name: project.name,
@@ -191,7 +198,7 @@ export const POST = apiHandler({ auth: true, rateLimit: { max: 30, windowMs: 600
     maxUnlocked: project.workflow_max_unlocked ?? 1,
     pointCount: pointsRes.rows[0]?.cnt ?? 0,
     fieldbookEntryCount: fieldbookRes.rows[0]?.cnt ?? 0,
-    hasComputationResults: (computationsRes.rows[0]?.cnt ?? 0) > 0,
+    hasComputationResults: project.survey_type === 'cadastral' ? project.boundary_data?.computation?.source === 'field-observations' && (project.boundary_data?.adjustedStations?.length ?? 0) >= 3 : (computationsRes.rows[0]?.cnt ?? 0) > 0,
     toleranceCheckPassed,
     toleranceAcknowledged,
     hasDeedPlan: (deedPlanRes.rows[0]?.cnt ?? 0) > 0,

@@ -24,79 +24,48 @@
 //      callPythonCompute('task_name', params)        → POST {url}/compute {task, params}
 //      callPythonCompute('/path', envelope)          → POST {url}{path} with the body as-is
 
-import { transformCoordinates, type CoordSystem } from '@/lib/geo/transform'
+import { transformCoordinates } from '@/lib/geo/transform'
 import { generateContours as localGenerateContours, type SpotHeight } from '@/lib/engine/contours'
-// Note: We avoid heavy turf imports here unless validateGeometry is used
-// import * as turf from '@turf/turf'
+import computeContract from '../../../python_worker/compute-contract.json'
 
+/** Legacy coordinate-field adapter; both CRS must be explicit and heights stay unchanged. */
 export async function convertDatum(
-  coords: Array<{id?: string, easting: number, northing: number, elevation?: number}>,
-  fromDatum: string = 'WGS84',
-  toDatum: string = 'ARC1960'
+  coords: Array<{id?: string, easting: number, northing: number, elevation?: number | null}>,
+  fromDatum: string = '',
+  toDatum: string = ''
 ) {
-  if (fromDatum === toDatum) return coords
-  
-  try {
-    // Map the string datum names to the proj4 definitions
-    // e.g. WGS84 -> WGS84, ARC1960 -> Arc1960-UTM37S (fallback to default zone if not specified)
-    // The previous API just took "ARC1960" and guessed the zone from the coordinates.
-    // For a local implementation, we assume Arc1960-UTM37S if strictly ARC1960 is passed.
-    const mappedToDatum = toDatum === 'ARC1960' ? 'Arc1960-UTM37S' : toDatum;
-    const mappedFromDatum = fromDatum === 'ARC1960' ? 'Arc1960-UTM37S' : fromDatum;
-
-    const result = transformCoordinates({
-      points: coords.map((c, i) => ({
-        id: c.id || `pt-${i}`,
-        x: c.easting,
-        y: c.northing,
-        z: c.elevation || 0
-      })),
-      fromCRS: mappedFromDatum as CoordSystem,
-      toCRS: mappedToDatum as CoordSystem
-    })
-    
-    return result.points.map((p, i) => ({
-      ...coords[i],
-      easting: p.x,
-      northing: p.y,
-      elevation: p.z,
-      datum: toDatum
-    }))
-  } catch {
-    return coords.map((c) => ({ ...c, datum: fromDatum, fallback: true }))
-  }
+  const reservedIds = new Set(coords.flatMap(point => point.id === undefined ? [] : [point.id]))
+  const points = coords.map((point, index) => {
+    let id = point.id
+    if (id === undefined) {
+      id = `pt-${index}`
+      while (reservedIds.has(id)) id = `_${id}`
+      reservedIds.add(id)
+    }
+    return { id, x: point.easting, y: point.northing, z: point.elevation }
+  })
+  const result = transformCoordinates({
+    points,
+    fromCRS: fromDatum, toCRS: toDatum,
+  })
+  return result.points.map((point, index) => ({ ...coords[index], easting: point.x, northing: point.y,
+    ...(point.z !== undefined ? { elevation: point.z } : {}), datum: result.toDatum,
+    horizontalCrs: result.toCRS, horizontalUnits: result.toUnits, heightTransformed: false as const }))
 }
 
-export async function validateGeometry(params: {
+/** Legacy adapter retained for callers; it supplies no verified criteria or worker proof. */
+export async function validateGeometry(_params: {
   terrain: string
   designSpeed: number
   gradient: number
   radius: number
   ssd?: number
 }) {
-  // A simplified local validation for geometric design based on standard AASHTO / local guidelines.
-  // We mock the most important checks that the python service used to do.
-  try {
-    const flags: string[] = []
-    let status = 'PASS'
-    
-    // Example basic checks:
-    if (params.gradient > 12) {
-      flags.push('Gradient exceeds 12% maximum for standard terrain.')
-      status = 'WARNING'
-    }
-    
-    // Minimum radius check based on design speed (simplified eMax=8%, f=0.15)
-    // R = V^2 / (127 * (e + f))
-    const minRadius = Math.pow(params.designSpeed, 2) / (127 * (0.08 + 0.15))
-    if (params.radius < minRadius) {
-      flags.push(`Radius ${params.radius}m is below minimum ${minRadius.toFixed(1)}m for ${params.designSpeed}km/h.`)
-      status = 'FAIL'
-    }
-    
-    return { status, flags }
-  } catch {
-    return { status: 'UNKNOWN', flags: ['Local validation failed'], fallback: true }
+  return {
+    status: 'UNASSESSED' as const,
+    flags: ['Geometry approval requires explicit adopted project criteria and measured design evidence. Use the road-design comparisons; this legacy adapter performs no validation.'],
+    fallback: true,
+    source: 'not-assessed' as const,
   }
 }
 
@@ -186,6 +155,16 @@ interface WorkerEnvelope {
   data?: unknown
   error?: string
   detail?: string
+  task?: string
+  contract?: string
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isAbortError(value: unknown): boolean {
+  return isRecord(value) && value.name === 'AbortError'
 }
 
 /**
@@ -218,14 +197,49 @@ export async function callPythonCompute<T>(
     }
   }
 
+  if (!secret.trim()) {
+    return { ok: false, status: 503, error: 'Compute worker credentials are not configured. Processing is unavailable.' }
+  }
+
   const isPath = taskOrPath.startsWith('/')
   const url = isPath ? `${baseUrl}${taskOrPath}` : `${baseUrl}/compute`
-  const payload: unknown = isPath ? body : { task: taskOrPath, params: body }
+  let payload: unknown = isPath ? body : { task: taskOrPath, params: body }
+  const task = !isPath ? taskOrPath : taskOrPath === '/compute' && isRecord(body) && typeof body.task === 'string' ? body.task : null
+  const contracts: Readonly<Record<string, string>> = computeContract.tasks
+  const requiredContract = task !== null && Object.hasOwn(contracts, task) ? contracts[task] : null
   const timeoutMs = opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS
 
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
+  let checkingCapabilities = Boolean(requiredContract)
   try {
+    if (requiredContract && task !== null) {
+      // Never cache admission across worker replacements. A healthy process
+      // does not establish that the required implementation is present.
+      const admissionTimer = setTimeout(() => controller.abort(), Math.min(timeoutMs, 5000))
+      try {
+        const admission = await fetch(`${baseUrl}/capabilities`, {
+          method: 'GET', headers: { 'X-Worker-Secret': secret }, cache: 'no-store', signal: controller.signal,
+        })
+        if (admission.status === 403) {
+          return { ok: false, status: 502, error: 'Compute worker rejected the request (authentication failed — check WORKER_SECRET).' }
+        }
+        let capabilities: unknown
+        try { capabilities = await admission.json() } catch (error) {
+          if (isAbortError(error) || controller.signal.aborted) throw error
+          capabilities = null
+        }
+        if (admission.status !== 200 || !isRecord(capabilities) || capabilities.protocol !== computeContract.protocol
+          || !isRecord(capabilities.tasks) || capabilities.tasks[task] !== requiredContract) {
+          return { ok: false, status: 503, error: 'This processing service is temporarily unavailable. Your input has not been submitted. Please contact support.' }
+        }
+      } finally {
+        clearTimeout(admissionTimer)
+      }
+      payload = { ...(payload as Record<string, unknown>), contract: requiredContract }
+    }
+    checkingCapabilities = false
+
     const res = await fetch(url, {
       method: 'POST',
       headers: {
@@ -257,22 +271,25 @@ export async function callPythonCompute<T>(
     // jsdom polyfill omits it) — use the explicit status range.
     const statusOk = res.status >= 200 && res.status < 300
 
-    let envelope: WorkerEnvelope | null = null
+    let rawEnvelope: unknown
     try {
-      envelope = (await res.json()) as WorkerEnvelope
-    } catch {
+      rawEnvelope = await res.json()
+    } catch (error) {
+      if (isAbortError(error) || controller.signal.aborted) throw error
       return {
         ok: false,
         status: 502,
         error: `Compute worker returned a non-JSON response (HTTP ${res.status}).`,
       }
     }
+    const envelope = isRecord(rawEnvelope) ? rawEnvelope as unknown as WorkerEnvelope : null
 
     if (!statusOk) {
       return {
         ok: false,
         status: res.status,
-        error: envelope?.detail || envelope?.error || `Compute worker HTTP ${res.status}.`,
+        error: typeof envelope?.detail === 'string' ? envelope.detail
+          : typeof envelope?.error === 'string' ? envelope.error : `Compute worker HTTP ${res.status}.`,
       }
     }
     if (envelope && envelope.success === false) {
@@ -280,16 +297,22 @@ export async function callPythonCompute<T>(
       return {
         ok: false,
         status: 422,
-        error: envelope.error || 'Compute worker task failed.',
+        error: typeof envelope.error === 'string' && envelope.error ? envelope.error : 'Compute worker task failed.',
       }
     }
-    return { ok: true, value: (envelope?.data ?? null) as T }
+    if (envelope?.success !== true || envelope.data === undefined || envelope.data === null
+      || (requiredContract && (envelope.task !== task || envelope.contract !== requiredContract))) {
+      return { ok: false, status: 502, error: 'Processing returned an unusable result. No result was accepted. Please retry or contact support.' }
+    }
+    return { ok: true, value: envelope.data as T }
   } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError') {
+    if (isAbortError(err) || controller.signal.aborted) {
       return {
         ok: false,
         status: 504,
-        error: `Compute worker timed out after ${Math.round(timeoutMs / 1000)} s.`,
+        error: checkingCapabilities
+          ? `Compute worker compatibility check timed out after ${Math.min(timeoutMs, 5000) / 1000} s.`
+          : `Compute worker timed out after ${timeoutMs / 1000} s.`,
       }
     }
     return {

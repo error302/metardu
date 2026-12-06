@@ -1,15 +1,18 @@
-import { createHash } from 'crypto'
+import { bundleSurveySheets, paginateScheduleTables, type ScheduleTable } from './schedulePages'
+import { sha256Hex } from '@/lib/crypto/sha256'
 import type { SurveyPlanData, PlanOptions } from './types'
 import { getRoadReserveWidth } from './types'
+import { reportCrs, describeVerticalDatum } from '@/lib/generators/reportCrs'
 import { generateBearingScheduleCSV } from '../bearingScheduleCSV'
-import { computeTraverseAccuracy } from '../traverseAccuracy'
+import { hasCrossingBoundary } from '@/lib/survey/boundaryValidity'
+import { coordinateArea } from '@/lib/engine/area'
 import {
   PX_PER_M,
   PAGE_WIDTH_MM, PAGE_HEIGHT_MM,
   STANDARD_SCALES, mmToPx,
   bearingFromDelta, distance,
   segmentAngle, offsetFromMidpoint,
-  centroid, boundingBox, calcScaleLabel, calcScaleBarMetres,
+  centroid, boundingBox, calcScaleBarMetres,
   formatBearingDegMinSec,
   offsetPointPerpendicular, rotatePoints,
   formatChainage, computeChainageAlongAlignment,
@@ -21,8 +24,8 @@ import {
   svgFenceLine, svgFenceCallout,
   svgIndicatoryBeaconCallout,
   escapeXml, polylineFromPoints,
-  C_BLACK, C_GREEN, C_RED, C_GRID_MINOR, C_GRID_MAJOR,
-  C_LOT_FILL, C_WARNING_BG,
+  C_BLACK, C_GRID_MINOR, C_GRID_MAJOR,
+  C_LOT_FILL,
 } from './symbols'
 
 export class SurveyPlanRenderer {
@@ -38,11 +41,26 @@ export class SurveyPlanRenderer {
   protected panelW: number
   protected margin = mmToPx(10)
   protected titleBlockH = mmToPx(44)
+  protected continuationSchedules: string[] = []
   protected scale = 500
   protected mPerPx = 1
   protected toSvgX!: (m: number) => number
   protected toSvgY!: (m: number) => number
   protected rotatedPoints: Array<{ easting: number; northing: number }> = []
+
+  /** Single CRS path for every rendered CRS statement (reportCrs — never hard-coded fallbacks). */
+  protected get crs() {
+    const p = this.data.project
+    return reportCrs({
+      utmZone: p.utm_zone,
+      hemisphere: p.hemisphere,
+      datum: p.datum,
+      verticalDatum: p.vertical_datum,
+      verticalReference: p.vertical_reference,
+      geoidModel: p.geoid_model,
+      benchmarkBasis: p.benchmark_basis,
+    })
+  }
 
   constructor(data: SurveyPlanData, options?: PlanOptions) {
     this.data = data
@@ -62,13 +80,12 @@ export class SurveyPlanRenderer {
     this.drawingY = this.margin
     this.panelX = this.drawingX + this.drawingAreaW
     this.panelW = this.pageW - this.panelX - this.margin
-    this.computeScale()
     this.rotatedPoints = this.getTransformedPoints()
+    this.computeScale()
   }
 
   protected computeScale(): void {
-    const parcel = this.data.parcel
-    const bb = boundingBox(parcel.boundaryPoints)
+    const bb = boundingBox(this.rotatedPoints)
     const drawW = this.drawingAreaW - mmToPx(20)
     const drawH = this.drawingAreaH - mmToPx(20)
     
@@ -77,7 +94,7 @@ export class SurveyPlanRenderer {
     } else {
       const actualPxPerM = Math.min(drawW / bb.rangeE, drawH / bb.rangeN)
       const rawScale = PX_PER_M / actualPxPerM
-      this.scale = STANDARD_SCALES.find((s: number) => s >= rawScale) || 500
+      this.scale = STANDARD_SCALES.find((s: number) => s >= rawScale) || Math.ceil(rawScale / 1000) * 1000
     }
     
     const pxPerM = PX_PER_M / this.scale
@@ -106,7 +123,7 @@ export class SurveyPlanRenderer {
   }
 
   protected drawSheetBorder(): string {
-    return svgSheetBorder(this.pageW, this.pageH)
+    return svgSheetBorder(this.pageW, this.pageH, mmToPx(7), mmToPx(9))
   }
 
   protected drawPanelDivider(): string {
@@ -114,50 +131,64 @@ export class SurveyPlanRenderer {
   }
 
   protected drawGrid(): string {
+    // The axis-aligned grid cannot represent a rotated display accurately.
+    if (this.data.project.northRotationDeg) return ''
     const parcel = this.data.parcel
     const bb = boundingBox(parcel.boundaryPoints)
     
-    // Use nice round numbers for grid lines (every 50m)
-    const gridMinE = Math.floor(bb.minE / 50) * 50
-    const gridMaxE = Math.ceil(bb.maxE / 50) * 50
-    const gridMinN = Math.floor(bb.minN / 50) * 50
-    const gridMaxN = Math.ceil(bb.maxN / 50) * 50
+    // Keep the 50 m site grid, increasing its display interval for large extents.
+    // Iterate integer indices so rounded coordinate additions cannot stall a loop.
+    const targetStep = Math.max(50, Math.max(bb.rangeE, bb.rangeN) / 20)
+    const magnitude = 10 ** Math.floor(Math.log10(targetStep))
+    const gridStep = [1, 2, 5, 10].map(factor => factor * magnitude).find(step => step >= targetStep)
+    if (!gridStep || !Number.isFinite(gridStep)) throw new RangeError('Plan extent cannot be represented by the display grid')
+    const gridMinE = Math.floor(bb.minE / gridStep)
+    const gridMaxE = Math.ceil(bb.maxE / gridStep)
+    const gridMinN = Math.floor(bb.minN / gridStep)
+    const gridMaxN = Math.ceil(bb.maxN / gridStep)
+    if (![gridMinE, gridMaxE, gridMinN, gridMaxN].every(Number.isSafeInteger) || gridMaxE - gridMinE > 22 || gridMaxN - gridMinN > 22) {
+      throw new RangeError('Plan extent cannot be represented by the display grid')
+    }
     
     let svg = ''
     
     // Vertical lines (Easting)
-    for (let e = gridMinE; e <= gridMaxE; e += 50) {
+    for (let index = gridMinE; index <= gridMaxE; index++) {
+      const e = index * gridStep
       const x = this.toSvgX(e)
-      const y1 = this.toSvgY(gridMinN)
-      const y2 = this.toSvgY(gridMaxN)
-      const isMajor = e % 100 === 0
+      if (x < this.drawingX + mmToPx(14) || x > this.panelX - mmToPx(5)) continue
+      const y1 = this.drawingY + mmToPx(3)
+      const y2 = this.drawingY + this.drawingAreaH - mmToPx(3)
+      const isMajor = index % 2 === 0
       const stroke = isMajor ? C_GRID_MAJOR : C_GRID_MINOR
       const width = isMajor ? 0.8 : 0.4
       const dash = isMajor ? 'none' : '2,4'
       
       svg += `<line x1="${x}" y1="${y1}" x2="${x}" y2="${y2}" stroke="${stroke}" stroke-width="${width}" stroke-dasharray="${dash}" opacity="0.7"/>`
       
-      if (isMajor) {
-        const ly = this.drawingY + this.drawingAreaH + 12
-        svg += `<text x="${x}" y="${ly}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="8" fill="${C_BLACK}" opacity="0.6">${e}</text>`
+      if (isMajor && this.rotatedPoints.length <= 12) {
+        const ly = this.drawingY + this.drawingAreaH - mmToPx(1)
+        svg += `<text x="${x}" y="${ly}" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="10" fill="${C_BLACK}" opacity="0.6">${e}</text>`
       }
     }
     
     // Horizontal lines (Northing)
-    for (let n = gridMinN; n <= gridMaxN; n += 50) {
+    for (let index = gridMinN; index <= gridMaxN; index++) {
+      const n = index * gridStep
       const y = this.toSvgY(n)
-      const x1 = this.toSvgX(gridMinE)
-      const x2 = this.toSvgX(gridMaxE)
-      const isMajor = n % 100 === 0
+      if (y < this.drawingY + mmToPx(4) || y > this.drawingY + this.drawingAreaH - mmToPx(4)) continue
+      const x1 = this.drawingX + mmToPx(3)
+      const x2 = this.panelX - mmToPx(3)
+      const isMajor = index % 2 === 0
       const stroke = isMajor ? C_GRID_MAJOR : C_GRID_MINOR
       const width = isMajor ? 0.8 : 0.4
       const dash = isMajor ? 'none' : '2,4'
       
       svg += `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${stroke}" stroke-width="${width}" stroke-dasharray="${dash}" opacity="0.7"/>`
       
-      if (isMajor) {
-        const lx = this.drawingX - 4
-        svg += `<text x="${lx}" y="${y + 3}" text-anchor="end" font-family="JetBrains Mono, Courier New" font-size="8" fill="${C_BLACK}" opacity="0.6">${n}</text>`
+      if (isMajor && this.rotatedPoints.length <= 12) {
+        const lx = this.drawingX + mmToPx(3)
+        svg += `<text x="${lx}" y="${y - 3}" font-family="helvetica, Arial, sans-serif" font-size="10" fill="${C_BLACK}" opacity="0.6">${n}</text>`
       }
     }
     
@@ -192,15 +223,19 @@ export class SurveyPlanRenderer {
   }
 
   protected drawBoundaryLabels(): string {
+    if (this.rotatedPoints.length > 12) return `<text x="${this.drawingX + mmToPx(25)}" y="${mmToPx(25)}" font-family="helvetica, Arial, sans-serif" font-size="10">Dense boundary: numbered station key and complete leg dimensions are in the schedules.</text>`
     const pts = this.rotatedPoints
     let svg = ''
     for (let i = 0; i < pts.length; i++) {
       const from = pts[i]
       const to = pts[(i + 1) % pts.length]
       const dist = distance(from.easting, from.northing, to.easting, to.northing)
-      const bearing = bearingFromDelta(to.easting - from.easting, to.northing - from.northing)
-      const angleDeg = segmentAngle(from.easting, from.northing, to.easting, to.northing)
-      const [bx, by] = offsetFromMidpoint(from.easting, from.northing, to.easting, to.northing, 4 / PX_PER_M)
+      const rawFrom = this.data.parcel.boundaryPoints[i]
+      const rawTo = this.data.parcel.boundaryPoints[(i + 1) % pts.length]
+      const bearing = bearingFromDelta(rawTo.easting - rawFrom.easting, rawTo.northing - rawFrom.northing)
+      const angleDeg = Math.atan2(this.toSvgY(to.northing) - this.toSvgY(from.northing), this.toSvgX(to.easting) - this.toSvgX(from.easting)) * 180 / Math.PI
+      const [labelE, labelN] = offsetFromMidpoint(from.easting, from.northing, to.easting, to.northing, mmToPx(4) * this.mPerPx)
+      const bx = this.toSvgX(labelE), by = this.toSvgY(labelN)
       
       const bearingStr = formatBearingDegMinSec(bearing)
       const distStr = dist.toFixed(2) + ' m'
@@ -215,8 +250,8 @@ export class SurveyPlanRenderer {
       svg += `<g transform="translate(${bx},${by})">`
       svg += `<g transform="rotate(${textAngle})">`
       svg += `<rect x="${-tw/2}" y="${-th/2}" width="${tw}" height="${th}" fill="white" opacity="0.85" stroke="none"/>`
-      svg += `<text x="0" y="-3" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="8.5" font-weight="bold" fill="#000000">${escapeXml(bearingStr)}</text>`
-      svg += `<text x="0" y="8" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="8" fill="#222222">${escapeXml(distStr)}</text>`
+      svg += `<text x="0" y="-3" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="#000000">${escapeXml(bearingStr)}</text>`
+      svg += `<text x="0" y="8" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="10" fill="#222222">${escapeXml(distStr)}</text>`
       svg += `</g></g>`
     }
     return svg
@@ -226,20 +261,36 @@ export class SurveyPlanRenderer {
     let svg = ''
     const rawPts = this.data.parcel.boundaryPoints
     const rotPts = this.rotatedPoints
+    const dense = rawPts.length > 12
+    const labelPositions = new Map<number, { x: number; y: number; anchor: string }>()
+    if (dense) {
+      const middle = (Math.min(...rotPts.map(point => point.easting)) + Math.max(...rotPts.map(point => point.easting))) / 2
+      for (const left of [true, false]) {
+        const side = rotPts.map((point, index) => ({ point, index })).filter(({ point }) => (point.easting <= middle) === left).sort((a, b) => b.point.northing - a.point.northing)
+        const available = this.drawingAreaH - mmToPx(65)
+        if (side.length > 1 && available / (side.length - 1) < 12) throw new Error('The numbered station leaders require an enlarged or tiled drawing at this density. The source observations are unchanged.')
+        side.forEach(({ index }, row) => labelPositions.set(index, { x: left ? this.drawingX + mmToPx(16) : this.panelX - mmToPx(16), y: this.drawingY + mmToPx(35) + row * available / Math.max(1, side.length - 1), anchor: left ? 'end' : 'start' }))
+      }
+    }
     for (let i = 0; i < rawPts.length; i++) {
       const rawPt = rawPts[i]
       const rotPt = rotPts[i]
       const cp = this.data.controlPoints.find(
-        c => c.name === rawPt.name || (Math.abs(c.easting - rotPt.easting) < 0.01 && Math.abs(c.northing - rotPt.northing) < 0.01)
+        c => c.name === rawPt.name || (Math.abs(c.easting - rawPt.easting) < 0.01 && Math.abs(c.northing - rawPt.northing) < 0.01)
       )
       const cx = this.toSvgX(rotPt.easting)
       const cy = this.toSvgY(rotPt.northing)
       svg += svgCornerDot(cx, cy)
+      const label = labelPositions.get(i)
+      if (label) {
+        svg += `<line x1="${cx}" y1="${cy}" x2="${label.x}" y2="${label.y - 3}" stroke="#888" stroke-width="0.3"/>`
+        svg += `<text x="${label.x}" y="${label.y}" text-anchor="${label.anchor}" font-family="helvetica, Arial, sans-serif" font-size="10" fill="${C_BLACK}">#${i + 1}</text>`
+      } else svg += `<text x="${cx + 7}" y="${cy - 7}" font-family="helvetica, Arial, sans-serif" font-size="10" fill="${C_BLACK}">${escapeXml(rawPt.name)}</text>`
       if (!cp) continue
       switch (cp.monumentType) {
         case 'found': svg += svgFoundMonument(cx, cy); break
         case 'set': svg += svgSetMonument(cx, cy); break
-        case 'masonry_nail': svg += svgMasonryNail(cx, cy, 'Masonry Nail\n1-00 on production\nof boundary'); break
+        case 'masonry_nail': svg += svgMasonryNail(cx, cy, 'Masonry nail'); break
         case 'iron_pin': svg += svgIronPin(cx, cy); break
         case 'indicatory_beacon': {
           const cornerX = this.toSvgX(rotPt.easting)
@@ -268,7 +319,7 @@ export class SurveyPlanRenderer {
       svg += `<g transform="translate(${cx},${cy}) rotate(${b.rotation_deg})">`
       svg += `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" fill="rgba(220,210,190,0.3)" stroke="${C_BLACK}" stroke-width="1"/>`
       svg += `<rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" fill="url(#hatch)"/>`
-      if (b.label) svg += `<text x="0" y="3" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="7.5" font-weight="bold" fill="${C_BLACK}">${escapeXml(b.label)}</text>`
+      if (b.label) svg += `<text x="0" y="3" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="${C_BLACK}">${escapeXml(b.label)}</text>`
       svg += '</g>'
     }
     return svg
@@ -278,17 +329,18 @@ export class SurveyPlanRenderer {
     const pts = this.rotatedPoints
     const [ce, cn] = centroid(pts)
     const id = this.data.project.parcel_id || this.data.project.name || 'LOT'
-    return `<text x="${this.toSvgX(ce)}" y="${this.toSvgY(cn)}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="28" font-weight="bold" fill="${C_BLACK}" opacity="0.12">${escapeXml(id)}</text>`
+    return `<text x="${this.toSvgX(ce)}" y="${this.toSvgY(cn)}" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="28" font-weight="bold" fill="${C_BLACK}" opacity="0.12">${escapeXml(id)}</text>`
   }
 
   private drawAreaLabel(): string {
     const pts = this.rotatedPoints
-    const [ax, ay] = offsetFromMidpoint(pts[0].easting, pts[0].northing, pts[1].easting, pts[1].northing, 0.4)
+    const [ce, cn] = centroid(pts)
+    const ax = this.toSvgX(ce), ay = this.toSvgY(cn) + mmToPx(6)
     const area = this.data.parcel.area_sqm
     const ha = area / 10000
     return [
-      `<text x="${ax}" y="${ay}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="11" fill="${C_BLACK}">${area.toFixed(2)} m\u00B2</text>`,
-      `<text x="${ax}" y="${ay + 4.5}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="9" fill="${C_BLACK}">${ha.toFixed(4)} ha</text>`,
+      `<text x="${ax}" y="${ay}" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="11" fill="${C_BLACK}">${area.toFixed(2)} m\u00B2</text>`,
+      `<text x="${ax}" y="${ay + mmToPx(4)}" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="10" fill="${C_BLACK}">${ha.toFixed(4)} ha</text>`,
     ].join('')
   }
 
@@ -303,7 +355,7 @@ export class SurveyPlanRenderer {
     const tw = pin.length * 7 + 8
     const th = 12
     let svg = `<rect x="${cx - tw/2}" y="${cy - th/2}" width="${tw}" height="${th}" fill="#FFF8DC" stroke="${C_BLACK}" stroke-width="0.5" opacity="0.7"/>`
-    svg += `<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="8" font-weight="bold" fill="${C_BLACK}">PIN: ${escapeXml(pin)}</text>`
+    svg += `<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="${C_BLACK}">PIN: ${escapeXml(pin)}</text>`
     return svg
   }
 
@@ -318,72 +370,8 @@ export class SurveyPlanRenderer {
     let svg = ''
     parts.forEach((part, i) => {
       const offset = (i - (parts.length - 1) / 2) * 15
-      svg += `<text x="${cx}" y="${cy + offset}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="10" font-weight="bold" fill="${C_BLACK}" opacity="0.5">${escapeXml(part)}</text>`
+      svg += `<text x="${cx}" y="${cy + offset}" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="${C_BLACK}" opacity="0.5">${escapeXml(part)}</text>`
     })
-    return svg
-  }
-
-  private drawAssociationStamp(): string {
-    const p = this.data.project
-    const firmName = p.firm_name || ''
-    const surveyorName = p.surveyor_name || ''
-    const lsNo = p.surveyor_licence || ''
-    const iskRegNo = p.iskRegNo || ''
-    const x = this.drawingX + mmToPx(3)
-    const y = this.drawingY + this.drawingAreaH - mmToPx(3)
-    const w = mmToPx(52) // Wider to accommodate ISK stamp + surveyor seal side by side
-    const h = mmToPx(24) // Taller for dual areas
-
-    let svg = ''
-
-    // Outer rectangle for combined stamp area
-    svg += `<rect x="${x}" y="${y - h}" width="${w}" height="${h}" fill="none" stroke="${C_BLACK}" stroke-width="0.5"/>`
-    svg += `<line x1="${x}" y1="${y - h + mmToPx(4)}" x2="${x + w}" y2="${y - h + mmToPx(4)}" stroke="${C_BLACK}" stroke-width="0.3"/>`
-    svg += `<text x="${x + w/2}" y="${y - h + mmToPx(2.8)}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="4" font-weight="bold" fill="${C_BLACK}">STAMP & SEAL AREA</text>`
-
-    // Left side: ISK Association Rubber Stamp area
-    const iskX = x + mmToPx(1)
-    const iskY = y - h + mmToPx(5)
-    const iskW = mmToPx(28)
-    const iskH = mmToPx(12)
-    svg += `<rect x="${iskX}" y="${iskY}" width="${iskW}" height="${iskH}" fill="none" stroke="#999" stroke-width="0.3" stroke-dasharray="2,1"/>`
-    svg += `<text x="${iskX + iskW/2}" y="${iskY + mmToPx(3)}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="3" fill="#aaa">ISK ASSOCIATION</text>`
-    svg += `<text x="${iskX + iskW/2}" y="${iskY + mmToPx(5.5)}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="3" fill="#aaa">RUBBER STAMP</text>`
-    if (firmName) {
-      svg += `<text x="${iskX + iskW/2}" y="${iskY + mmToPx(8)}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="2.5" fill="#bbb">${escapeXml(firmName)}</text>`
-    }
-    svg += `<text x="${iskX + iskW/2}" y="${iskY + mmToPx(10.5)}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="2.5" fill="#ccc">Approved: ____________</text>`
-
-    // Right side: Surveyor's Corporate Seal area
-    const sealX = x + mmToPx(31)
-    const sealY = y - h + mmToPx(5)
-    const sealW = mmToPx(20)
-    const sealH = mmToPx(12)
-    svg += `<rect x="${sealX}" y="${sealY}" width="${sealW}" height="${sealH}" fill="none" stroke="#999" stroke-width="0.3" stroke-dasharray="2,1"/>`
-    svg += `<circle cx="${sealX + sealW/2}" cy="${sealY + sealH/2}" r="${mmToPx(4)}" fill="none" stroke="#ccc" stroke-width="0.3" stroke-dasharray="1.5,1"/>`
-    svg += `<text x="${sealX + sealW/2}" y="${sealY + sealH/2 - 1}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="3" fill="#aaa">SURVEYOR</text>`
-    svg += `<text x="${sealX + sealW/2}" y="${sealY + sealH/2 + 2}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="3" fill="#aaa">SEAL</text>`
-
-    // Signature line above surveyor credentials
-    const sigY = y - h + mmToPx(17)
-    svg += `<line x1="${x + mmToPx(1)}" y1="${sigY}" x2="${x + w - mmToPx(1)}" y2="${sigY}" stroke="${C_BLACK}" stroke-width="0.3"/>`
-
-    // Surveyor credentials below stamp area
-    const credY = y - h + mmToPx(19)
-    if (surveyorName) {
-      svg += `<text x="${x + mmToPx(1)}" y="${credY}" font-family="JetBrains Mono, Courier New" font-size="3.5" font-weight="bold" fill="${C_BLACK}">${escapeXml(surveyorName)}</text>`
-    }
-    if (lsNo) {
-      svg += `<text x="${x + mmToPx(1)}" y="${credY + mmToPx(2.5)}" font-family="JetBrains Mono, Courier New" font-size="3" fill="#555">LS/${escapeXml(lsNo)}</text>`
-    }
-    if (iskRegNo) {
-      svg += `<text x="${x + mmToPx(1)}" y="${credY + mmToPx(5)}" font-family="JetBrains Mono, Courier New" font-size="3" fill="#555">ISK Reg. ${escapeXml(iskRegNo)}</text>`
-    }
-
-    // Date line below surveyor credentials
-    const dateY = credY + mmToPx(7)
-    svg += `<text x="${x + mmToPx(1)}" y="${dateY}" font-family="JetBrains Mono, Courier New" font-size="3" fill="#555">Date: ___________</text>`
-
     return svg
   }
 
@@ -403,7 +391,7 @@ export class SurveyPlanRenderer {
       let transform = ''
       if (isLeft) transform = `transform="translate(${px},${py}) rotate(-90)"`
       else if (!isTop) transform = `transform="translate(${px},${py}) rotate(90)"`
-      svg += `<text ${transform} x="${px}" y="${py}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="11" font-weight="bold" fill="${C_BLACK}" opacity="0.45">${escapeXml(lot.id)}</text>`
+      svg += `<text ${transform} x="${px}" y="${py}" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="11" font-weight="bold" fill="${C_BLACK}" opacity="0.45">${escapeXml(lot.id)}</text>`
     }
     return svg
   }
@@ -412,7 +400,7 @@ export class SurveyPlanRenderer {
     const rotDeg = this.data.project.northRotationDeg || 0
     const nx = this.drawingX + mmToPx(8)
     const ny = this.drawingY + mmToPx(10) + 30
-    const svg = svgNorthArrow(nx, ny, mmToPx(15))
+    const svg = svgNorthArrow(nx, ny, mmToPx(15)).replace('>N</text>', '>GN</text>')
     if (rotDeg !== 0) {
       return [
         `<g transform="translate(${nx},${ny})">`,
@@ -421,8 +409,8 @@ export class SurveyPlanRenderer {
         `<polygon points="0,${-mmToPx(15)} -3,${-mmToPx(15) + 5} 3,${-mmToPx(15) + 5}" fill="${C_BLACK}"/>`,
         `</g>`,
         `</g>`,
-        `<text x="${nx}" y="${ny + mmToPx(15) + 8}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="4.5" fill="#555">${rotDeg.toFixed(1)}°</text>`,
-        `<text x="${nx}" y="${ny + mmToPx(15) + 14}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="9" font-weight="bold" fill="${C_BLACK}">N</text>`,
+        `<text x="${nx}" y="${ny + mmToPx(15) + 8}" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="10" fill="#555">${rotDeg.toFixed(1)}°</text>`,
+        `<text x="${nx}" y="${ny + mmToPx(15) + 14}" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="${C_BLACK}">GN</text>`,
       ].join('')
     }
     return svg
@@ -436,214 +424,6 @@ export class SurveyPlanRenderer {
     return svgScaleBar(x, y, scaleBarPx, segmentMetres, 4)
   }
 
-  private drawDatumNote(leftPad: number, _panelInnerW: number): string {
-    const p = this.data.project
-    const datum = p.datum || 'ARC1960'
-    const zone = `${p.utm_zone || 37}${p.hemisphere || 'S'}`
-    const note = `Coordinates: UTM Zone ${zone}, ${datum} (Clarke 1880) — Survey Act Cap. 299 | RDM 1.1 §5.2`
-    const y = this.margin + mmToPx(25)
-    return `<text x="${leftPad}" y="${y}" font-family="JetBrains Mono, Courier New" font-size="4.5" font-style="italic" fill="#555">${escapeXml(note)}</text>`
-  }
-
-  private drawCoordinateSchedule(leftPad: number, panelInnerW: number): string {
-    const p = this.data.project
-    const pts = this.data.parcel.boundaryPoints
-    const datum = p.datum || 'ARC1960'
-    const zone = `${p.utm_zone || 37}${p.hemisphere || 'S'}`
-    const startY = this.margin + mmToPx(42)
-    const colW = panelInnerW / 4
-    const rowH = mmToPx(3.5)
-    const headerH = mmToPx(5)
-    const maxRows = Math.min(pts.length, 12)
-    const tableH = headerH + maxRows * rowH
-
-    let svg = `<rect x="${leftPad}" y="${startY}" width="${panelInnerW}" height="${tableH}" fill="none" stroke="${C_BLACK}" stroke-width="0.5"/>`
-    // T1.5 FIX (2026-07-09): Derive the EPSG code from the project's actual
-    // UTM zone, not a hardcoded 'EPSG:21037'. A Zone 36 project (Kisumu,
-    // Mombasa) would show the wrong EPSG in the PDF label.
-    const zoneNum = p.utm_zone || 37
-    const epsgCode = datum === 'ARC1960'
-      ? `EPSG:210${zoneNum < 10 ? '0' + zoneNum : zoneNum}`  // Arc 1960: 21036, 21037
-      : `EPSG:327${zoneNum < 10 ? '0' + zoneNum : zoneNum}`   // WGS 84: 32736, 32737
-    const label = datum === 'ARC1960' ? `COORDINATE SCHEDULE (${datum} / UTM ${zone} ${epsgCode})` : `COORDINATE SCHEDULE (${datum})`
-    svg += `<text x="${leftPad + 2}" y="${startY + mmToPx(3.5)}" font-family="JetBrains Mono, Courier New" font-size="5" font-weight="bold" fill="${C_BLACK}">${escapeXml(label)}</text>`
-    const hY = startY + headerH
-    svg += `<line x1="${leftPad}" y1="${hY}" x2="${leftPad + panelInnerW}" y2="${hY}" stroke="${C_BLACK}" stroke-width="0.5"/>`
-    const headers = ['Point', 'Easting', 'Northing', '']
-    headers.forEach((h, i) => {
-      svg += `<text x="${leftPad + i * colW + 2}" y="${hY + mmToPx(2.5)}" font-family="JetBrains Mono, Courier New" font-size="5" font-weight="bold" fill="#555">${h}</text>`
-    })
-    pts.slice(0, maxRows).forEach((pt, i) => {
-      const ry = hY + rowH * (i + 1)
-      if (i > 0) svg += `<line x1="${leftPad}" y1="${ry}" x2="${leftPad + panelInnerW}" y2="${ry}" stroke="${C_BLACK}" stroke-width="0.25" opacity="0.3"/>`
-      svg += `<text x="${leftPad + 2}" y="${ry + mmToPx(2)}" font-family="JetBrains Mono, Courier New" font-size="5" fill="${C_BLACK}">${escapeXml(pt.name)}</text>`
-      svg += `<text x="${leftPad + colW + 2}" y="${ry + mmToPx(2)}" font-family="JetBrains Mono, Courier New" font-size="5" fill="${C_BLACK}">${pt.easting.toFixed(3)}</text>`
-      svg += `<text x="${leftPad + colW * 2 + 2}" y="${ry + mmToPx(2)}" font-family="JetBrains Mono, Courier New" font-size="5" fill="${C_BLACK}">${pt.northing.toFixed(3)}</text>`
-    })
-    return svg
-  }
-
-  private drawMetricNote(leftPad: number, _rightPad: number): string {
-    const y = this.margin + mmToPx(30)
-    return `<text x="${leftPad}" y="${y}" font-family="JetBrains Mono, Courier New" font-size="7" font-style="italic" fill="#555">Distances in metres. Divide by 0.3048 for feet.</text>`
-  }
-
-  private drawBearingSchedule(leftPad: number, panelInnerW: number): string {
-    const p = this.data.project
-    const entries = p.bearingSchedule || []
-    const pts = this.data.parcel.boundaryPoints
-    const schedule: Array<{ from: string; to: string; bearing: string; distance: number }> = entries.length > 0 ? entries : pts.map((pt, i) => {
-      const to = pts[(i + 1) % pts.length]
-      const dist = distance(pt.easting, pt.northing, to.easting, to.northing)
-      const bearingDeg = bearingFromDelta(to.easting - pt.easting, to.northing - pt.northing)
-      return {
-        from: pt.name,
-        to: to.name,
-        bearing: formatBearingDegMinSec(bearingDeg),
-        distance: dist,
-      }
-    })
-
-    const startY = this.margin + mmToPx(42)
-    const colW = panelInnerW / 4
-    const rowH = mmToPx(3.5)
-    const headerH = mmToPx(5)
-    const maxRows = 15
-    const tableH = headerH + Math.min(schedule.length, maxRows) * rowH
-
-    let svg = `<rect x="${leftPad}" y="${startY}" width="${panelInnerW}" height="${tableH}" fill="none" stroke="${C_BLACK}" stroke-width="0.5"/>`
-    svg += `<text x="${leftPad + 2}" y="${startY + mmToPx(3.5)}" font-family="JetBrains Mono, Courier New" font-size="5" font-weight="bold" fill="${C_BLACK}">BEARING SCHEDULE</text>`
-    const hY = startY + headerH
-    svg += `<line x1="${leftPad}" y1="${hY}" x2="${leftPad + panelInnerW}" y2="${hY}" stroke="${C_BLACK}" stroke-width="0.5"/>`
-    const headers = ['From', 'To', 'Bearing', 'Dist (m)']
-    headers.forEach((h, i) => {
-      svg += `<text x="${leftPad + i * colW + 2}" y="${hY + mmToPx(2.5)}" font-family="JetBrains Mono, Courier New" font-size="5" font-weight="bold" fill="#555">${h}</text>`
-    })
-    const rows = schedule.slice(0, maxRows)
-    rows.forEach((row, i) => {
-      const ry = hY + rowH * (i + 1)
-      if (i > 0) svg += `<line x1="${leftPad}" y1="${ry}" x2="${leftPad + panelInnerW}" y2="${ry}" stroke="${C_BLACK}" stroke-width="0.25" opacity="0.3"/>`
-      svg += `<text x="${leftPad + 2}" y="${ry + mmToPx(2)}" font-family="JetBrains Mono, Courier New" font-size="5" fill="${C_BLACK}">${escapeXml(row.from)}</text>`
-      svg += `<text x="${leftPad + colW + 2}" y="${ry + mmToPx(2)}" font-family="JetBrains Mono, Courier New" font-size="5" fill="${C_BLACK}">${escapeXml(row.to)}</text>`
-      svg += `<text x="${leftPad + colW * 2 + 2}" y="${ry + mmToPx(2)}" font-family="JetBrains Mono, Courier New" font-size="5" fill="${C_BLACK}">${escapeXml(row.bearing)}</text>`
-      svg += `<text x="${leftPad + colW * 3 + 2}" y="${ry + mmToPx(2)}" font-family="JetBrains Mono, Courier New" font-size="5" fill="${C_BLACK}">${row.distance.toFixed(3)}</text>`
-    })
-    return svg
-  }
-
-  private drawRevisionBlock(leftPad: number, panelInnerW: number): string {
-    const p = this.data.project
-    const revisions = p.revisions || []
-    const startY = this.margin + mmToPx(42 + 6 * 4 + 6 + 6)
-    const colW = panelInnerW / 4
-    const rowH = mmToPx(3.5)
-    const headerH = mmToPx(5)
-    const maxRows = Math.max(revisions.length, 1)
-    const tableH = headerH + maxRows * rowH
-
-    let svg = `<rect x="${leftPad}" y="${startY}" width="${panelInnerW}" height="${tableH}" fill="none" stroke="${C_BLACK}" stroke-width="0.5"/>`
-    svg += `<text x="${leftPad + 2}" y="${startY + mmToPx(3.5)}" font-family="JetBrains Mono, Courier New" font-size="5" font-weight="bold" fill="${C_BLACK}">REVISIONS</text>`
-    const hY = startY + headerH
-    svg += `<line x1="${leftPad}" y1="${hY}" x2="${leftPad + panelInnerW}" y2="${hY}" stroke="${C_BLACK}" stroke-width="0.5"/>`
-    const headers = ['Rev', 'Date', 'Description', 'By']
-    headers.forEach((h, i) => {
-      svg += `<text x="${leftPad + i * colW + 2}" y="${hY + mmToPx(2.5)}" font-family="JetBrains Mono, Courier New" font-size="5" font-weight="bold" fill="#555">${h}</text>`
-    })
-    const rows = revisions.slice(0, 10)
-    if (rows.length === 0) {
-      rows.push({ rev: 'A', date: new Date().toLocaleDateString('en-GB'), description: 'Initial issue', by: p.surveyor_name || '' })
-    }
-    // Column separator lines for better readability
-    for (let c = 1; c < 4; c++) {
-      const colX = leftPad + colW * c
-      svg += `<line x1="${colX}" y1="${hY}" x2="${colX}" y2="${hY + rows.length * rowH}" stroke="${C_BLACK}" stroke-width="0.15" opacity="0.25"/>`
-    }
-    rows.forEach((row, i) => {
-      const ry = hY + rowH * (i + 1)
-      if (i > 0) svg += `<line x1="${leftPad}" y1="${ry}" x2="${leftPad + panelInnerW}" y2="${ry}" stroke="${C_BLACK}" stroke-width="0.25" opacity="0.3"/>`
-      svg += `<text x="${leftPad + 2}" y="${ry + mmToPx(2)}" font-family="JetBrains Mono, Courier New" font-size="5" fill="${C_BLACK}">${escapeXml(row.rev)}</text>`
-      svg += `<text x="${leftPad + colW + 2}" y="${ry + mmToPx(2)}" font-family="JetBrains Mono, Courier New" font-size="5" fill="${C_BLACK}">${escapeXml(row.date)}</text>`
-      const desc = row.description.length > 20 ? row.description.slice(0, 18) + '…' : row.description
-      svg += `<text x="${leftPad + colW * 2 + 2}" y="${ry + mmToPx(2)}" font-family="JetBrains Mono, Courier New" font-size="5" fill="${C_BLACK}">${escapeXml(desc)}</text>`
-      svg += `<text x="${leftPad + colW * 3 + 2}" y="${ry + mmToPx(2)}" font-family="JetBrains Mono, Courier New" font-size="5" fill="${C_BLACK}">${escapeXml(row.by)}</text>`
-    })
-    return svg
-  }
-
-  private drawSurveyorCertificate(leftPad: number, rightPad: number, panelInnerW: number): string {
-    const hasMun = !!this.data.project.municipality
-    const afterWarning = this.margin + mmToPx(hasMun ? 40 : 34) + mmToPx(7 * 4 + 4 + 6) + mmToPx(6 * 4 + 6) + mmToPx(12 + 4)
-    const afterRevisions = afterWarning + mmToPx(12 + 4) + mmToPx(6)
-    const p = this.data.project
-    const surveyor = p.surveyor_name || ''
-    const lsNo = p.surveyor_licence || ''
-
-    const certY = afterRevisions
-    let svg = ''
-
-    svg += `<rect x="${leftPad}" y="${certY}" width="${panelInnerW}" height="${mmToPx(2)}" fill="none" stroke="${C_BLACK}" stroke-width="0.5"/>`
-    svg += `<text x="${leftPad}" y="${certY + mmToPx(4)}" font-family="JetBrains Mono, Courier New" font-size="5.5" font-weight="bold" fill="${C_BLACK}">CERTIFICATE</text>`
-
-    const lines = [
-      `I, ${surveyor || '_________________________________'}, Licensed Surveyor No. LS/${lsNo || '____________'},`,
-      'do hereby certify that:',
-      '',
-      '\u2022  The survey represented on this plan was carried out by me / under my direct',
-      `   supervision in accordance with the Survey Act (Cap. 299) and the Survey`,
-      '   Regulations 1994.',
-      '',
-      '\u2022  All measurements, computations and beacon placements are correct.',
-      '',
-      '\u2022  The plan has been prepared in the form and manner required by the',
-      '   Director of Surveys.',
-      '',
-      '\u2022  The boundaries and beacons shown are accurately plotted and correctly',
-      '   related to the adjoining properties.',
-      '',
-      `Dated this ______ day of ______________________ 20______`,
-      '',
-      '_____________________________________________',
-      'Signature of Licensed Surveyor',
-    ]
-
-    const lineHeight = mmToPx(3.2)
-    lines.forEach((line, i) => {
-      svg += `<text x="${leftPad}" y="${certY + mmToPx(7) + i * lineHeight}" font-family="JetBrains Mono, Courier New" font-size="5" fill="${C_BLACK}">${escapeXml(line)}</text>`
-    })
-
-    const authY = certY + mmToPx(7) + lines.length * lineHeight + mmToPx(4)
-    const authH = mmToPx(35) // Expanded to include Letter No. and SoK Reference
-    svg += `<rect x="${leftPad}" y="${authY}" width="${panelInnerW}" height="${authH}" fill="none" stroke="${C_BLACK}" stroke-width="0.5"/>`
-    svg += `<text x="${leftPad + 2}" y="${authY + mmToPx(4)}" font-family="JetBrains Mono, Courier New" font-size="4.5" font-weight="bold" fill="${C_BLACK}">AUTHENTICATION — FOR DIRECTOR OF SURVEYS</text>`
-    svg += `<line x1="${leftPad}" y1="${authY + mmToPx(5.5)}" x2="${leftPad + panelInnerW}" y2="${authY + mmToPx(5.5)}" stroke="${C_BLACK}" stroke-width="0.3"/>`
-
-    // Letter No. — reference number for the Director of Surveys' covering letter
-    svg += `<text x="${leftPad + 2}" y="${authY + mmToPx(9)}" font-family="JetBrains Mono, Courier New" font-size="4.5" fill="${C_BLACK}">Letter No.: __________________________</text>`
-    svg += `<text x="${leftPad + panelInnerW - 2}" y="${authY + mmToPx(9)}" text-anchor="end" font-family="JetBrains Mono, Courier New" font-size="4" fill="#555">Ref: ${this.data.project.firNumber || '___________'}</text>`
-
-    // Examined by — checks computations and field work
-    svg += `<text x="${leftPad + 2}" y="${authY + mmToPx(14)}" font-family="JetBrains Mono, Courier New" font-size="4.5" fill="${C_BLACK}">Examined by: ________________________</text>`
-    svg += `<text x="${leftPad + panelInnerW - 2}" y="${authY + mmToPx(14)}" text-anchor="end" font-family="JetBrains Mono, Courier New" font-size="4" fill="#555">Date: ___________</text>`
-
-    // Approved by — verifies compliance with Survey Act Cap. 299
-    svg += `<text x="${leftPad + 2}" y="${authY + mmToPx(19)}" font-family="JetBrains Mono, Courier New" font-size="4.5" fill="${C_BLACK}">Approved by: ________________________</text>`
-    svg += `<text x="${leftPad + panelInnerW - 2}" y="${authY + mmToPx(19)}" text-anchor="end" font-family="JetBrains Mono, Courier New" font-size="4" fill="#555">Date: ___________</text>`
-
-    // Authenticated by — applies the official Survey of Kenya seal
-    svg += `<text x="${leftPad + 2}" y="${authY + mmToPx(24)}" font-family="JetBrains Mono, Courier New" font-size="4.5" fill="${C_BLACK}">Authenticated by: ____________________</text>`
-    svg += `<text x="${leftPad + panelInnerW - 2}" y="${authY + mmToPx(24)}" text-anchor="end" font-family="JetBrains Mono, Courier New" font-size="4" fill="#555">Date: ___________</text>`
-
-    // Official SoK Seal area — improved with circle and proper label
-    const sealCx = leftPad + panelInnerW - mmToPx(12)
-    const sealCy = authY + mmToPx(30)
-    const sealR = mmToPx(4.5)
-    svg += `<circle cx="${sealCx}" cy="${sealCy}" r="${sealR}" fill="none" stroke="${C_BLACK}" stroke-width="0.4" stroke-dasharray="1.5,1"/>`
-    svg += `<text x="${sealCx}" y="${sealCy - 1}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="3" fill="#888">OFFICIAL SEAL</text>`
-    svg += `<text x="${sealCx}" y="${sealCy + 2}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="3" fill="#888">SURVEY OF KENYA</text>`
-
-    return svg
-  }
-
   private drawStreetInfo(): string {
     const street = this.data.project.street || ''
     if (!street) return ''
@@ -652,7 +432,7 @@ export class SurveyPlanRenderer {
     const cx = this.drawingX + this.drawingAreaW / 2
     let svg = `<line x1="${this.drawingX}" y1="${y2}" x2="${this.drawingX + this.drawingAreaW}" y2="${y2}" stroke="${C_BLACK}" stroke-width="2"/>`
     svg += `<line x1="${this.drawingX}" y1="${y1}" x2="${this.drawingX + this.drawingAreaW}" y2="${y1}" stroke="${C_BLACK}" stroke-width="0.8"/>`
-    svg += `<text x="${cx}" y="${y1 + mmToPx(2.5)}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="12" font-weight="bold" fill="${C_BLACK}">${escapeXml(street.toUpperCase())}</text>`
+    svg += `<text x="${cx}" y="${y1 + mmToPx(2.5)}" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="12" font-weight="bold" fill="${C_BLACK}">${escapeXml(street.toUpperCase())}</text>`
     return svg
   }
 
@@ -674,7 +454,7 @@ export class SurveyPlanRenderer {
       let transform = ''
       if (isLeft) transform = `transform="translate(${px},${py}) rotate(-90)"`
       else if (!isTop) transform = `transform="translate(${px},${py}) rotate(90)"`
-      svg += `<text ${transform} x="${px}" y="${py}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="8" font-weight="bold" fill="${C_BLACK}" opacity="0.4">${escapeXml(ref)}</text>`
+      svg += `<text ${transform} x="${px}" y="${py}" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="${C_BLACK}" opacity="0.4">${escapeXml(ref)}</text>`
     }
     return svg
   }
@@ -747,7 +527,7 @@ export class SurveyPlanRenderer {
       svg += `<g transform="translate(${px},${py})">`
       svg += `<g transform="rotate(${textAngle})">`
       svg += `<rect x="${-label.length * 2.8}" y="${-5}" width="${label.length * 5.6}" height="${10}" fill="white" opacity="0.75" stroke="none"/>`
-      svg += `<text x="0" y="3" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="7" font-weight="bold" fill="${C_BLACK}" opacity="0.6">${escapeXml(label)}</text>`
+      svg += `<text x="0" y="3" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="${C_BLACK}" opacity="0.6">${escapeXml(label)}</text>`
       svg += `</g></g>`
     }
 
@@ -805,193 +585,118 @@ export class SurveyPlanRenderer {
     const x = this.drawingX + this.drawingAreaW - mmToPx(32)
     const y = this.drawingY + mmToPx(5)
     let svg = `<rect x="${x - mmToPx(1)}" y="${y - mmToPx(3)}" width="${mmToPx(30)}" height="${mmToPx(4 + types.length * 4.5)}" fill="white" fill-opacity="0.9" stroke="${C_BLACK}" stroke-width="0.3"/>`
-    svg += `<text x="${x}" y="${y}" font-family="JetBrains Mono, Courier New" font-size="5" font-weight="bold" fill="${C_BLACK}">FENCE TYPES</text>`
+    svg += `<text x="${x}" y="${y}" font-family="helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="${C_BLACK}">FENCE TYPES</text>`
     types.forEach((t, i) => {
-      svg += `<text x="${x}" y="${y + (i + 1) * mmToPx(4)}" font-family="JetBrains Mono, Courier New" font-size="4.5" fill="#555">${t.replace(/_/g, ' ')}</text>`
+      svg += `<text x="${x}" y="${y + (i + 1) * mmToPx(4)}" font-family="helvetica, Arial, sans-serif" font-size="10" fill="#555">${t.replace(/_/g, ' ')}</text>`
     })
     return svg
   }
 
-  private drawRightPanel(): string {
-    const leftPad = this.panelX + mmToPx(3)
-    const rightPad = this.panelX + this.panelW - mmToPx(3)
-    const panelInnerW = this.panelW - mmToPx(6)
-    const svgParts: string[] = []
-    svgParts.push(this.drawReportHeader(leftPad, rightPad, panelInnerW))
-    svgParts.push(this.drawDatumNote(leftPad, panelInnerW))
-    svgParts.push(this.drawMetricNote(leftPad, rightPad))
-    svgParts.push(this.drawPlanInfoBox(leftPad, rightPad, panelInnerW))
-    svgParts.push(this.drawCoordinateSchedule(leftPad, panelInnerW))
-    if (this.data.project.roadCenterLine) {
-      svgParts.push(this.drawChainageSchedule(leftPad, panelInnerW))
-    }
-    svgParts.push(this.drawBearingSchedule(leftPad, panelInnerW))
-    svgParts.push(this.drawLegend(leftPad, panelInnerW))
-    svgParts.push(this.drawWarningBox(leftPad, rightPad, panelInnerW))
-    svgParts.push(this.drawRevisionBlock(leftPad, panelInnerW))
-    svgParts.push(this.drawSurveyorCertificate(leftPad, rightPad, panelInnerW))
-    svgParts.push(this.drawCompanyFooter(leftPad, rightPad))
-    return svgParts.join('')
-  }
-
-  private drawReportHeader(leftPad: number, rightPad: number, _panelInnerW: number): string {
-    const p = this.data.project
-    const hasMun = !!p.municipality
-    const y = this.margin + mmToPx(4)
-    let svg = ''
-    const text = (content: string, yPos: number, size: number, weight = 'normal', color = C_BLACK) =>
-      `<text x="${leftPad}" y="${yPos}" font-family="JetBrains Mono, Courier New" font-size="${size}" font-weight="${weight}" fill="${color}">${escapeXml(content)}</text>`
-    const hline = (y1: number) =>
-      `<line x1="${leftPad}" y1="${y1}" x2="${rightPad}" y2="${y1}" stroke="${C_BLACK}" stroke-width="0.5"/>`
-    svg += text('SURVEYOR\'S REAL PROPERTY REPORT', y, 5)
-    svg += text(p.plan_title || 'BOUNDARY IDENTIFICATION PLAN', y + mmToPx(6), 9, 'bold')
-    if (p.municipality) svg += text(p.municipality, y + mmToPx(11), 16, 'bold')
-    svg += text(`SCALE ${calcScaleLabel(this.scale)}`, y + mmToPx(hasMun ? 18 : 12), 8, 'bold')
-    svg += hline(y + mmToPx(hasMun ? 21 : 15))
-    svg += text(p.firm_name || '', y + mmToPx(hasMun ? 25 : 19), 8, 'bold')
-    if (p.firm_name) {
-      svg += text('SURVEYORS ASSOCIATION STAMP', y + mmToPx(hasMun ? 27 : 21), 5, 'normal', '#888')
-    }
-    svg += text(`\u00A9 ${new Date().getFullYear()}`, y + mmToPx(hasMun ? 28.5 : 22.5), 6)
-    svg += text('Survey Act Cap. 299 | Survey Regulations 1994 | RDM 1.3 (2023)', y + mmToPx(hasMun ? 32 : 26), 4.5, 'normal', '#888')
-    svg += text('Distances shown are in metres.', y + mmToPx(hasMun ? 33 : 27), 7, 'normal', '#555')
-    svg += text('Divide by 0.3048 for feet.', y + mmToPx(hasMun ? 36 : 30), 7, 'italic', '#555')
-    return svg
-  }
-
-  private drawPlanInfoBox(leftPad: number, rightPad: number, panelInnerW: number): string {
-    const p = this.data.project
-    const hasMun = !!p.municipality
-    const startY = this.margin + mmToPx(hasMun ? 40 : 34)
-    let y = startY
-    let svg = ''
-    const box = (yPos: number, h: number) =>
-      `<rect x="${leftPad}" y="${yPos}" width="${panelInnerW}" height="${h}" fill="none" stroke="${C_BLACK}" stroke-width="0.5"/>`
-    const row = (label: string, value: string) =>
-      `<text x="${leftPad}" y="${y += mmToPx(4)}" font-family="JetBrains Mono, Courier New" font-size="5" fill="#555">${escapeXml(label)}</text><text x="${leftPad + mmToPx(22)}" y="${y}" font-family="JetBrains Mono, Courier New" font-size="5" font-weight="bold" fill="${C_BLACK}">${escapeXml(value)}</text>`
-    svg += box(y, mmToPx(4))
-    svg += `<text x="${leftPad}" y="${y + mmToPx(3)}" font-family="JetBrains Mono, Courier New" font-size="5" font-weight="bold" fill="${C_BLACK}">PLAN INFORMATION</text>`
-    y += mmToPx(4)
-    const info: Array<[string, string]> = [
-      ['Title Ref:', p.reference || '\u2014'],
-      // T1.5 FIX (2026-07-09): Derive EPSG from the project's actual UTM zone.
-      ['Datum:', (() => {
-        const z = p.utm_zone
-        const epsg = (p.datum || 'ARC1960') === 'ARC1960'
-          ? `EPSG:210${z < 10 ? '0' + z : z}`
-          : `EPSG:327${z < 10 ? '0' + z : z}`
-        return `${p.datum || 'ARC1960'} / UTM Zone ${p.utm_zone}${p.hemisphere} (${epsg})`
-      })()],
-      ['Area:', p.area_sqm ? `${p.area_sqm.toFixed(2)} m\u00B2` : '\u2014'],
-      ['Council:', p.municipality || '\u2014'],
-      ['Client:', p.client_name || '\u2014'],
-      ['Drawing No:', p.drawing_no || `MD-${Date.now().toString().slice(-6)}`],
+  protected drawRightPanel(coordinates: ScheduleTable | false | undefined = undefined, form4 = false): string {
+    const x = this.panelX + mmToPx(3), width = this.panelW - mmToPx(6)
+    const bottom = this.pageH - mmToPx(54)
+    let y = this.margin
+    let svg = '<g class="standard-plan-panel">'
+    const text = (tx: number, ty: number, content: string, bold = false) => `<text x="${tx}" y="${ty}" font-family="helvetica, Arial, sans-serif" font-size="10" font-weight="${bold ? 'bold' : 'normal'}" fill="${C_BLACK}">${escapeXml(content)}</text>`
+    const tables: ScheduleTable[] = []
+    const section = (title: string, headings: string[], rows: string[][], fractions: number[]) => { tables.push({ title, headings, rows, fractions }) }
+    const p = this.data.project, crs = this.crs, points = this.data.parcel.boundaryPoints
+    svg += text(x, y + mmToPx(4), 'UNVERIFIED DRAFT PLAN', true)
+    svg += text(x, y + mmToPx(9), `Scale 1:${this.scale} at A3 · Distances in metres`)
+    svg += text(x, y + mmToPx(14), form4 ? 'Form No. 4 — review layout' : 'Metres ÷ 0.3048 = feet')
+    y += mmToPx(19)
+    const info: string[][] = [
+      ['Working grid', crs.verified ? `${crs.datum} / UTM ${crs.zone}${crs.hemi} (${crs.epsgCode})` : 'UNVERIFIED — project CRS not declared'],
+      ['Vertical', describeVerticalDatum(crs)],
+      ...(p.reference ? [['Title reference', p.reference]] : []),
+      ...(p.client_name ? [['Client', p.client_name]] : []),
+      ...(p.municipality ? [['Council', p.municipality]] : []),
+      ...(p.firm_name ? [['Recorded firm', p.firm_name]] : []),
+      ...(p.firm_phone ? [['Firm phone', p.firm_phone]] : []),
+      ...(p.firm_email ? [['Firm email', p.firm_email]] : []),
+      ...(form4 ? [
+        ['Registration District', p.registrationDistrict || 'Not supplied'], ['Locality', p.locality || 'Not supplied'],
+        ...(['lrNumber', 'folioNumber', 'registerNumber', 'firNumber', 'refMapRIM', 'registrationBlock', 'computationsNo', 'fieldBookNo', 'dateReceived', 'fileReference'] as const)
+          .filter(key => Boolean(p[key])).map(key => [key, p[key] as string]),
+      ] : []),
     ]
-    for (const [label, value] of info) svg += row(label, value)
-
-    const accuracyResult = this.data.traverse?.linearError !== undefined
-      ? computeTraverseAccuracy(this.data.traverse.linearError, this.data.parcel.perimeter_m)
-      : null
-    if (accuracyResult) {
-      svg += row('Accuracy:', `${accuracyResult.order} \u2713`)
-    }
-
-    return svg
-  }
-
-  private drawLegend(leftPad: number, panelInnerW: number): string {
-    const hasMun = !!this.data.project.municipality
-    const afterInfo = this.margin + mmToPx(hasMun ? 40 : 34) + mmToPx(7 * 4 + 4 + 6)
-    let y = afterInfo
-    let svg = ''
-    const box = (yPos: number, h: number) =>
-      `<rect x="${leftPad}" y="${yPos}" width="${panelInnerW}" height="${h}" fill="none" stroke="${C_BLACK}" stroke-width="0.5"/>`
-    svg += box(y, mmToPx(4))
-    svg += `<text x="${leftPad}" y="${y + mmToPx(3)}" font-family="JetBrains Mono, Courier New" font-size="5" font-weight="bold" fill="${C_BLACK}">LEGEND</text>`
-    const items = [
-      { label: 'Subject boundary', symbol: `<line x1="0" y1="0" x2="20" y2="0" stroke="${C_BLACK}" stroke-width="2.5"/>` },
-      { label: 'Adjacent boundary', symbol: `<line x1="0" y1="0" x2="20" y2="0" stroke="${C_BLACK}" stroke-width="1"/>` },
-      { label: 'Found monument', symbol: `<rect x="0" y="-3" width="6" height="6" fill="${C_GREEN}" stroke="${C_BLACK}" stroke-width="0.5"/>` },
-      { label: 'Set monument', symbol: `<circle cx="3" cy="0" r="3" fill="none" stroke="${C_GREEN}" stroke-width="1.5"/>` },
-      { label: 'Masonry Nail', symbol: `<circle cx="3" cy="0" r="2.5" fill="${C_RED}"/>` },
-      { label: 'Iron Pin', symbol: `<circle cx="3" cy="0" r="2" fill="${C_RED}" stroke="${C_BLACK}" stroke-width="0.4"/>` },
-      { label: '\u25C7 Indicatory Beacon (Cap. 299 Reg. 45)', symbol: `<polygon points="3,0 6,3 3,6 0,3" fill="none" stroke="${C_GREEN}" stroke-width="1.2" transform="scale(0.6) translate(1.5,1.5)"/>` },
-    ]
-    for (const item of items) {
-      svg += `<g transform="translate(${leftPad}, ${y += mmToPx(4)})">${item.symbol}</g>`
-      svg += `<text x="${leftPad + mmToPx(10)}" y="${y}" font-family="JetBrains Mono, Courier New" font-size="5" fill="${C_BLACK}">${escapeXml(item.label)}</text>`
-    }
-    return svg
-  }
-
-  private drawWarningBox(leftPad: number, rightPad: number, panelInnerW: number): string {
-    const hasMun = !!this.data.project.municipality
-    const afterLegend = this.margin + mmToPx(hasMun ? 40 : 34) + mmToPx(7 * 4 + 4 + 6) + mmToPx(6 * 4 + 6)
-    const y = afterLegend
-    let svg = ''
-    svg += `<rect x="${leftPad}" y="${y}" width="${panelInnerW}" height="${mmToPx(12)}" fill="none" stroke="${C_BLACK}" stroke-width="0.5"/>`
-    svg += `<rect x="${leftPad + 0.5}" y="${y + 0.5}" width="${panelInnerW - 1}" height="${mmToPx(12) - 1}" fill="${C_WARNING_BG}"/>`
-    const lines = ['WARNING: Fence set-out pegs', 'must be verified on site.', 'Dimensions subject to', 'survey verification.']
-    lines.forEach((line, i) => {
-      svg += `<text x="${leftPad + mmToPx(2)}" y="${y + mmToPx(3) + i * mmToPx(3)}" font-family="JetBrains Mono, Courier New" font-size="5" font-weight="${i === 0 ? 'bold' : 'normal'}" fill="${C_BLACK}">${escapeXml(line)}</text>`
+    section('PLAN INFORMATION', [], info, [0.28, 0.72])
+    if (points.length > 12) tables.push({ title: 'DIAGRAM STATION KEY', headings: ['Label', 'Original station'], rows: points.map((point, index) => [`#${index + 1}`, point.name]), fractions: [0.15, 0.85], minWidth: mmToPx(200) })
+    if (coordinates) tables.push(coordinates)
+    else if (coordinates !== false) section('COORDINATE SCHEDULE', ['Station', 'Easting', 'Northing'], points.map(point => [point.name, point.easting.toFixed(3), point.northing.toFixed(3)]), [0.26, 0.37, 0.37])
+    const schedule = p.bearingSchedule?.length ? p.bearingSchedule : points.map((point, index) => {
+      const next = points[(index + 1) % points.length]
+      return { from: point.name, to: next.name, bearing: formatBearingDegMinSec(bearingFromDelta(next.easting - point.easting, next.northing - point.northing)), distance: distance(point.easting, point.northing, next.easting, next.northing) }
     })
-    return svg
+    section('BEARING SCHEDULE', ['From', 'To', 'Bearing', 'Dist (m)'], schedule.map(row => [row.from, row.to, row.bearing, row.distance.toFixed(3)]), [0.18, 0.18, 0.40, 0.24])
+    const recordedTypes = Array.from(new Set(this.data.controlPoints.map(point => point.monumentType)))
+    section('LEGEND / WARNING', [], [['Subject boundary', 'Continuous parcel outline'], ['Station circle', 'Coordinate position; monument evidence requires review'],
+      ...recordedTypes.map(type => [`Recorded ${type.replaceAll('_', ' ')}`, 'Source classification; independent field verification required']),
+      ['Field evidence', 'Verify control, monuments and dimensions on site.']], [0.35, 0.65])
+    const revisions = p.revisions || []
+    section('REVISIONS', revisions.length ? ['Rev', 'Date', 'Description', 'By'] : [], revisions.length ? revisions.map(row => [row.rev, row.date, row.description, row.by]) : [['No issued revision recorded']], revisions.length ? [0.12, 0.23, 0.45, 0.20] : [1])
+    if (p.roadCenterLine?.length) {
+      const chainage = computeChainageAlongAlignment(p.startChainage ?? 0, p.roadCenterLine)
+      section('CHAINAGE SCHEDULE', ['Chainage', 'Easting', 'Northing'], chainage.map(point => [formatChainage(point.chainage), point.easting.toFixed(3), point.northing.toFixed(3)]), [0.26, 0.37, 0.37])
+    }
+    section('UNVERIFIED DRAFT — REVIEW REQUIRED', [], [
+      ['This output does not certify a survey or legal boundary.'],
+      ['Field control, monuments, measurements and tolerances require independent evidence and professional review.'],
+      ['No authority approval or professional seal is established.'],
+      [`Recorded preparer: ${p.surveyor_name || 'Not supplied'}`],
+      [`Recorded registration: ${p.surveyor_licence || 'Not supplied'} (not verified)`],
+      ...(p.iskRegNo ? [[`Recorded association registration: ${p.iskRegNo} (not verified)`]] : []),
+      ...(p.notes ? [[p.notes]] : []),
+    ], [1])
+    const pages = paginateScheduleTables(tables, { x, top: y, bottom, width }, { x: this.margin, top: mmToPx(22), bottom, width: this.pageW - this.margin * 2 })
+    this.continuationSchedules = pages.slice(1)
+    return svg + pages[0] + '</g>'
   }
 
-  private drawCompanyFooter(leftPad: number, rightPad: number): string {
-    const hasMun = !!this.data.project.municipality
-    const afterCert = this.margin + mmToPx(hasMun ? 40 : 34) + mmToPx(7 * 4 + 4 + 6) + mmToPx(6 * 4 + 6) + mmToPx(12 + 4) + mmToPx(20)
-    const y = afterCert
+  protected async finishSheets(first: string): Promise<string> {
+    const fingerprint = await this.drawPrintVerification()
+    const continuation = this.continuationSchedules.map(page => [this.drawBackground(), this.drawSheetBorder(), page, this.drawSheetIdentity(true), fingerprint, this.drawLegalReferenceLine()].join(''))
+    return bundleSurveySheets([first, ...continuation], this.pageW, this.pageH)
+  }
+
+  protected drawSheetIdentity(scheduleOnly = false): string {
+    const x = this.margin, y = this.pageH - mmToPx(49)
+    const w = this.pageW - this.margin * 2, h = mmToPx(27)
+    const nameW = mmToPx(220), cellW = (w - nameW) / 2, rowH = h / 3
     const p = this.data.project
-    let svg = `<line x1="${leftPad}" y1="${y}" x2="${rightPad}" y2="${y}" stroke="${C_BLACK}" stroke-width="0.5"/>`
-    if (p.firm_phone) svg += `<text x="${leftPad}" y="${y + mmToPx(3)}" font-family="JetBrains Mono, Courier New" font-size="5" fill="${C_BLACK}">${escapeXml(p.firm_phone)}</text>`
-    if (p.firm_email) svg += `<text x="${leftPad}" y="${y + mmToPx(6)}" font-family="JetBrains Mono, Courier New" font-size="5" fill="${C_BLACK}">${escapeXml(p.firm_email)}</text>`
-    if (p.iskRegNo) svg += `<text x="${leftPad}" y="${y + mmToPx(9)}" font-family="JetBrains Mono, Courier New" font-size="4.5" fill="${C_BLACK}">ISK (Chapter of Land Surveyors) Membership No. ${escapeXml(p.iskRegNo)}</text>`
-    return svg
+    const text = (tx: number, ty: number, value: string, bold = false) => `<text x="${tx}" y="${ty}" font-family="helvetica, Arial, sans-serif" font-size="10" font-weight="${bold ? 'bold' : 'normal'}" fill="${C_BLACK}">${escapeXml(value)}</text>`
+    let svg = `<g class="sheet-identity"><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fafafa" stroke="${C_BLACK}" stroke-width="0.8"/>`
+    svg += text(x + mmToPx(3), y + mmToPx(4), 'PROJECT · UNVERIFIED DRAFT')
+    // Explicit line wrapping keeps long project names inside their paper cell.
+    const chunks = (p.name || 'Untitled project').match(/.{1,90}(?:\s|$)|.{1,90}/g) || []
+    chunks.slice(0, 3).forEach((line, i) => { svg += text(x + mmToPx(3), y + mmToPx(9 + i * 4), line.trim(), true) })
+    if (p.location) svg += text(x + mmToPx(3), y + mmToPx(23), `Location: ${p.location.length > 90 ? p.location.slice(0, 87) + '…' : p.location}`)
+    const reference = p.drawing_no || p.reference || 'Not assigned'
+    const cells = [
+      `${scheduleOnly ? 'Diagram on sheet 1' : 'Scale at A3'}: 1:${this.scale}`, `Working CRS: ${this.crs.verified ? this.crs.epsgCode : 'UNVERIFIED'}`,
+      `Grid area: ${this.data.parcel.area_sqm.toFixed(3)} m²`, `Grid perimeter: ${this.data.parcel.perimeter_m.toFixed(3)} m`,
+      `Drawing: ${reference}`, `Revision: ${p.version || 'Not assigned'}`,
+    ]
+    cells.forEach((value, i) => {
+      const cx = x + nameW + (i % 2) * cellW, cy = y + Math.floor(i / 2) * rowH
+      svg += `<rect x="${cx}" y="${cy}" width="${cellW}" height="${rowH}" fill="none" stroke="${C_BLACK}" stroke-width="0.5"/>`
+      svg += text(cx + mmToPx(2), cy + mmToPx(5), value.length > 52 ? value.slice(0, 49) + '…' : value)
+    })
+    return svg + '</g>'
   }
 
   private drawSheetFooter(): string {
-    const footerY = this.pageH - this.titleBlockH
-    const footerH = this.titleBlockH
-    const p = this.data.project
-    const cols = 8
-    const colW = (this.pageW - this.margin * 2) / cols
-    let svg = `<rect x="${this.margin}" y="${footerY}" width="${this.pageW - this.margin * 2}" height="${footerH}" fill="#F8F8F8"/>`
-    svg += `<line x1="${this.margin}" y1="${footerY}" x2="${this.pageW - this.margin}" y2="${footerY}" stroke="${C_BLACK}" stroke-width="2"/>`
-    const fields: Array<[string, string]> = [
-      ['Field', p.location || ''],
-      ['Drawing', p.drawing_no || `MD-${Date.now().toString().slice(-6)}`],
-      ['Checked', ''],
-      ['Address', p.firm_address || ''],
-      ['Date', new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })],
-      ['Work Order', ''],
-      ['Job No.', p.reference || ''],
-      [p.firm_name || p.name || 'METARDU', ''],
-    ]
-    let x = this.margin
-    for (let i = 0; i < cols; i++) {
-      const [label, value] = fields[i] || ['', '']
-      const cx = x + colW / 2
-      svg += `<line x1="${x}" y1="${footerY}" x2="${x}" y2="${footerY + footerH}" stroke="${C_BLACK}" stroke-width="0.5"/>`
-      if (i === cols - 1) {
-        svg += `<rect x="${x}" y="${footerY}" width="${colW}" height="${footerH}" fill="${C_BLACK}"/>`
-        svg += `<text x="${cx}" y="${footerY + footerH / 2 + 4}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="11" font-weight="bold" fill="white">${escapeXml(label)}</text>`
-      } else {
-        svg += `<text x="${cx}" y="${footerY + mmToPx(4)}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="5" fill="#555">${escapeXml(label)}</text>`
-        svg += `<text x="${cx}" y="${footerY + mmToPx(10)}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="7" font-weight="bold" fill="${C_BLACK}">${escapeXml(value)}</text>`
-      }
-      x += colW
-    }
-    return svg
+    return this.drawSheetIdentity()
   }
 
   protected drawLegalReferenceLine(): string {
-    const p = this.data.project
-    const zone = `${p.utm_zone || 37}${p.hemisphere || 'S'}`
-    const datum = p.datum || 'ARC1960'
-    const y = this.pageH - mmToPx(6)
-    const ref = `Prepared: Survey Act Cap. 299 | Survey Regulations 1994 | RDM 1.1 (2025) | RDM 1.3 (2023) | Ministry of Roads and Transport, Republic of Kenya | Coordinates: UTM Zone ${zone}, ${datum}`
-    return `<text x="${this.margin}" y="${y}" font-family="JetBrains Mono, Courier New" font-size="4" fill="#555">${escapeXml(ref)}</text>`
+    const crs = this.crs
+    const y = this.pageH - mmToPx(18)
+    const coords = crs.verified
+      ? `UTM Zone ${crs.zone}${crs.hemi}, ${crs.datum}`
+      : 'UNVERIFIED (project CRS not declared)'
+    const ref = `UNVERIFIED DRAFT | Coordinates: ${coords} | Field evidence and professional acceptance required`
+    return `<text x="${this.margin}" y="${y}" font-family="helvetica, Arial, sans-serif" font-size="10" fill="#555">${escapeXml(ref)}</text>`
   }
 
   /**
@@ -1013,8 +718,7 @@ export class SurveyPlanRenderer {
     const [parcelCe, parcelCn] = centroid(parcelPts)
 
     // Compute road reserve width from project road_class
-    const roadClass = this.data.project.road_class
-    const roadWidth = roadClass ? getRoadReserveWidth(roadClass) : 0
+    const roadWidth = this.data.project.roadReserveWidthMetres ?? 0
 
     // For each boundary segment, check if the adjacent lot is a road
     for (let segIdx = 0; segIdx < parcelPts.length; segIdx++) {
@@ -1034,16 +738,8 @@ export class SurveyPlanRenderer {
         return false
       })
 
-      // Draw truncation ticks if adjacent lot appears to be a road
-      // Detection: roadReserveEdge flag, lot id contains road keywords or Rd/RR prefix,
-      // project has road_class, or project has street name
-      const isRoad = matchingLot && (
-        matchingLot.roadReserveEdge === true ||
-        /^Rd|^RR/i.test(matchingLot.id) ||
-        /road|rd\.?|street|st\.?|reserve|lane|drive|way|avenue|ave/i.test(matchingLot.id) ||
-        this.data.project.road_class ||
-        this.data.project.street
-      )
+      // Road-edge symbology requires the explicit adjoining-boundary flag.
+      const isRoad = matchingLot?.roadReserveEdge === true
 
       if (!isRoad) continue
 
@@ -1066,8 +762,8 @@ export class SurveyPlanRenderer {
         perpN = -perpN
       }
 
-      const tickSpacing = 5 / PX_PER_M // 5mm spacing in ground units
-      const tickLength = 3 / PX_PER_M   // 3mm tick length in ground units
+      const tickSpacing = mmToPx(5) * this.mPerPx // 5mm spacing in ground units
+      const tickLength = mmToPx(3) * this.mPerPx   // 3mm tick length in ground units
       const numTicks = Math.max(2, Math.floor(segLen / tickSpacing))
 
       for (let t = 1; t < numTicks; t++) {
@@ -1102,7 +798,7 @@ export class SurveyPlanRenderer {
         svg += `<g transform="translate(${lx},${ly})">`
         svg += `<g transform="rotate(${textAngle})">`
         svg += `<rect x="${-widthLabel.length * 2.5}" y="${-4}" width="${widthLabel.length * 5}" height="8" fill="white" opacity="0.8" stroke="none"/>`
-        svg += `<text x="0" y="2" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="6" font-weight="bold" fill="${C_BLACK}" opacity="0.7">${widthLabel}</text>`
+        svg += `<text x="0" y="2" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="10" font-weight="bold" fill="${C_BLACK}" opacity="0.7">${widthLabel}</text>`
         svg += `</g></g>`
       }
     }
@@ -1114,12 +810,11 @@ export class SurveyPlanRenderer {
    * Draw print verification hash at the bottom of the plan.
    * Generates a deterministic SHA-256 verification code from the plan's key
    * data (coordinates, area, LR number, scale, date, surveyor licence, revisions)
-   * and displays it alongside a generation timestamp. This can be used to
-   * confirm the plan hasn't been altered.
-   * Per Kenya survey practice, plan integrity verification is required
-   * for legal admissibility under Survey Act Cap. 299, Sec. 23.
+   * and displays it alongside a generation timestamp. This fingerprint covers
+   * selected inputs only; it is neither a document signature nor field or
+   * authority verification.
    */
-  protected drawPrintVerification(): string {
+  protected async drawPrintVerification(): Promise<string> {
     const pts = this.rotatedPoints
     const p = this.data.project
 
@@ -1134,34 +829,42 @@ export class SurveyPlanRenderer {
 
     // Deterministic verification code using SHA-256 (cryptographic hash)
     const rawString = `${coordString}|${areaVal}|${lrNum}|${scaleVal}|${dateStr}|${surveyorLicence}|${revisionsCount}`
-    const verCode = createHash('sha256').update(rawString).digest('hex').toUpperCase().slice(0, 16)
+    const verCode = (await sha256Hex(rawString)).toUpperCase().slice(0, 16)
 
-    const y = this.pageH - mmToPx(2)
+    const y = this.pageH - mmToPx(14.5)
     const cx = this.pageW / 2
 
     let svg = ''
-    svg += `<text x="${cx}" y="${y}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="3.5" fill="#999">Verification: ${verCode} | Generated: ${escapeXml(dateStr)} | Scale: 1:${scaleVal}</text>`
-    svg += `<text x="${cx}" y="${y + mmToPx(1.5)}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="2.5" fill="#bbb">Alteration of this plan invalidates verification — Per Survey Act Cap. 299, Sec. 23</text>`
+    svg += `<text x="${cx}" y="${y}" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="10" fill="#999">Content fingerprint: ${verCode} | Generated: ${escapeXml(dateStr)} | Scale: 1:${scaleVal}</text>`
+    svg += `<text x="${cx}" y="${y + mmToPx(3.5)}" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="10" fill="#555">Fingerprint identifies selected plan data only; not a signature, field verification or authority approval.</text>`
 
     return svg
   }
 
-  private drawWatermark(): string {
-    if (this.opts.watermarkPlan !== 'free') return ''
+  protected drawWatermark(): string {
     const cx = this.drawingX + this.drawingAreaW / 2
     const cy = this.drawingY + this.drawingAreaH / 2
     return [
       `<g transform="translate(${cx},${cy}) rotate(-45)">`,
-      `<text x="0" y="-40" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="72" font-weight="bold" fill="#000" opacity="0.04">METARDU</text>`,
-      `<text x="0" y="10" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="28" fill="#000" opacity="0.04">Free Plan — Upgrade for Professional Plans</text>`,
-      `<text x="0" y="35" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="18" fill="#000" opacity="0.04">metardu.com/pricing</text>`,
+      `<text x="0" y="-40" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="48" font-weight="bold" fill="#000" opacity="0.12">UNVERIFIED DRAFT</text>`,
+      `<text x="0" y="10" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="18" fill="#000" opacity="0.10">Independent field and professional review required</text>`,
+      `<text x="0" y="35" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="18" fill="#000" opacity="0.04">metardu.space</text>`,
       `</g>`,
     ].join('')
   }
 
-  render(): string {
-    const totalSheets = parseInt(this.data.project.totalSheets || '1', 10)
-    if (totalSheets > 1) return this.renderMultiSheet()
+  protected validateBoundary(): void {
+    const points = this.data.parcel.boundaryPoints;
+    if (points.length < 3 || points.some(point => !point.name?.trim() || !Number.isFinite(point.easting) || !Number.isFinite(point.northing))
+      || new Set(points.map(point => point.name)).size !== points.length || coordinateArea(points).areaSqm <= 0 || hasCrossingBoundary(points)) {
+      throw new Error('A complete ordered boundary with at least three distinct finite stations and positive area is required.');
+    }
+    if (!Number.isFinite(this.scale) || this.scale <= 0 || !Number.isFinite(this.opts.scale) || this.opts.scale < 0) throw new Error('The drawing scale must be positive and finite.');
+  }
+
+  async render(): Promise<string> {
+    this.validateBoundary();
+    this.continuationSchedules = []
 
     const layers: string[] = []
     layers.push(this.drawBackground())
@@ -1189,69 +892,11 @@ export class SurveyPlanRenderer {
     layers.push(this.drawChainageMarkers())
     layers.push(this.drawNorthArrow())
     layers.push(this.drawScaleBar())
-    layers.push(this.drawAssociationStamp())
     if (this.opts.includePanel) layers.push(this.drawRightPanel())
     layers.push(this.drawSheetFooter())
-    layers.push(this.drawPrintVerification())
+    layers.push(await this.drawPrintVerification())
     layers.push(this.drawLegalReferenceLine())
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${this.pageW} ${this.pageH}" width="${this.pageW}" height="${this.pageH}" style="font-family: 'JetBrains Mono', 'Courier New', monospace;">${layers.join('\n')}</svg>`
-  }
-
-  private renderMultiSheet(): string {
-    const totalSheets = parseInt(this.data.project.totalSheets || '1', 10)
-    if (totalSheets <= 1) return this.render()
-
-    const cols = Math.ceil(Math.sqrt(totalSheets))
-    const rows = Math.ceil(totalSheets / cols)
-    const sheetW = this.pageW * cols
-    const sheetH = this.pageH * rows
-
-    const sheets: string[] = []
-    for (let i = 0; i < totalSheets; i++) {
-      const sheetCol = i % cols
-      const sheetRow = Math.floor(i / cols)
-      const originX = sheetCol * this.pageW
-      const originY = sheetRow * this.pageH
-      const sheetNum = i + 1
-      const label = `Sheet ${sheetNum} of ${totalSheets}`
-
-      const layers: string[] = []
-      layers.push(`<g transform="translate(${originX},${originY})">`)
-      layers.push(this.drawBackground())
-      layers.push(this.drawSheetBorder())
-      if (this.opts.includePanel) layers.push(this.drawPanelDivider())
-      if (this.opts.includeGrid) layers.push(this.drawGrid())
-      layers.push(this.drawLotFill())
-      layers.push(this.drawWatermark())
-      layers.push(this.drawAdjacentLots())
-      layers.push(this.drawStreetInfo())
-      layers.push(this.drawRoadTruncationLines())
-      layers.push(this.drawBoundary())
-      layers.push(this.drawBoundaryLabels())
-      layers.push(this.drawBoundaryAdjacentLRNumbers())
-      layers.push(this.drawMonuments())
-      layers.push(this.drawAdjacentLotPlanRefs())
-      layers.push(this.drawFenceOffsets())
-      layers.push(this.drawLotNumber())
-      layers.push(this.drawPinLabel())
-      layers.push(this.drawPartLabels())
-      layers.push(this.drawAreaLabel())
-      layers.push(this.drawAdjacentLabels())
-      layers.push(this.drawBuildings())
-      layers.push(this.drawRoadReserveBoundaries())
-      layers.push(this.drawNorthArrow())
-      layers.push(this.drawScaleBar())
-      layers.push(this.drawAssociationStamp())
-      if (this.opts.includePanel) layers.push(this.drawRightPanel())
-      layers.push(this.drawSheetFooter())
-      layers.push(this.drawPrintVerification())
-      layers.push(this.drawLegalReferenceLine())
-      layers.push(`<text x="${this.drawingX + this.drawingAreaW / 2}" y="${this.margin + mmToPx(3)}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="10" font-weight="bold" fill="${C_BLACK}">${escapeXml(label)}</text>`)
-      layers.push('</g>')
-      sheets.push(layers.join('\n'))
-    }
-
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${sheetW}" height="${sheetH}" style="font-family: 'JetBrains Mono', 'Courier New', monospace; background: white;">${sheets.join('\n')}</svg>`
+    return this.finishSheets(layers.join('\n'))
   }
 
   getScale(): number { return this.scale }
@@ -1298,8 +943,8 @@ export class SurveyPlanRenderer {
     const leftCentroid = centroid(leftPts)
     const rightCentroid = centroid(rightPts)
     const label = `ROAD RESERVE BOUNDARY (RDM 1.3 TABLE 2-3)`
-    svg += `<text x="${this.toSvgX(leftCentroid[0])}" y="${this.toSvgY(leftCentroid[1])}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="5" fill="${C_BLACK}" transform="rotate(-45,${this.toSvgX(leftCentroid[0])},${this.toSvgY(leftCentroid[1])})">${escapeXml(label)}</text>`
-    svg += `<text x="${this.toSvgX(rightCentroid[0])}" y="${this.toSvgY(rightCentroid[1])}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="5" fill="${C_BLACK}" transform="rotate(-45,${this.toSvgX(rightCentroid[0])},${this.toSvgY(rightCentroid[1])})">${escapeXml(label)}</text>`
+    svg += `<text x="${this.toSvgX(leftCentroid[0])}" y="${this.toSvgY(leftCentroid[1])}" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="10" fill="${C_BLACK}" transform="rotate(-45,${this.toSvgX(leftCentroid[0])},${this.toSvgY(leftCentroid[1])})">${escapeXml(label)}</text>`
+    svg += `<text x="${this.toSvgX(rightCentroid[0])}" y="${this.toSvgY(rightCentroid[1])}" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="10" fill="${C_BLACK}" transform="rotate(-45,${this.toSvgX(rightCentroid[0])},${this.toSvgY(rightCentroid[1])})">${escapeXml(label)}</text>`
 
     return svg
   }
@@ -1342,48 +987,11 @@ export class SurveyPlanRenderer {
         const svgY = this.toSvgY(y)
 
         svg += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${C_BLACK}" stroke-width="0.5"/>`
-        svg += `<text x="${svgX}" y="${svgY - 1.5}" text-anchor="middle" font-family="JetBrains Mono, Courier New" font-size="4" fill="${C_BLACK}" font-weight="bold">${formatChainage(chainage)}</text>`
+        svg += `<text x="${svgX}" y="${svgY - 1.5}" text-anchor="middle" font-family="helvetica, Arial, sans-serif" font-size="10" fill="${C_BLACK}" font-weight="bold">${formatChainage(chainage)}</text>`
       }
     }
 
     return svg
   }
 
-  private drawChainageSchedule(leftPad: number, panelInnerW: number): string {
-    const roadCenter = this.data.project.roadCenterLine
-    if (!roadCenter || roadCenter.length < 2) return ''
-
-    const startCh = this.data.project.startChainage ?? 0
-    const chainagePts = computeChainageAlongAlignment(startCh, roadCenter)
-    const roadName = this.data.project.roadName || 'Road'
-
-    const colW = panelInnerW / 4
-    const rowH = mmToPx(3.5)
-    const headerH = mmToPx(5)
-    const maxRows = Math.min(chainagePts.length, 20)
-    const startY = this.margin + mmToPx(8)
-    const tableH = headerH + maxRows * rowH
-
-    let svg = `<rect x="${leftPad}" y="${startY}" width="${panelInnerW}" height="${tableH}" fill="none" stroke="${C_BLACK}" stroke-width="0.5"/>`
-    svg += `<text x="${leftPad + 2}" y="${startY + mmToPx(3.5)}" font-family="JetBrains Mono, Courier New" font-size="5" font-weight="bold" fill="${C_BLACK}">CHAINAGE SCHEDULE — ${escapeXml(roadName)}</text>`
-
-    const hY = startY + headerH
-    svg += `<line x1="${leftPad}" y1="${hY}" x2="${leftPad + panelInnerW}" y2="${hY}" stroke="${C_BLACK}" stroke-width="0.5"/>`
-    const headers = ['Chainage', 'Easting', 'Northing', 'Label']
-    headers.forEach((h, i) => {
-      svg += `<text x="${leftPad + i * colW + 2}" y="${hY + mmToPx(2.5)}" font-family="JetBrains Mono, Courier New" font-size="5" font-weight="bold" fill="#555">${h}</text>`
-    })
-
-    chainagePts.slice(0, maxRows).forEach((pt, i) => {
-      const ry = hY + rowH * (i + 1)
-      if (i > 0) svg += `<line x1="${leftPad}" y1="${ry}" x2="${leftPad + panelInnerW}" y2="${ry}" stroke="${C_BLACK}" stroke-width="0.25" opacity="0.3"/>`
-      svg += `<text x="${leftPad + 2}" y="${ry + mmToPx(2)}" font-family="JetBrains Mono, Courier New" font-size="5" fill="${C_BLACK}" font-weight="bold">${formatChainage(pt.chainage)}</text>`
-      svg += `<text x="${leftPad + colW + 2}" y="${ry + mmToPx(2)}" font-family="JetBrains Mono, Courier New" font-size="5" fill="${C_BLACK}">${pt.easting.toFixed(3)}</text>`
-      svg += `<text x="${leftPad + colW * 2 + 2}" y="${ry + mmToPx(2)}" font-family="JetBrains Mono, Courier New" font-size="5" fill="${C_BLACK}">${pt.northing.toFixed(3)}</text>`
-      svg += `<text x="${leftPad + colW * 3 + 2}" y="${ry + mmToPx(2)}" font-family="JetBrains Mono, Courier New" font-size="5" fill="#555">km+m</text>`
-    })
-
-    svg += `<text x="${leftPad}" y="${startY + tableH + 8}" font-family="JetBrains Mono, Courier New" font-size="4.5" fill="#555" font-style="italic">Chainage format: km+m (RDM 1.1 §5.6.4) · Interval: 100m markers</text>`
-    return svg
-  }
 }

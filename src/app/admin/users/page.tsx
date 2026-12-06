@@ -139,7 +139,7 @@ const DURATION_OPTIONS: { value: DurationOption; label: string }[] = [
   { value: '90', label: '90 days' },
   { value: '365', label: '1 year' },
   { value: 'custom', label: 'Custom' },
-  { value: 'forever', label: 'Forever' },
+  { value: 'forever', label: '10 years' },
 ]
 
 function durationToDays(option: DurationOption, customDays: number): number | null {
@@ -477,7 +477,7 @@ function PlanOverrideModal({
           <div className="flex items-center gap-2">
             <Crown className="w-5 h-5 text-amber-400" />
             <h3 className="text-base font-semibold text-[var(--text-primary)]">
-              Promote Plan
+              Grant a plan
             </h3>
           </div>
           <button
@@ -729,6 +729,7 @@ export default function AdminUsersPage() {
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
+  const [queryInitialized, setQueryInitialized] = useState(false)
   const [activeModal, setActiveModal] = useState<
     | { type: 'role'; user: UserRecord }
     | { type: 'suspend'; user: UserRecord }
@@ -737,6 +738,14 @@ export default function AdminUsersPage() {
   >(null)
 
   const currentRole = (session?.user as { role?: string })?.role ?? ''
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    setSearch(params.get('search') ?? '')
+    setRoleFilter(params.get('role') ?? '')
+    setStatusFilter(params.get('status') ?? '')
+    setQueryInitialized(true)
+  }, [])
 
   const fetchUsers = useCallback(
     async (page = 1) => {
@@ -784,21 +793,13 @@ export default function AdminUsersPage() {
       router.push('/login')
       return
     }
-    if (sessionStatus === 'authenticated') {
-      fetchUsers(1)
-    }
-  }, [sessionStatus, fetchUsers, router])
+    if (sessionStatus !== 'authenticated' || !queryInitialized) return
 
-  // Debounced search
-  useEffect(() => {
     const timer = setTimeout(() => {
-      if (sessionStatus === 'authenticated') {
-        fetchUsers(1)
-      }
-    }, 400)
+      fetchUsers(1)
+    }, 250)
     return () => clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, roleFilter, statusFilter])
+  }, [sessionStatus, queryInitialized, search, roleFilter, statusFilter, fetchUsers, router])
 
   const handlePageChange = (newPage: number) => {
     fetchUsers(newPage)
@@ -818,7 +819,7 @@ export default function AdminUsersPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">User Management</h1>
+          <h1 className="text-2xl font-bold text-[var(--text-primary)]">Customer directory</h1>
           <p className="text-sm text-[var(--text-secondary)] mt-1">
             Manage platform users, roles, and access
           </p>
@@ -829,7 +830,7 @@ export default function AdminUsersPage() {
             className="btn btn-primary text-sm flex items-center gap-2 shrink-0 self-start sm:self-auto"
           >
             <Crown className="w-4 h-4" />
-            Promote Plan
+            Grant a plan
           </button>
         )}
       </div>

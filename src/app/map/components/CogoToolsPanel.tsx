@@ -2,7 +2,7 @@
 /**
  * CogoToolsPanel — Interactive COGO computation tools for surveyors
  *
- * Provides four SoK-compliant computation methods:
+ * Provides four planar computation methods in the declared project grid:
  * 1. Radiation — compute point from station + bearing + distance
  * 2. Bearing Intersection — intersect two rays from known stations
  * 3. Distance Intersection — intersect two circles (trilateration)
@@ -22,17 +22,18 @@ import { radiation } from '@/lib/engine/cogo'
 import { bearingIntersection } from '@/lib/engine/cogo'
 import { distanceIntersection } from '@/lib/engine/cogo'
 import { tienstraResection } from '@/lib/engine/cogo'
-import { bearingToString, parseFieldAngle } from '@/lib/engine/angles'
+import { bearingToString } from '@/lib/engine/angles'
+import { parseCogoBearing, type CogoBearingFormat } from '@/lib/engine/cogoBearingInput'
 import type { Point2D } from '@/lib/engine/types'
 import { logger } from '@/lib/logger'
 
 // ─── Shared Helpers ──────────────────────────────────────────────────────
 
-/** Parse bearing input — accepts DDD.MMSS, decimal degrees, or DMS string */
-function parseBearing(input: string): number | null {
-  const trimmed = input.trim()
-  if (!trimmed) return null
-  return parseFieldAngle(trimmed)
+const BearingFormatContext = React.createContext<CogoBearingFormat>('decimal')
+
+function parseFiniteInput(input: string): number {
+  const value = input.trim() ? Number(input) : NaN
+  return Number.isFinite(value) ? value : NaN
 }
 
 /** Format a computed point for display */
@@ -59,8 +60,8 @@ function Field({ label, value, onChange, placeholder, type = 'text' }: {
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="flex-1 px-2 py-1 text-xs font-mono bg-[var(--bg-card)] border border-[var(--border-color)] rounded
-                   focus:border-[#1B3A5C] focus:outline-none focus:ring-1 focus:ring-[#1B3A5C]/30
+        className="min-w-0 w-full flex-1 px-2 py-1 text-xs font-mono bg-[var(--bg-card)] border border-[var(--border-color)] rounded
+                   focus:border-[var(--accent)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)]
                    transition-colors"
       />
     </div>
@@ -74,8 +75,8 @@ function ComputeButton({ onClick, disabled }: { onClick: () => void; disabled?: 
       onClick={onClick}
       disabled={disabled}
       className="w-full py-1.5 text-xs font-semibold rounded-lg transition-colors
-                 bg-[#1B3A5C] text-[var(--text-primary)] hover:bg-[#142d49]
-                 disabled:bg-gray-300 disabled:text-[var(--text-muted)] disabled:cursor-not-allowed"
+                 bg-primary text-primary-foreground hover:opacity-90
+                 disabled:bg-[var(--bg-secondary)] disabled:text-[var(--text-muted)] disabled:cursor-not-allowed"
     >
       Compute
     </button>
@@ -105,6 +106,7 @@ const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
 // ─── Radiation Panel ─────────────────────────────────────────────────────
 
 function RadiationPanel({ onAddPoint }: { onAddPoint: (p: Point2D, label: string) => void }) {
+  const bearingFormat = React.useContext(BearingFormatContext)
   const [easting, setEasting] = useState('')
   const [northing, setNorthing] = useState('')
   const [bearing, setBearing] = useState('')
@@ -115,21 +117,21 @@ function RadiationPanel({ onAddPoint }: { onAddPoint: (p: Point2D, label: string
   const compute = useCallback(() => {
     setError('')
     setResult(null)
-    const e = parseFloat(easting)
-    const n = parseFloat(northing)
-    const b = parseBearing(bearing)
-    const d = parseFloat(distance)
+    const e = parseFiniteInput(easting)
+    const n = parseFiniteInput(northing)
+    const b = parseCogoBearing(bearing, bearingFormat)
+    const d = parseFiniteInput(distance)
 
     if (isNaN(e) || isNaN(n)) { setError('Invalid station coordinates'); return }
-    if (b === null) { setError('Invalid bearing (use DDD.MMSS or decimal)'); return }
+    if (b === null) { setError('Enter a valid bearing in the selected angle format.'); return }
     if (isNaN(d) || d <= 0) { setError('Distance must be positive'); return }
 
     const res = radiation({ easting: e, northing: n }, b, d)
     setResult({ point: res.point, bearing: res.bearing, distance: res.distance })
-  }, [easting, northing, bearing, distance])
+  }, [easting, northing, bearing, distance, bearingFormat])
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2.5" onChange={() => { setResult(null); setError('') }}>
       <div className="text-[10px] text-[var(--text-secondary)] leading-relaxed">
         Compute a new point from a known station, bearing (WCB), and distance.
       </div>
@@ -138,7 +140,7 @@ function RadiationPanel({ onAddPoint }: { onAddPoint: (p: Point2D, label: string
         <Field label="E" value={easting} onChange={setEasting} placeholder="e.g. 512345.678" />
         <Field label="N" value={northing} onChange={setNorthing} placeholder="e.g. 9834567.890" />
         <div className="text-[9px] text-[var(--text-secondary)] uppercase tracking-wider font-semibold pt-1">Observation</div>
-        <Field label="Brg" value={bearing} onChange={setBearing} placeholder="e.g. 47.2314 or 47.3861" />
+        <Field label="Brg" value={bearing} onChange={setBearing} placeholder={bearingFormat === 'decimal' ? 'e.g. 47.3861' : 'e.g. 47.2314'} />
         <Field label="Dist" value={distance} onChange={setDistance} placeholder="e.g. 125.450" type="number" />
       </div>
       <ComputeButton onClick={compute} />
@@ -146,14 +148,14 @@ function RadiationPanel({ onAddPoint }: { onAddPoint: (p: Point2D, label: string
       {result && (
         <ResultDisplay>
           <div className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider font-semibold">Computed Point</div>
-          <div className="text-xs font-mono text-[#1B3A5C]">{formatPoint(result.point)}</div>
+          <div className="text-xs font-mono text-[var(--text-primary)]">{formatPoint(result.point)}</div>
           <div className="text-[10px] text-[var(--text-muted)]">
             Bearing: {bearingToString(result.bearing)} &middot; Dist: {result.distance.toFixed(3)} m
           </div>
           <button
             onClick={() => onAddPoint(result.point, 'Rad')}
             className="flex items-center gap-1 mt-1 px-2 py-0.5 text-[10px] font-semibold
-                       bg-[#1B3A5C] text-[var(--text-primary)] rounded hover:bg-[#142d49] transition-colors"
+                       bg-primary text-primary-foreground rounded hover:opacity-90 transition-colors"
           >
             <Plus className="w-3 h-3" /> Add to Map
           </button>
@@ -166,6 +168,7 @@ function RadiationPanel({ onAddPoint }: { onAddPoint: (p: Point2D, label: string
 // ─── Bearing Intersection Panel ──────────────────────────────────────────
 
 function BearingIntersectionPanel({ onAddPoint }: { onAddPoint: (p: Point2D, label: string) => void }) {
+  const bearingFormat = React.useContext(BearingFormatContext)
   const [eA, setEA] = useState('')
   const [nA, setNA] = useState('')
   const [brgA, setBrgA] = useState('')
@@ -178,11 +181,11 @@ function BearingIntersectionPanel({ onAddPoint }: { onAddPoint: (p: Point2D, lab
   const compute = useCallback(() => {
     setError('')
     setResult(null)
-    const ea = parseFloat(eA), na = parseFloat(nA), ba = parseBearing(brgA)
-    const eb = parseFloat(eB), nb = parseFloat(nB), bb = parseBearing(brgB)
+    const ea = parseFiniteInput(eA), na = parseFiniteInput(nA), ba = parseCogoBearing(brgA, bearingFormat)
+    const eb = parseFiniteInput(eB), nb = parseFiniteInput(nB), bb = parseCogoBearing(brgB, bearingFormat)
 
     if ([ea, na, eb, nb].some(isNaN)) { setError('Invalid station coordinates'); return }
-    if (ba === null || bb === null) { setError('Invalid bearing (use DDD.MMSS or decimal)'); return }
+    if (ba === null || bb === null) { setError('Enter valid bearings in the selected angle format.'); return }
 
     const res = bearingIntersection(
       { easting: ea, northing: na }, ba,
@@ -190,10 +193,10 @@ function BearingIntersectionPanel({ onAddPoint }: { onAddPoint: (p: Point2D, lab
     )
     if (!res) { setError('Bearings are parallel — no intersection'); return }
     setResult({ point: res.point, distA: res.distanceFromA, distB: res.distanceFromB })
-  }, [eA, nA, brgA, eB, nB, brgB])
+  }, [eA, nA, brgA, eB, nB, brgB, bearingFormat])
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2.5" onChange={() => { setResult(null); setError('') }}>
       <div className="text-[10px] text-[var(--text-secondary)] leading-relaxed">
         Intersect two rays defined by station + bearing (WCB). Returns the intersection point.
       </div>
@@ -212,14 +215,14 @@ function BearingIntersectionPanel({ onAddPoint }: { onAddPoint: (p: Point2D, lab
       {result && (
         <ResultDisplay>
           <div className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider font-semibold">Intersection</div>
-          <div className="text-xs font-mono text-[#1B3A5C]">{formatPoint(result.point)}</div>
+          <div className="text-xs font-mono text-[var(--text-primary)]">{formatPoint(result.point)}</div>
           <div className="text-[10px] text-[var(--text-muted)]">
             Dist from A: {result.distA.toFixed(3)} m &middot; Dist from B: {result.distB.toFixed(3)} m
           </div>
           <button
             onClick={() => onAddPoint(result.point, 'Int')}
             className="flex items-center gap-1 mt-1 px-2 py-0.5 text-[10px] font-semibold
-                       bg-[#1B3A5C] text-[var(--text-primary)] rounded hover:bg-[#142d49] transition-colors"
+                       bg-primary text-primary-foreground rounded hover:opacity-90 transition-colors"
           >
             <Plus className="w-3 h-3" /> Add to Map
           </button>
@@ -245,8 +248,8 @@ function DistanceIntersectionPanel({ onAddPoint }: { onAddPoint: (p: Point2D, la
   const compute = useCallback(() => {
     setError('')
     setResult(null)
-    const ea = parseFloat(eA), na = parseFloat(nA), da = parseFloat(distA)
-    const eb = parseFloat(eB), nb = parseFloat(nB), db = parseFloat(distB)
+    const ea = parseFiniteInput(eA), na = parseFiniteInput(nA), da = parseFiniteInput(distA)
+    const eb = parseFiniteInput(eB), nb = parseFiniteInput(nB), db = parseFiniteInput(distB)
 
     if ([ea, na, da, eb, nb, db].some(isNaN)) { setError('Invalid inputs'); return }
     if (da <= 0 || db <= 0) { setError('Distances must be positive'); return }
@@ -262,7 +265,7 @@ function DistanceIntersectionPanel({ onAddPoint }: { onAddPoint: (p: Point2D, la
   const selected = result ? result[selectedIdx] : null
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2.5" onChange={() => { setResult(null); setError('') }}>
       <div className="text-[10px] text-[var(--text-secondary)] leading-relaxed">
         Intersect two circles (trilateration). Returns two possible points — select the correct one.
       </div>
@@ -288,7 +291,7 @@ function DistanceIntersectionPanel({ onAddPoint }: { onAddPoint: (p: Point2D, la
                 onClick={() => setSelectedIdx(idx)}
                 className={`flex-1 px-2 py-1 text-[10px] font-mono rounded border transition-colors ${
                   selectedIdx === idx
-                    ? 'border-[#1B3A5C] bg-[#1B3A5C] text-[var(--text-primary)]'
+                    ? 'border-primary bg-primary text-primary-foreground'
                     : 'border-[var(--border-color)] bg-[var(--bg-card)] text-[var(--text-muted)] hover:border-gray-300'
                 }`}
               >
@@ -300,7 +303,7 @@ function DistanceIntersectionPanel({ onAddPoint }: { onAddPoint: (p: Point2D, la
             <button
               onClick={() => onAddPoint(selected, 'DistInt')}
               className="flex items-center gap-1 mt-1 px-2 py-0.5 text-[10px] font-semibold
-                         bg-[#1B3A5C] text-[var(--text-primary)] rounded hover:bg-[#142d49] transition-colors"
+                         bg-primary text-primary-foreground rounded hover:opacity-90 transition-colors"
             >
               <Plus className="w-3 h-3" /> Add P{selectedIdx + 1} to Map
             </button>
@@ -314,6 +317,7 @@ function DistanceIntersectionPanel({ onAddPoint }: { onAddPoint: (p: Point2D, la
 // ─── Resection Panel ─────────────────────────────────────────────────────
 
 function ResectionPanel({ onAddPoint }: { onAddPoint: (p: Point2D, label: string) => void }) {
+  const bearingFormat = React.useContext(BearingFormatContext)
   const [e1, setE1] = useState(''), [n1, setN1] = useState('')
   const [e2, setE2] = useState(''), [n2, setN2] = useState('')
   const [e3, setE3] = useState(''), [n3, setN3] = useState('')
@@ -324,12 +328,12 @@ function ResectionPanel({ onAddPoint }: { onAddPoint: (p: Point2D, label: string
   const compute = useCallback(() => {
     setError('')
     setResult(null)
-    const pe1 = parseFloat(e1), pn1 = parseFloat(n1)
-    const pe2 = parseFloat(e2), pn2 = parseFloat(n2)
-    const pe3 = parseFloat(e3), pn3 = parseFloat(n3)
-    const ang12 = parseFloat(a12), ang23 = parseFloat(a23)
+    const pe1 = parseFiniteInput(e1), pn1 = parseFiniteInput(n1)
+    const pe2 = parseFiniteInput(e2), pn2 = parseFiniteInput(n2)
+    const pe3 = parseFiniteInput(e3), pn3 = parseFiniteInput(n3)
+    const ang12 = parseCogoBearing(a12, bearingFormat), ang23 = parseCogoBearing(a23, bearingFormat)
 
-    if ([pe1, pn1, pe2, pn2, pe3, pn3, ang12, ang23].some(isNaN)) {
+    if (ang12 === null || ang23 === null || [pe1, pn1, pe2, pn2, pe3, pn3].some(isNaN)) {
       setError('Invalid inputs'); return
     }
     if (ang12 <= 0 || ang23 <= 0 || (ang12 + ang23) >= 360) {
@@ -344,10 +348,10 @@ function ResectionPanel({ onAddPoint }: { onAddPoint: (p: Point2D, label: string
     )
     if (!res) { setError('Resection failed — check geometry'); return }
     setResult({ point: res.point, d1: res.distanceToP1, d2: res.distanceToP2, d3: res.distanceToP3 })
-  }, [e1, n1, e2, n2, e3, n3, a12, a23])
+  }, [e1, n1, e2, n2, e3, n3, a12, a23, bearingFormat])
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2.5" onChange={() => { setResult(null); setError('') }}>
       <div className="text-[10px] text-[var(--text-secondary)] leading-relaxed">
         Tienstra three-point resection. Angles measured at unknown station between rays to control points.
       </div>
@@ -362,15 +366,15 @@ function ResectionPanel({ onAddPoint }: { onAddPoint: (p: Point2D, label: string
         <Field label="E" value={e3} onChange={setE3} placeholder="512600.000" />
         <Field label="N" value={n3} onChange={setN3} placeholder="9834700.000" />
         <div className="text-[9px] text-[var(--text-secondary)] uppercase tracking-wider font-semibold pt-1">Observed Angles</div>
-        <Field label="∠12" value={a12} onChange={setA12} placeholder="e.g. 45.5000 (45°30')" />
-        <Field label="∠23" value={a23} onChange={setA23} placeholder="e.g. 52.1500 (52°15')" />
+        <Field label="∠12" value={a12} onChange={setA12} placeholder={bearingFormat === 'decimal' ? '45.5 = 45°30′' : '45.3000 = 45°30′'} />
+        <Field label="∠23" value={a23} onChange={setA23} placeholder={bearingFormat === 'decimal' ? '52.25 = 52°15′' : '52.1500 = 52°15′'} />
       </div>
       <ComputeButton onClick={compute} />
       {error && <div className="text-[10px] text-[var(--error)]">{error}</div>}
       {result && (
         <ResultDisplay>
           <div className="text-[10px] text-[var(--text-muted)] uppercase tracking-wider font-semibold">Resection Point</div>
-          <div className="text-xs font-mono text-[#1B3A5C]">{formatPoint(result.point)}</div>
+          <div className="text-xs font-mono text-[var(--text-primary)]">{formatPoint(result.point)}</div>
           <div className="text-[10px] text-[var(--text-muted)] space-y-0.5">
             <div>Dist to P1: {result.d1.toFixed(3)} m</div>
             <div>Dist to P2: {result.d2.toFixed(3)} m</div>
@@ -379,7 +383,7 @@ function ResectionPanel({ onAddPoint }: { onAddPoint: (p: Point2D, label: string
           <button
             onClick={() => onAddPoint(result.point, 'Res')}
             className="flex items-center gap-1 mt-1 px-2 py-0.5 text-[10px] font-semibold
-                       bg-[#1B3A5C] text-[var(--text-primary)] rounded hover:bg-[#142d49] transition-colors"
+                       bg-primary text-primary-foreground rounded hover:opacity-90 transition-colors"
           >
             <Plus className="w-3 h-3" /> Add to Map
           </button>
@@ -392,14 +396,20 @@ function ResectionPanel({ onAddPoint }: { onAddPoint: (p: Point2D, label: string
 // ─── Main CogoToolsPanel ─────────────────────────────────────────────────
 
 function CogoToolsPanelInner() {
-  const { mapInstance } = useMapContext()
+  const { mapInstance, currentSurveyCrs, setSaveMsg } = useMapContext()
   const [activeTab, setActiveTab] = useState<TabId>('radiation')
   const [expanded, setExpanded] = useState(true)
+  const [bearingFormat, setBearingFormat] = useState<CogoBearingFormat>('decimal')
 
   // ── Add computed point to map as a vector feature ──
   const handleAddPoint = useCallback(async (point: Point2D, labelPrefix: string) => {
     const map = mapInstance.current
     if (!map) return
+    if (!currentSurveyCrs) {
+      setSaveMsg('Set the project survey CRS before adding COGO coordinates to the map.')
+      setTimeout(() => setSaveMsg(''), 4000)
+      return
+    }
 
     try {
       const { default: Feature } = await import('ol/Feature')
@@ -411,10 +421,11 @@ function CogoToolsPanelInner() {
       const { default: Fill } = await import('ol/style/Fill')
       const { default: Stroke } = await import('ol/style/Stroke')
       const { transform } = await import('ol/proj')
-      const { SRID_21037, SRID_3857 } = await import('@/lib/map/projection')
+      const { SRID_3857 } = await import('@/lib/map/projection')
 
-      // Transform from EPSG:21037 to map projection (3857)
-      const coord3857 = transform([point.easting, point.northing], SRID_21037, SRID_3857)
+      // COGO values are in the selected project's survey grid.
+      const coord3857 = transform([point.easting, point.northing], currentSurveyCrs, SRID_3857)
+      if (!coord3857.every(Number.isFinite)) throw new Error('Invalid projected coordinate')
 
       const feature = new Feature({
         geometry: new Point(coord3857),
@@ -450,19 +461,19 @@ function CogoToolsPanelInner() {
       map.getView().animate({ center: coord3857, zoom: 17, duration: 500 })
     } catch (err) {
       logger.error('[CogoToolsPanel] Failed to add point to map:', { error: err })
+      setSaveMsg('Could not plot the result. Verify the coordinates and survey grid.')
     }
-  }, [mapInstance])
+  }, [mapInstance, currentSurveyCrs, setSaveMsg])
 
   return (
     <div
-      className="bg-[var(--bg-card)] rounded-lg shadow-lg border border-[var(--border-color)] select-none"
-      style={{ fontFamily: 'Calibri, sans-serif', width: 300 }}
+      className="min-w-0 w-full bg-[var(--bg-card)] rounded-lg shadow-lg border border-[var(--border-color)] select-none"
     >
       {/* ── Header ── */}
       <div className="flex items-center justify-between px-3 py-2 border-b border-[var(--border-color)]">
         <div className="flex items-center gap-2">
-          <Crosshair className="w-4 h-4 text-[#1B3A5C]" />
-          <span className="text-sm font-semibold text-[#1B3A5C]">
+          <Crosshair className="w-4 h-4 text-[var(--text-primary)]" />
+          <span className="text-sm font-semibold text-[var(--text-primary)]">
             COGO Tools
           </span>
         </div>
@@ -478,27 +489,41 @@ function CogoToolsPanelInner() {
       {expanded && (
         <>
           {/* ── Tab bar ── */}
-          <div className="flex border-b border-[var(--border-color)]">
+          <div className="grid grid-cols-2 border-b border-[var(--border-color)]">
             {TABS.map((tab) => (
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex-1 flex items-center justify-center gap-1 px-1 py-1.5 text-[9px] font-semibold
+                className={`min-h-10 min-w-0 flex items-center justify-center gap-1 px-1 py-1.5 text-[11px] font-semibold
                            transition-colors border-b-2 ${
                              activeTab === tab.id
-                               ? 'text-[#1B3A5C] border-[#1B3A5C] bg-[color-mix(in_srgb,var(--primary-blue)_10%,transparent)]/50'
+                               ? 'text-[var(--text-primary)] border-[var(--accent)] bg-[var(--accent-subtle)]'
                                : 'text-[var(--text-secondary)] border-transparent hover:text-[var(--text-muted)] hover:bg-[var(--bg-secondary)]'
                            }`}
                 title={tab.label}
               >
                 {tab.icon}
-                <span className="hidden sm:inline">{tab.label}</span>
+                <span>{tab.label}</span>
               </button>
             ))}
           </div>
 
+          <label className="block px-3 pt-2 text-xs text-[var(--text-secondary)]">
+            Angle format
+            <select aria-label="Angle format" value={bearingFormat}
+              onChange={event => setBearingFormat(event.target.value as CogoBearingFormat)}
+              className="mt-1 w-full rounded border border-[var(--border-color)] bg-[var(--bg-card)] p-2 text-xs">
+              <option value="decimal">Decimal degrees</option>
+              <option value="packed-dms">Field book DDD.MMSS</option>
+            </select>
+          </label>
+          {/* Changing notation clears inputs/results so old values cannot be reinterpreted. */}
+          <p className="px-3 pt-2 text-xs text-[var(--text-secondary)]">
+            {currentSurveyCrs ? 'Working grid: ' + currentSurveyCrs : 'Choose a survey grid to plot results.'} Plotted COGO results are map previews.
+          </p>
+          <BearingFormatContext.Provider value={bearingFormat} key={bearingFormat + ':' + (currentSurveyCrs ?? '')}>
           {/* ── Tab content ── */}
-          <div className="px-3 py-2.5 max-h-[60vh] overflow-y-auto">
+          <div className="px-3 py-2.5">
             {activeTab === 'radiation' && <RadiationPanel onAddPoint={handleAddPoint} />}
             {activeTab === 'bearing-int' && <BearingIntersectionPanel onAddPoint={handleAddPoint} />}
             {activeTab === 'distance-int' && <DistanceIntersectionPanel onAddPoint={handleAddPoint} />}
@@ -508,9 +533,10 @@ function CogoToolsPanelInner() {
           {/* ── Footer hint ── */}
           <div className="px-3 py-1.5 border-t border-[var(--border-color)] bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)]">
             <div className="text-[9px] text-[var(--text-secondary)]">
-              Bearings: DDD.MMSS (e.g. 47.2314 = 47° 23' 14") or decimal degrees
+              Grid bearings and planar distances. {bearingFormat === 'packed-dms' ? '47.2314 = 47° 23′ 14″.' : '47.5 = 47° 30′.'} Field accuracy and ground scale require separate evidence.
             </div>
           </div>
+          </BearingFormatContext.Provider>
         </>
       )}
     </div>

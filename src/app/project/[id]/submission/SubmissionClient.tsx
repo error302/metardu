@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useEffect } from 'react';
 import { logger } from '@/lib/logger';
-import { CheckCircle2 } from 'lucide-react'
+import { CheckCircle2, Sparkles, Archive, Loader2, Compass, ExternalLink } from 'lucide-react'
 import { z } from 'zod';
 import { createClient } from '@/lib/api-client/client';
 import { apiGet, apiPost, apiInvalidate, ApiError } from '@/lib/api/client';
@@ -78,10 +78,13 @@ interface SubmissionPackage {
 export default function SubmissionClient({ project, existingDocs, projectId }: Props) {
   const dbClient = createClient();
   const [previewPkg, setPreviewPkg] = useState<SubmissionPackage | null>(null);
-  // Statutory gate block state — when true, Generate buttons are disabled
-  // because the project would fail ArdhiSasa pre-flight. Lifted up from
-  // StatutoryGatePanel via the onResult callback.
-  const [gateBlocked, setGateBlocked] = useState(false);
+  // A result belongs to one project. Pending, unavailable or failed checks
+  // cannot reuse a previous project's permission to request generated files.
+  const [gateVerdict, setGateVerdict] = useState<{ projectId: string; passed: boolean } | null>(null);
+  const gateBlocked = gateVerdict?.projectId !== project.id || !gateVerdict.passed;
+  const handleGateResult = useCallback((result: { passed: boolean; summary: { block: number } } | null) => {
+    setGateVerdict(result ? { projectId: project.id, passed: result.passed && result.summary.block === 0 } : null);
+  }, [project.id]);
   const [docStates, setDocStates] = useState<Record<string, DocState>>(() => {
     const initial: Record<string, DocState> = {};
     getDocumentsForSurveyType(project.survey_type).forEach((doc) => {
@@ -131,7 +134,30 @@ export default function SubmissionClient({ project, existingDocs, projectId }: P
     loadPreview();
   }, [projectId]);
 
+  const handleAssemblePackage = useCallback(async () => {
+    if (gateBlocked) return;
+    setAssembling(true);
+    try {
+      const result = await apiPost(
+        '/api/submission/package',
+        packageResponseSchema,
+        { projectId: project.id },
+      );
+      if (result.downloadUrl) {
+        window.open(result.downloadUrl, '_blank');
+      }
+      // Invalidate preview cache
+      apiInvalidate(`/api/submission/preview?projectId=${project.id}`);
+    } catch (err) {
+      const errorMessage = err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Package generation failed';
+      alert(errorMessage);
+    } finally {
+      setAssembling(false);
+    }
+  }, [project.id, gateBlocked]);
+
   const generateDocument = useCallback(async (docId: string) => {
+    if (gateBlocked) return;
     setDocStates((prev) => ({
       ...prev,
       [docId]: { ...prev[docId], status: 'generating', progress: 10, error: undefined },
@@ -199,7 +225,7 @@ export default function SubmissionClient({ project, existingDocs, projectId }: P
         },
       }));
     }
-  }, [documents, project.id, dbClient]);
+  }, [documents, project.id, dbClient, gateBlocked]);
 
   const retryDocument = useCallback((docId: string) => {
     generateDocument(docId);
@@ -257,6 +283,58 @@ export default function SubmissionClient({ project, existingDocs, projectId }: P
              All documents ready for submission
           </p>
         )}
+
+        {/* 1-Click Complete Dossier Action Banner */}
+        <div className="mt-4 p-4 rounded-xl border border-[var(--accent,#f59e0b)]/30 bg-[var(--accent,#f59e0b)]/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div>
+            <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[var(--accent,#f59e0b)]" />
+              1-Click Statutory Submission Dossier (.ZIP)
+            </div>
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+              Instantly assembles all statutory documents: 9-sheet Excel workbook, Form No. 4 Deed Plan, Traverse & Area computation sheets, and Beacon CSV schedule.
+            </p>
+          </div>
+          <button
+            onClick={handleAssemblePackage}
+            disabled={assembling || gateBlocked}
+            className="px-5 py-2.5 rounded-lg bg-[var(--accent,#f59e0b)] text-black text-xs font-bold flex items-center gap-2 shrink-0 hover:brightness-110 disabled:opacity-50 transition-all shadow-md active:scale-95"
+          >
+            {assembling ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Assembling Dossier...
+              </>
+            ) : (
+              <>
+                <Archive className="w-4 h-4" />
+                Generate Complete Dossier (.ZIP)
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* Explicit retained-draft sharing; project IDs are private identifiers. */}
+        <div className="mt-3 p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div>
+            <div className="text-sm font-bold text-[var(--text-primary)] flex items-center gap-2">
+              <Compass className="w-4 h-4 text-emerald-400" />
+              Reviewed boundary draft sharing
+            </div>
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+              Review an exact retained geographic boundary draft before creating an expiring access link. Manage and revoke your existing grants in the sharing register.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <a
+              href={`/project/${project.id}/scheme/shares`}
+              className="px-3.5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Manage draft sharing</span>
+            </a>
+          </div>
+        </div>
       </div>
 
       {/* Statutory Validation Gate — pre-export compliance check.
@@ -267,7 +345,7 @@ export default function SubmissionClient({ project, existingDocs, projectId }: P
           disabled client-side when the gate is blocked. */}
       <StatutoryGatePanel
         projectId={project.id}
-        onResult={(result) => setGateBlocked(result ? result.summary.block > 0 : false)}
+        onResult={handleGateResult}
       />
 
       {documents.length === 0 ? (
@@ -411,33 +489,17 @@ export default function SubmissionClient({ project, existingDocs, projectId }: P
 
       {readyCount === totalCount && totalCount > 0 && (
         <div className="mt-8 p-4 bg-green-950/20 border border-green-800/40 rounded-lg">
-          <h3 className="font-semibold text-green-400">Submission Package Complete</h3>
+          <h3 className="font-semibold text-green-400">Submission files ready</h3>
           <p className="text-sm text-green-300 mt-1">
-            All {totalCount} documents are ready. You can now submit your survey package to the relevant authority.
+            All {totalCount} documents have been generated. Review their current evidence and obtain professional sign-off before filing.
           </p>
           <div className="mt-4 flex gap-3">
             <button
-              onClick={async () => {
-                try {
-                  const result = await apiPost(
-                    '/api/submission/package',
-                    packageResponseSchema,
-                    { projectId: project.id },
-                  );
-                  if (result.downloadUrl) {
-                    window.open(result.downloadUrl, '_blank');
-                  }
-                } catch (err) {
-                  if (err instanceof ApiError) {
-                    logger.error('Package download failed:', { message: err.message });
-                  } else {
-                    logger.error('Package download failed:', { error: err });
-                  }
-                }
-              }}
-              className="px-4 py-2 bg-green-600 text-white text-sm font-medium rounded hover:bg-green-700 transition"
+              onClick={handleAssemblePackage}
+              disabled={assembling || gateBlocked}
+              className="px-4 py-2 bg-green-600 text-white text-sm font-medium rounded hover:bg-green-700 disabled:opacity-50 transition"
             >
-              Download Full Package (ZIP)
+              Download Client-Ready Package (ZIP)
             </button>
           </div>
         </div>
@@ -456,12 +518,13 @@ export default function SubmissionClient({ project, existingDocs, projectId }: P
       )}
 
       <div className="mt-8 p-4 border border-orange-800/40 bg-orange-950/20 rounded-lg">
-        <h3 className="font-semibold text-orange-400">Generate Compliant Submission Package</h3>
+        <h3 className="font-semibold text-orange-400">Generate submission draft archive</h3>
         <p className="text-sm text-orange-300 mt-1">
           Generate a complete submission package with Form No. 4 DXF, computation workbook, and supporting documents.
         </p>
         <button
           onClick={async () => {
+            if (gateBlocked) return;
             setAssembling(true);
             try {
               // ponytail: binary download bypasses typed client (ZIP response with custom headers, not JSON)
@@ -507,7 +570,7 @@ export default function SubmissionClient({ project, existingDocs, projectId }: P
               setAssembling(false);
             }
           }}
-          disabled={assembling}
+          disabled={assembling || gateBlocked}
           className="mt-4 px-4 py-2 bg-orange-500 hover:bg-orange-600 disabled:opacity-50 text-white font-semibold rounded transition"
         >
           {assembling ? 'Generating Package...' : 'Generate Submission Package'}
@@ -540,7 +603,7 @@ export default function SubmissionClient({ project, existingDocs, projectId }: P
               Package generated: {packageResult.ref}
             </p>
             <p className="text-sm text-green-300 mt-1">
-              Your submission ZIP has downloaded. Submit to the Director of Surveys office.
+              Your draft ZIP has downloaded. Review the files and confirm current filing requirements before submission.
             </p>
           </div>
         )}

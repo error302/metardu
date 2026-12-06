@@ -3,14 +3,41 @@ import { getToken } from 'next-auth/jwt'
 import { rateLimit, RATE_LIMITS, getClientIdentifier } from '@/lib/security/rateLimit'
 import type { RateLimitCategory } from '@/lib/security/rateLimit'
 import { generateNonce, getCspHeaders } from '@/lib/security/csp'
-import { corsHeaders } from '@/lib/cors'
+import { corsHeaders, mcpCorsHeaders } from '@/lib/cors'
+import { safeRedirectPath } from '@/lib/auth/safeRedirect'
+
+// Next's middleware adapter requires absolute URLs. Use the configured public
+// origin in production, or the explicitly checked loopback Host in development;
+// never reflect an arbitrary Host or forwarded-host header into a redirect.
+function redirectWithinSite(request: NextRequest, path: string) {
+  let origin = new URL(request.url)
+  if (process.env.NODE_ENV === 'production' && process.env.NEXT_PUBLIC_APP_URL) {
+    origin = new URL(process.env.NEXT_PUBLIC_APP_URL)
+  } else if (process.env.NODE_ENV !== 'production') {
+    const host = request.headers.get('host')
+    const loopback = new Set(['localhost', '127.0.0.1', '[::1]'])
+    if (host && loopback.has(origin.hostname)) {
+      try {
+        const incoming = new URL(`${origin.protocol}//${host}`)
+        if (loopback.has(incoming.hostname) && incoming.host === host) origin = incoming
+      } catch { /* Keep the server origin for malformed headers. */ }
+    }
+  }
+  return NextResponse.redirect(new URL(path, origin), {
+    status: 307, headers: { 'Cache-Control': 'private, no-store' },
+  })
+}
 
 export async function middleware(request: NextRequest) {
   // AUDIT FIX (M9, 2026-07-02): Handle CORS preflight (OPTIONS) globally
   // so individual API routes don't need to. Returns 204 with CORS headers.
   if (request.method === 'OPTIONS' && request.nextUrl.pathname.startsWith('/api/')) {
     const origin = request.headers.get('origin')
-    const cors = corsHeaders(origin)
+    const isMcp = request.nextUrl.pathname === '/api/mcp'
+    if (isMcp && request.headers.get('access-control-request-method') !== 'POST') {
+      return new NextResponse(null, { status: 403 })
+    }
+    const cors = isMcp ? mcpCorsHeaders(origin) : corsHeaders(origin)
     if (Object.keys(cors).length === 0) {
       return new NextResponse(null, { status: 403 })
     }
@@ -23,7 +50,7 @@ export async function middleware(request: NextRequest) {
 
   // ─── Protected routes ───
   const protectedPaths = [
-    '/dashboard', '/project', '/fieldbook', '/deed-plan',
+    '/dashboard', '/project', '/fieldbook', '/deed-plan', '/schedule',
     '/tools/survey-report-builder', '/fieldguard', '/cadastra',
     '/minetwin', '/automator', '/hydrolive', '/usv',
     '/equipment', '/cpd', '/jobs',
@@ -50,10 +77,12 @@ export async function middleware(request: NextRequest) {
   )
 
   // ─── Public pages (accessible without auth) ───
-  // /subscription/success must be public so returning PayPal/Stripe users can access it
-  const publicPages = ['/subscription/success']
+  // /subscription/success must be public so returning payment provider users can access it
+  const publicPages = ['/subscription/success', '/organization/invitations/accept']
   const isPublicPage = publicPages.some(path =>
-    request.nextUrl.pathname.startsWith(path)
+    path === '/organization/invitations/accept'
+      ? request.nextUrl.pathname === path
+      : request.nextUrl.pathname.startsWith(path)
   )
 
   // TTFB: identity costs one JWT verification per request. It is only needed
@@ -71,14 +100,20 @@ export async function middleware(request: NextRequest) {
       })
     : null
 
-  const isAuthenticated = !!token?.email
+  // A session callback that detects a version mismatch persists this marker in
+  // the refreshed JWT cookie. Protected pages and user identity headers must
+  // honor it even though the edge runtime cannot query PostgreSQL itself.
+  const sessionRevoked = (token as { metarduSessionRevoked?: boolean } | null)?.metarduSessionRevoked === true
+  const isAuthenticated = !!token?.email && !sessionRevoked
   const userId = (token as { id?: string })?.id
 
   // Redirect unauthenticated users from protected pages (skip public pages)
   if (isProtected && !isAuthenticated && !isPublicPage) {
-    const loginUrl = new URL('/login', request.url)
-    loginUrl.searchParams.set('next', request.nextUrl.pathname)
-    return NextResponse.redirect(loginUrl)
+    const loginQuery = new URLSearchParams()
+    // Preserve checkout plans and provider selection across sign-in so an
+    // unauthenticated customer returns to the exact flow they started.
+    loginQuery.set('next', `${request.nextUrl.pathname}${request.nextUrl.search}`)
+    return redirectWithinSite(request, `/login?${loginQuery}`)
   }
 
   // Block non-admin users from admin-only routes
@@ -88,13 +123,16 @@ export async function middleware(request: NextRequest) {
     const adminRoles = ['super_admin', 'admin', 'org_admin']
 
     if (!userRole || !adminRoles.includes(userRole)) {
-      return NextResponse.redirect(new URL('/dashboard', request.url))
+      return redirectWithinSite(request, '/dashboard')
     }
   }
 
   // Redirect authenticated users away from login/register
-  if (isAuthRoute && isAuthenticated) {
-    return NextResponse.redirect(new URL('/dashboard', request.url))
+  const isPasswordRecovery = request.nextUrl.pathname === '/login' && request.nextUrl.searchParams.get('recovery') === '1'
+  if (isAuthRoute && isAuthenticated && !isPasswordRecovery) {
+    const destination = safeRedirectPath(request.nextUrl.searchParams.get('next')
+      || request.nextUrl.searchParams.get('redirectTo') || request.nextUrl.searchParams.get('callbackUrl'))
+    return redirectWithinSite(request, /^\/(login|register)(?:[/?#]|$)/.test(destination) ? '/dashboard' : destination)
   }
 
   // ─── CSRF Protection for state-changing API routes ───
@@ -104,7 +142,7 @@ export async function middleware(request: NextRequest) {
   const csrfExemptPaths = ['/api/webhooks/', '/api/public/']
   const isCsrfExempt = csrfExemptPaths.some(path =>
     request.nextUrl.pathname.startsWith(path)
-  )
+  ) || request.nextUrl.pathname === '/api/mcp'
 
   if (isStateChanging && !isCsrfExempt) {
     const origin = request.headers.get('origin')
@@ -160,7 +198,11 @@ export async function middleware(request: NextRequest) {
     let category: RateLimitCategory | null = 'api'
     const path = request.nextUrl.pathname
 
-    if (path.startsWith('/api/auth/')) {
+    if (path === '/api/mcp') {
+      // The MCP handler applies its own per-IP and per-user limits.
+      category = null
+    }
+    else if (path.startsWith('/api/auth/')) {
       // The auth budget exists to slow credential brute-force, which is
       // POST-only. NextAuth's discovery/session endpoints (session, csrf,
       // providers, signout, error, verify-request) are GETs the client fires
@@ -176,7 +218,9 @@ export async function middleware(request: NextRequest) {
 
     if (category) {
       const limits = RATE_LIMITS[category]
-      const result = await rateLimit(identifier, limits.max, limits.windowMs)
+      // Keep category budgets distinct: loading project data must not consume
+      // the much smaller credential allowance for the same surveyor/IP.
+      const result = await rateLimit(`middleware:${category}:${identifier}`, limits.max, limits.windowMs)
 
       if (!result.allowed) {
         // Compute seconds until the window resets.
@@ -195,6 +239,12 @@ export async function middleware(request: NextRequest) {
 
   // Add security headers to all responses
   const response = NextResponse.next()
+  // NOTE: Do NOT set `Cache-Control: no-transform` here. Next's bundled
+  // compression middleware and Cloudflare's edge both treat it as a prohibition
+  // on ANY content change, including gzip Content-Encoding, which silently
+  // served every HTML page uncompressed (~171 KB raw instead of ~30 KB gzip).
+  // Protection from Cloudflare HTML rewrites is handled by keeping Rocket
+  // Loader / Email Obfuscation disabled in the CF dashboard instead.
 
   // ─── API Versioning ──────────────────────────────────────────────────────
   // ByteByteGo audit fix: support /api/v1/* paths by rewriting to /api/*
@@ -244,7 +294,7 @@ export async function middleware(request: NextRequest) {
   // function checks the Origin against the allow-list internally.
   if (request.nextUrl.pathname.startsWith('/api/')) {
     const origin = request.headers.get('origin')
-    const cors = corsHeaders(origin)
+    const cors = request.nextUrl.pathname === '/api/mcp' ? mcpCorsHeaders(origin) : corsHeaders(origin)
     for (const [key, value] of Object.entries(cors)) {
       response.headers.set(key, value)
     }
@@ -268,6 +318,6 @@ export const config = {
   // /api/public/metrics — the H-13 metrics leak) received the LEAST header
   // protection. They now run through the normal middleware pipeline.
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|manifest.json|manifest.webmanifest|sw.js|robots.txt|sitemap.xml|api/webhooks/.*|api/public/health.*|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|woff|woff2|ttf|eot)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|manifest.json|manifest.webmanifest|sw.js|robots.txt|sitemap.xml|api/webhooks/.*|api/public/health.*|ws/collaboration$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|woff|woff2|ttf|eot)$).*)',
   ],
 }

@@ -299,7 +299,7 @@ export default function WorkingDiagramClient({ project, entries, projectId }: Pr
             <TraverseSVG data={data} width={520} height={460} />
             <div className="mt-2 flex gap-4 text-xs text-gray-500">
               <span>UTM Zone {project.utm_zone}{project.hemisphere}</span>
-              <span>{project.datum ?? 'Arc 1960'}</span>
+              <span>{project.datum ?? 'NOT DECLARED'}</span>
               {project.lr_number && <span>LR: {project.lr_number}</span>}
             </div>
           </div>
@@ -339,7 +339,7 @@ export default function WorkingDiagramClient({ project, entries, projectId }: Pr
               <p className="font-semibold text-gray-700 mb-2">Closure Summary</p>
               <div className="flex justify-between"><span className="text-gray-500">Misclosure</span><span className="font-medium">{data.misclosureMm.toFixed(1)} mm</span></div>
               <div className="flex justify-between"><span className="text-gray-500">Precision ratio</span><span className="font-medium">1:{data.precisionRatio.toLocaleString()}</span></div>
-              <div className="flex justify-between"><span className="text-gray-500">Min. standard</span><span className="text-gray-500">1:5000 (Cap 299)</span></div>
+              <div className="flex justify-between"><span className="text-gray-500">Screening target</span><span className="text-gray-500">1:5000 (configurable)</span></div>
               <div className="flex justify-between mt-1 pt-1 border-t border-gray-100">
                 <span className="font-medium">Status</span>
                 <span className={`font-bold ${data.closureStatus === 'PASS' ? 'text-green-600' : data.closureStatus === 'FAIL' ? 'text-red-600' : 'text-gray-400'}`}>{data.closureStatus}</span>

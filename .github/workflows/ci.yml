@@ -9,11 +9,15 @@
 
 name: CI
 
+env:
+  PUPPETEER_SKIP_DOWNLOAD: 'true'
+  PUPPETEER_EXECUTABLE_PATH: /usr/bin/google-chrome
+
 on:
   push:
-    branches: [main]
+    branches: [main, 'codex/**']
   pull_request:
-    branches: [main]
+    branches: [main, 'codex/**']
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -28,10 +32,87 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
       - run: npm ci --legacy-peer-deps
-      - run: npx tsc --noEmit
+      - name: Verify installed PDF native runtime and missing-binding rejection
+        run: node --test tests/pdf-native-runtime.test.mjs
+      - name: Restore TypeScript incremental cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            tsconfig.tsbuildinfo
+            tsconfig.tests.tsbuildinfo
+          key: ${{ runner.os }}-tsbuildinfo-${{ hashFiles('package-lock.json', 'tsconfig.json', 'tsconfig.tests.json') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-tsbuildinfo-${{ hashFiles('package-lock.json', 'tsconfig.json', 'tsconfig.tests.json') }}-
+      - run: npm run typecheck
+      - name: Verify validation resource bounds and retained v3 wire/archive compatibility
+        run: node --test tests/zod-migration-contract.test.mjs
+      - name: Verify computation PDF wrapping and retained evidence
+        run: node --test tests/export-pdf-layout.test.mjs
+      - name: Verify PDF parser through the Next Webpack compiler
+        run: node scripts/verify-pdf-parser-webpack.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pdf-parser-webpack-evidence
+          path: test-results/runtime-database/pdf-webpack.json
+      - name: Verify 3D parser through the Next Webpack compiler
+        run: node scripts/verify-model-parser-webpack.mjs
+      - name: Verify actual PDF page geometry and offline rendering
+        run: node --test tests/native-pdf-output.test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-pdf-output-evidence
+          path: |
+            test-results/native-pdf-output/result.json
+            test-results/native-pdf-output/*.pdf
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: model-parser-webpack-evidence
+          path: test-results/runtime-database/model-webpack.json
+
+  design-revisions:
+    name: Project Design and Set-out PostgreSQL Regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      revision-postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: metardu_revision_verify
+          POSTGRES_USER: revision_verify
+          POSTGRES_PASSWORD: local_revision_verify_only
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U revision_verify -d metardu_revision_verify"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci --legacy-peer-deps
+      - run: node scripts/verify-design-revisions.mjs --ci
+      - name: Verify atomic deliverable registration and concurrent exports
+        run: node scripts/verify-deliverable-register.mjs green --ci
+      - name: Verify atomic corridor versions and competing first writes
+        run: node scripts/verify-corridor-networks.mjs green --ci
+      - uses: actions/upload-artifact@v4
+        with:
+          name: design-revision-postgres-evidence
+          path: |
+            test-results/design-revisions/result.json
+            test-results/design-revisions/synthetic-project-cut-sheet.html
+            test-results/design-revisions/synthetic-setout-history.csv
+            test-results/deliverable-register/green.json
+            test-results/corridor-networks/green.json
 
   # GNSS compute worker tests (audit C9 "make it work", 2026-08-31): the
   # SPP engine is real mathematics — parsers validated against georinex
@@ -39,10 +120,12 @@ jobs:
   # cross-validated against IGS final SP3 orbits, and the solver proven by
   # noise-free closed-loop recovery (<1 mm). Network-dependent ephemeris
   # download tests are opt-in (--run-network) and skipped here so the gate
-  # never depends on public mirrors being up.
+  # never depends on ephemeris mirrors being up. The separate native RTKLIB
+  # acceptance suite uses pinned repository fixtures and fails if the CLI is
+  # missing; FIX/FLOAT and configuration rejection must execute without mocks.
   python-worker:
-    name: Python Worker (GNSS SPP engine)
-    runs-on: ubuntu-latest
+    name: Python Worker (GNSS and LAS/LAZ)
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -50,24 +133,32 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install worker test deps
-        run: pip install pytest numpy requests
-      - name: Run GNSS processor test suite
+        run: pip install pytest numpy requests 'httpx>=0.27.0,<1.0' 'fastapi>=0.104.0' 'pydantic>=2.0.0' 'laspy[lazrs]>=2.7.0,<3.0' 'pyproj>=3.6.0,<4.0'
+      - name: Install native RTKLIB CLI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rtklib
+          command -v rnx2rtkp
+      - name: Run survey worker test suite
         working-directory: python_worker
         run: python -m pytest tests/ -v
+      - name: Run native baseline acceptance without mocks
+        working-directory: python_worker
+        run: python -B -m unittest discover -s native_tests -v
 
   lint:
     name: ESLint
     runs-on: ubuntu-latest
-    # Two full eslint passes run here (a11y-audit + warning-ratchet) on top of
-    # the changed-files gate — 15 min gives both comfortable headroom.
-    timeout-minutes: 15
+    # Keep changed-file checks and the complete bounded-process scan blocking.
+    # Allow cold TypeScript program startup without raising memory limits.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0  # Need base branch for diff-based ratchet
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
       - run: npm ci --legacy-peer-deps
       # AUDIT FIX (2026-07-05): Reworked the lint gate.
@@ -139,20 +230,22 @@ jobs:
     # case) fails the commit's OWN run at the earliest point. ci.yml cancels
     # in-flight runs on rapid pushes (cancel-in-progress), which could
     # otherwise supersede the ESLint job before it reaches the ratchet step
-    # and push the failure to the next run. ~2 min (checkout + npm ci + one
-    # eslint pass), parallel to the other early jobs. The same ratchet still
+    # and push the failure to the next run. The complete bounded-process scan
+    # runs parallel to the other early jobs. The same ratchet still
     # runs inside the ESLint job (with --write-audit); this job is the
     # earliest, independent verdict.
     name: Lint Ratchet (fail-fast)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
       - run: npm ci --legacy-peer-deps
+      - name: Verify isolated lint equivalence and exact file coverage
+        run: node --test tests/lint-batches.test.mjs
       - name: Whole-repo lint ratchets (blocking, per-rule baselines)
         run: node scripts/lint-ratchets.mjs --report
 
@@ -172,9 +265,15 @@ jobs:
           fetch-depth: 0  # base ref (origin/<base> on PRs, event.before on pushes) must exist locally
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
       - name: API row-typing gate (blocking, no untyped queries in touched routes)
         run: node scripts/api-row-sweep.mjs --check --paths-from-changed
+      - name: Verify pre-push ref selection and failure propagation
+        run: node --test tests/pre-push-range.test.mjs
+      - name: Verify upload source tracking and private data exclusions
+        run: node --test tests/upload-route-tracking.test.mjs
+      - name: Verify mobile build source preservation
+        run: node --test tests/mobile-build-preservation.test.mjs
 
   build:
     name: Production Build
@@ -187,9 +286,25 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
       - run: npm ci --legacy-peer-deps
+      - name: Restore Next.js build cache
+        uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: ${{ runner.os }}-next-cache-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-next-cache-${{ hashFiles('package-lock.json') }}-
+      - name: Restore TypeScript incremental cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            tsconfig.tsbuildinfo
+            tsconfig.tests.tsbuildinfo
+          key: ${{ runner.os }}-tsbuildinfo-${{ hashFiles('package-lock.json', 'tsconfig.json', 'tsconfig.tests.json') }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-tsbuildinfo-${{ hashFiles('package-lock.json', 'tsconfig.json', 'tsconfig.tests.json') }}-
       - name: Build Next.js (production)
         env:
           # Skip Sentry + GCS upload during CI build — they're not needed
@@ -225,7 +340,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
       - run: npm ci --legacy-peer-deps
       - name: Verify all locale files parse and cover English keys
@@ -234,12 +349,15 @@ jobs:
   test:
     name: Jest Tests
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # At 68d77258, 613 suites passed before the 25-minute timeout; the
+    # current inventory has 763 suites. Retain two workers and every coverage
+    # threshold while allowing the complete bounded run to finish.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
       - run: npm ci --legacy-peer-deps
       # AUDIT FIX (2026-07-05): Was `npx jest --silent --passWithNoTests`
@@ -254,11 +372,14 @@ jobs:
       # P2-7 (2026-07-24): Removed --passWithNoTests. METARDU has 132+ test
       # suites — if Jest finds zero tests, that's a configuration error
       # that should fail the build, not silently pass.
-      - run: npx jest --silent --coverage --coverageReporters=text-summary
+      - name: Native self-contained 3D parser integrity
+        run: node --test tests/parser-3d-integrity.test.mjs
+      - run: npx jest --maxWorkers=2 --silent --coverage --coverageReporters=text-summary
 
   e2e:
     name: "E2E Tests (shard ${{ matrix.shard }}/${{ strategy.job-total }})"
-    runs-on: ubuntu-latest
+    # Playwright 1.59 does not support the ubuntu-26.04 runner selected by latest.
+    runs-on: ubuntu-24.04
     services:
       postgres:
         # postgis/postgis (not plain postgres): migration 000_canonical_schema.sql
@@ -316,15 +437,8 @@ jobs:
         include:
           - shard: 1
             specs: 'e2e/navigation-pages.spec.ts'
-            # NAV_WORKERS (2026-08-13): the 47 route loads are lazy
-            # dev-server cold compiles; measured 8-way concurrent
-            # compiles finish in ~36% of serial (17.4s -> 6.3s for 8
-            # routes). With workers:1 the tests ran serially, so the
-            # compiles never overlapped. 8 workers spread the parallel
-            # describes in navigation-pages.spec.ts and let the dev
-            # compiler pipeline them. Other shards stay at 1 (their
-            # tests are DB/flow-heavy, not compile-heavy).
-            workers: 8
+            # Bound simultaneous cold route compiles after observed resets.
+            workers: 2
           - shard: 2
             specs: 'e2e/project-crud.spec.ts e2e/login.spec.ts'
             workers: 1
@@ -338,7 +452,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
       - run: npm ci --legacy-peer-deps
       # E2E_DB_SCHEMA (2026-08-12): the Postgres service container starts
@@ -357,6 +471,46 @@ jobs:
         run: npm run migrate
         env:
           DATABASE_URL: 'postgresql://ci:ci@127.0.0.1:5432/metardu_e2e'
+      - name: Provision and verify the restricted runtime database login
+        run: node scripts/provision-runtime-db-role.mjs
+        env:
+          NODE_ENV: production
+          MIGRATION_DB_HOST: 127.0.0.1
+          MIGRATION_DB_PORT: '5432'
+          MIGRATION_DB_NAME: metardu_e2e
+          MIGRATION_DB_USER: ci
+          MIGRATION_DB_PASSWORD: ci
+          APP_DB_HOST: 127.0.0.1
+          APP_DB_PORT: '5432'
+          APP_DB_NAME: metardu_e2e
+          APP_DB_USER: ci_app
+          APP_DB_PASSWORD: local_ci_runtime_only
+      - name: Verify firm project role revocation against PostgreSQL RLS
+        run: node scripts/verify-organization-project-rls.mjs
+        env:
+          DATABASE_URL: 'postgresql://ci:ci@127.0.0.1:5432/metardu_e2e'
+          RUNTIME_DB_ROLE: ci_app
+      - name: Verify reused pool isolation and legacy audit upgrades
+        run: |
+          node scripts/verify-runtime-pool-isolation.mjs
+          node scripts/verify-query-context.mjs
+          node scripts/verify-surface-runtime.mjs
+          node scripts/verify-qa-runtime.mjs
+          node scripts/verify-beacon-reestablishment.mjs
+          node scripts/verify-beacon-registry.mjs
+          node scripts/verify-public-control.mjs
+          node scripts/verify-field-control-checks.mjs
+          node scripts/verify-benchmark-catalogue.mjs
+          node scripts/verify-account-suspension.mjs
+          CHATGPT_TEST_POSTGRES=1 node node_modules/jest/bin/jest.js tests/chatgpt/postgres.test.ts --runInBand --silent
+          node scripts/verify-fieldbook-audit-upgrade.mjs
+        env:
+          TEST_ADMIN_DATABASE_URL: 'postgresql://ci:ci@127.0.0.1:5432/metardu_e2e'
+          TEST_RUNTIME_DATABASE_URL: 'postgresql://ci_app:local_ci_runtime_only@127.0.0.1:5432/metardu_e2e'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-database-evidence-${{ matrix.shard }}
+          path: test-results/runtime-database/*.json
       - name: Seed E2E test user
         run: node scripts/seed-e2e-user.mjs
         env:
@@ -393,13 +547,15 @@ jobs:
           GOOGLE_CLIENT_SECRET: 'e2e-google-client-secret'
           AZURE_AD_CLIENT_ID: 'e2e-azure-client-id'
           AZURE_AD_CLIENT_SECRET: 'e2e-azure-client-secret'
-        run: npx playwright test --reporter=list --workers=${{ matrix.workers }} ${{ matrix.specs }}
+        run: npx playwright test --reporter=list,html --workers=${{ matrix.workers }} ${{ matrix.specs }}
       - name: Upload shard report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report-shard-${{ matrix.shard }}
-          path: playwright-report/
+          path: |
+            e2e-results/
+            test-results/
           retention-days: 7
 
   e2e-report:
@@ -428,7 +584,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
       - run: npm ci --legacy-peer-deps
       # AUDIT FIX (2026-08-03): The static export can only contain pages that
@@ -447,12 +603,25 @@ jobs:
     name: Security Audit
     runs-on: ubuntu-latest
     timeout-minutes: 3
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
-      # AUDIT FIX (C10, 2026-07-02): Removed `|| true` — critical
-      # vulnerabilities now block the build. Use `--omit=dev` to audit
-      # only production deps (matches `--production` semantics).
-      - run: npm audit --audit-level=critical --omit=dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Runtime high/critical advisories and all critical build/test
+      # advisories block CI. Retain both complete reports for review.
+      - run: node scripts/dependency-audit.mjs
+      - name: Security, migration immutability & bug invariant gate
+        run: node scripts/security-and-bug-gate.mjs
+      - name: Release, migration drift, worker artifact & recovery script gates
+        run: node --test tests/migration-logic-isolation.test.mjs tests/release-plan.test.mjs tests/release-build-retry.test.mjs tests/survey-upgrade.test.mjs tests/workflow-upgrade.test.mjs tests/release-row-snapshot.test.mjs scripts/worker-runtime-contract.test.mjs tests/recovery-scripts.test.mjs tests/legacy-migration-entrypoint.test.mjs tests/schedule-release-contract.test.mjs tests/availability-contract.test.mjs tests/working-tree-recovery-proof.test.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-security-reports
+          path: test-results/dependency-security/*-audit.json
 
   axe-sweep:
     # A11Y GATE (2026-08-04): axe-core WCAG sweep across every /tools/* page.
@@ -469,13 +638,14 @@ jobs:
     # them would make them auth-failed and fail the gate every run. Wire a
     # DB-backed job for them if/when a service container is added.
     name: Axe-core WCAG Sweep
-    runs-on: ubuntu-latest
+    # Playwright 1.59 does not support the ubuntu-26.04 runner selected by latest.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
       - run: npm ci --legacy-peer-deps
       - name: Install Playwright chromium
@@ -509,7 +679,7 @@ jobs:
       - name: Run axe-core WCAG sweep (blocking — fails on any violation)
         env:
           AXE_SCAN_PORT: '3100'
-        run: node scripts/axe-gnss-scan.mjs --ci --fail-on minor --no-baseline --exclude fieldbook,admin,survey-report-builder,portfolio,progress-monitor,regulatory-checklist --concurrency 6
+        run: node scripts/axe-gnss-scan.mjs --ci --fail-on minor --no-baseline --exclude fieldbook,admin,survey-report-builder,portfolio,progress-monitor,regulatory-checklist --concurrency 2
       - name: Upload axe report
         if: always()
         uses: actions/upload-artifact@v4

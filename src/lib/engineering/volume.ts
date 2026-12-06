@@ -1,3 +1,9 @@
+import { crossSectionVolume as computeCrossSectionVolume, superelevationCalc as computeSuperelevation,
+  type SuperelevationInput, type SuperelevationResult } from './compute'
+
+export type { SuperelevationInput, SuperelevationResult } from './compute'
+export type SuperelevationCalcResult = SuperelevationResult
+
 export interface CrossSection {
   station: number
   offsetLeft: number
@@ -21,66 +27,14 @@ export interface VolumeResult {
   method: string
 }
 
-export interface SuperelevationInput {
-  R: number
-  V: number
-  eMax: number
-}
-
-export interface SuperelevationResult {
-  eRequired: number
-  eRequiredPercent: number
-  minTransitionLength: number
-  tangentialRunout: number
-  totalTransition: number
-}
-
-export interface SuperelevationCalcResult extends SuperelevationResult {
-  A: number
-  L1: number
-  L2: number
-  BVC: number
-  EVC: number
-}
-
 export function calculateVolumes(input: VolumeInput): VolumeResult {
-  const { areas, stationInterval, method } = input
-
-  if (areas.length < 2) {
-    throw new Error('At least 2 cross-sections required')
-  }
-
-  const volumes: number[] = []
-  let totalCut = 0
-  let totalFill = 0
-
-  for (let i = 1; i < areas.length; i++) {
-    const a1 = areas[i - 1]
-    const a2 = areas[i]
-    let segmentVolume: number
-
-    if (method === 'prismoidal' && i > 1) {
-      const a3 = areas[i - 2]
-      segmentVolume = ((a1 + 4 * a2 + a3) / 6) * stationInterval
-    } else {
-      segmentVolume = ((a1 + a2) / 2) * stationInterval
-    }
-
-    if (segmentVolume > 0) {
-      totalCut += segmentVolume
-    } else {
-      totalFill += Math.abs(segmentVolume)
-    }
-
-    volumes.push(segmentVolume)
-  }
-
+  const result = computeCrossSectionVolume(input)
   return {
-    totalCutVolume: totalCut,
-    totalFillVolume: totalFill,
-    netVolume: totalCut - totalFill,
-    volumesByStation: volumes,
-    method
+    totalCutVolume: result.totalCut,
+    totalFillVolume: result.totalFill,
+    netVolume: result.netVolume,
+    volumesByStation: result.volumeTable.slice(1).map(row => row.cutVolume - row.fillVolume),
+    method: result.method,
   }
 }
 
@@ -92,38 +46,15 @@ export function crossSectionVolume(input: {
   return calculateVolumes(input)
 }
 
+/** Historical entry points share the strict declared-criteria contract.
+ * No BVC/EVC, spiral lengths or absolute station origin can be inferred here.
+ */
 export function calculateSuperelevation(input: SuperelevationInput): SuperelevationCalcResult {
-  const { R, V, eMax } = input
-
-  const eRequired = (V * V) / (225 * R) - 0.01
-  const eRequiredPercent = eRequired * 100
-
-  const minTransitionLength = Math.max(0.6 * (V * V) / R, 30)
-  const tangentialRunout = (eMax * V * 1000) / (47 * 3.6)
-  const totalTransition = minTransitionLength + tangentialRunout
-
-  const L1 = minTransitionLength
-  const L2 = minTransitionLength
-  const A = Math.sqrt(minTransitionLength * R)
-  const BVC = 0
-  const EVC = L1 + L2
-
-  return {
-    eRequired,
-    eRequiredPercent,
-    minTransitionLength,
-    tangentialRunout,
-    totalTransition,
-    A,
-    L1,
-    L2,
-    BVC,
-    EVC
-  }
+  return computeSuperelevation(input)
 }
 
 export function superelevationCalc(input: SuperelevationInput): SuperelevationCalcResult {
-  return calculateSuperelevation(input)
+  return computeSuperelevation(input)
 }
 
 export function massHaulDiagram(input: {

@@ -9,6 +9,7 @@ import {
   CheckCircle, XCircle, RefreshCw, ShieldCheck, Check, Copy
 } from 'lucide-react'
 import { MobilePaymentCard } from '@/components/admin/MobileCards'
+import { formatPaymentAmount, type PaymentCurrencyTotal } from '@/lib/admin/paymentCurrency'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -36,6 +37,7 @@ interface TillClaim {
   currency: string
   mpesaCode: string
   planId: string
+  seatCount?: number
   phoneNumber: string
   tillNumber: string
   submittedAt: string
@@ -53,9 +55,8 @@ interface PaymentsResponse {
   payments: PaymentRecord[]
   pagination: Pagination
   summary: {
-    totalRevenue: number
-    thisMonth: number
-    pendingPayouts: number
+    totalRevenueByCurrency: PaymentCurrencyTotal[]
+    thisMonthByCurrency: PaymentCurrencyTotal[]
   }
 }
 
@@ -73,13 +74,18 @@ function formatDate(dateStr: string): string {
   })
 }
 
-function formatCurrency(amount: number): string {
-  return new Intl.NumberFormat('en-KE', {
-    style: 'currency',
-    currency: 'KES',
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(amount)
+function CurrencyBreakdown({ totals }: { totals: readonly PaymentCurrencyTotal[] }) {
+  if (totals.length === 0) {
+    return <span className="text-base">No completed transactions</span>
+  }
+
+  return (
+    <div className="flex flex-wrap gap-x-3 gap-y-1 text-base leading-6">
+      {totals.map(({ currency, total }) => (
+        <span key={currency} className="whitespace-nowrap">{formatPaymentAmount(total, currency)}</span>
+      ))}
+    </div>
+  )
 }
 
 function statusBadgeClass(status: string): string {
@@ -108,11 +114,10 @@ function StatCard({
   label,
   value,
   subValue,
-  color = 'var(--accent)',
 }: {
   icon: React.ComponentType<{ className?: string }>
   label: string
-  value: string | number
+  value: React.ReactNode
   subValue?: string
   color?: string
 }) {
@@ -121,13 +126,13 @@ function StatCard({
       <div className="flex items-center justify-between">
         <div
           className="w-10 h-10 rounded-lg flex items-center justify-center"
-          style={{ backgroundColor: `${color}15` }}
+          style={{ backgroundColor: 'color-mix(in srgb, var(--accent) 10%, transparent)' }}
         >
-          <span style={{ color }}><Icon className="w-5 h-5" /></span>
+          <span className="text-[var(--accent)]"><Icon className="w-5 h-5" /></span>
         </div>
       </div>
       <div>
-        <p className="text-2xl font-bold text-[var(--text-primary)]">{value}</p>
+        <div className="text-2xl font-bold text-[var(--text-primary)]">{value}</div>
         {subValue && (
           <p className="text-xs text-[var(--text-muted)] mt-0.5">{subValue}</p>
         )}
@@ -160,9 +165,17 @@ export default function AdminPaymentsPage() {
     totalPages: 0,
     hasMore: false,
   })
-  const [summary, setSummary] = useState({ totalRevenue: 0, thisMonth: 0, pendingPayouts: 0 })
+  const [summary, setSummary] = useState<PaymentsResponse['summary']>({
+    totalRevenueByCurrency: [],
+    thisMonthByCurrency: [],
+  })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const tab = new URLSearchParams(window.location.search).get('tab')
+    setActiveTab(tab === 'till-claims' ? 'till-claims' : 'history')
+  }, [])
 
   const fetchPayments = useCallback(
     async (page = 1) => {
@@ -242,12 +255,12 @@ export default function AdminPaymentsPage() {
         throw new Error(data.error || 'Failed to approve claim')
       }
 
-      setActionSuccessMsg('Payment approved! Subscription activated and receipt emailed.')
+      setActionSuccessMsg('Payment approved and subscription activated. Receipt delivery is handled separately.')
       setTimeout(() => setActionSuccessMsg(null), 4000)
       fetchTillClaims()
       fetchPayments(pagination.page)
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to approve claim')
+      setError(err instanceof Error ? err.message : 'Failed to approve claim')
     } finally {
       setActionLoadingId(null)
     }
@@ -262,7 +275,7 @@ export default function AdminPaymentsPage() {
       const res = await fetch('/api/admin/payments/till-claims', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ paymentId: claimId, action: 'reject', reason }),
+        body: JSON.stringify({ paymentId: claimId, action: 'reject', ...(reason.trim() ? { reason: reason.trim() } : {}) }),
       })
 
       if (!res.ok) {
@@ -275,7 +288,7 @@ export default function AdminPaymentsPage() {
       fetchTillClaims()
       fetchPayments(pagination.page)
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to reject claim')
+      setError(err instanceof Error ? err.message : 'Failed to reject claim')
     } finally {
       setActionLoadingId(null)
     }
@@ -305,7 +318,7 @@ export default function AdminPaymentsPage() {
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">Payments &amp; Till Hub</h1>
+          <h1 className="text-2xl font-bold text-[var(--text-primary)]">Payment ledger &amp; claim review</h1>
           <p className="text-sm text-[var(--text-secondary)] mt-1">
             Track revenue, verify M-Pesa Buy Goods Till claims, and manage transactions
           </p>
@@ -360,14 +373,15 @@ export default function AdminPaymentsPage() {
         <StatCard
           icon={DollarSign}
           label="Total Revenue"
-          value={formatCurrency(summary.totalRevenue)}
+          value={<CurrencyBreakdown totals={summary.totalRevenueByCurrency} />}
+          subValue="Grouped by original transaction currency; no conversion applied"
           color="#4ade80"
         />
         <StatCard
           icon={CreditCard}
           label="This Month"
-          value={formatCurrency(summary.thisMonth)}
-          subValue="Completed transactions"
+          value={<CurrencyBreakdown totals={summary.thisMonthByCurrency} />}
+          subValue="Completed transactions · grouped by currency"
           color="#60a5fa"
         />
         <StatCard
@@ -456,7 +470,7 @@ export default function AdminPaymentsPage() {
                           </div>
                         </td>
                         <td className="table-cell font-mono font-medium">
-                          {formatCurrency(payment.amount)}
+                          {formatPaymentAmount(payment.amount, payment.currency)}
                         </td>
                         <td className="table-cell">
                           <span className="capitalize">{payment.planId || 'N/A'}</span>
@@ -573,7 +587,7 @@ export default function AdminPaymentsPage() {
                         Pending Review
                       </span>
                       <span className="px-2 py-0.5 text-[10px] font-bold bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 rounded-full uppercase">
-                        {claim.planId} Plan
+                        {claim.planId} Plan{claim.seatCount ? ` · ${claim.seatCount} seats` : ''}
                       </span>
                     </div>
 
@@ -592,7 +606,7 @@ export default function AdminPaymentsPage() {
                     <div className="text-right mr-2">
                       <div className="text-xs text-[var(--text-muted)]">Claimed Amount</div>
                       <div className="text-lg font-bold text-emerald-400 font-mono">
-                        KSh {claim.amount.toLocaleString()}
+                        {formatPaymentAmount(claim.amount, claim.currency)}
                       </div>
                     </div>
 

@@ -1,328 +1,450 @@
 'use client';
-import { useState, useEffect, useRef } from 'react'
+
+import { useEffect, useMemo, useState } from 'react'
 import { ModernPricingPage, PricingCardProps } from '@/components/ui/animated-glassy-pricing'
-import { PLAN_CATALOG, getPlanPrice, type CurrencyCode } from '@/lib/subscription/catalog'
-import { MpesaCheckoutModal } from '@/components/pricing/MpesaCheckoutModal'
-import { getMpesaTillNumber } from '@/lib/payments/mpesaConfig'
-import { Smartphone, CreditCard } from 'lucide-react'
-import { logger } from '@/lib/logger'
+import {
+  PLAN_CATALOG,
+  SUPPORTED_CURRENCIES,
+  getPlanPrice,
+  getTotalPrice,
+  getPerSeatPrice,
+  type CurrencyCode,
+  type PlanId,
+} from '@/lib/subscription/catalog'
+import { MAX_SELF_SERVE_SEATS } from '@/lib/subscription/seatSelection'
+import {
+  COUNTRY_OPTIONS,
+  detectRegionFromLocale,
+  formatMoney,
+  getCountryOption,
+  inspectPaymentEligibility,
+  type RegionalPaymentMethod,
+} from '@/lib/payments/regionalCheckout'
+import type { PaymentUnavailableReason } from '@/lib/payments/eligibility'
+import { Smartphone } from 'lucide-react'
 
-// Minimal typed surface for the PayPal v6 SDK global (window.paypal)
-interface PayPalV6PaymentSession {
-  start(opts: { presentationMode: string }, createOrder: () => Promise<{ orderId: string }>): Promise<void>
-}
-interface PayPalV6SDKInstance {
-  createPayPalOneTimePaymentSession(options: {
-    onApprove: (data: { orderId: string }) => void
-    onCancel: (data: unknown) => void
-    onError: (error: unknown) => void
-  }): PayPalV6PaymentSession
-}
-interface PayPalV6SDK {
-  createInstance(config: { clientId: string; components: string[]; pageType: string; currency: CurrencyCode }): Promise<PayPalV6SDKInstance>
-}
+const SELF_SERVE_PAID_PLANS = PLAN_CATALOG.filter(
+  (plan) => plan.id !== 'free' && !plan.contactSales,
+)
 
-declare global {
-  interface Window {
-    paypal?: PayPalV6SDK
-  }
-}
+type EligibilityStatus = 'idle' | 'loading' | 'ready' | 'unavailable' | 'error'
 
-
-const currencyMap: Record<string, CurrencyCode> = {
-  'KE': 'KES', 'UG': 'UGX', 'TZ': 'TZS', 'NG': 'NGN',
-  'GH': 'GHS', 'ZA': 'ZAR', 'IN': 'INR', 'ID': 'IDR',
-  'BR': 'BRL', 'AU': 'AUD', 'GB': 'GBP', 'FR': 'EUR',
-  'DE': 'EUR', 'US': 'USD', 'ET': 'KES', 'RW': 'KES',
-  'SD': 'KES', 'MA': 'EUR', 'EG': 'USD'
+interface EligibilityResult {
+  status: EligibilityStatus
+  method?: RegionalPaymentMethod
+  reason?: PaymentUnavailableReason
 }
 
-const formatPrice = (price: number, currency: CurrencyCode) => {
-  const symbols: Record<string, string> = {
-    KES: 'KSh ', UGX: 'USh ', TZS: 'TSh ', NGN: '₦ ', USD: '$ ',
-    GHS: '₵ ', ZAR: 'R ', INR: '₹ ', IDR: 'Rp ', BRL: 'R$ ', AUD: 'A$ ', GBP: '£ ', EUR: '€ '
-  }
-  return `${symbols[currency] || ''}${price.toLocaleString()}`
-}
+const ELIGIBILITY_DEBOUNCE_MS = 150
 
 export default function PricingPage() {
   const [currency, setCurrency] = useState<CurrencyCode>('KES')
-  const paypalLoadedRef = useRef(false)
+  const [countryCode, setCountryCode] = useState('KE')
+  const [contextReady, setContextReady] = useState(false)
+  const [selectedPlanId, setSelectedPlanId] = useState<PlanId>('pro')
+  const [seatCount, setSeatCount] = useState(1)
+  const [eligibility, setEligibility] = useState<EligibilityResult>({ status: 'idle' })
+  const [eligibilityRetry, setEligibilityRetry] = useState(0)
+  const [announcement, setAnnouncement] = useState<string | null>(
+    'Checking available payment methods…',
+  )
 
   useEffect(() => { document.title = 'Pricing — METARDU' }, [])
 
   useEffect(() => {
-    async function detectCurrency() {
-      try {
-        const cached = localStorage.getItem('metardu:currency')
-        if (cached) {
-          const { code, ts } = JSON.parse(cached) as { code: CurrencyCode; ts: number }
-          if (Date.now() - ts < 86400000) { setCurrency(code); return }
+    // Infer only from the browser's existing locale or an explicitly stored
+    // display preference. The selected country remains independent from the
+    // display currency so a currency change cannot silently move the market.
+    const localeCountryCode = detectRegionFromLocale(navigator.language)
+
+    let cachedCode: CurrencyCode | undefined
+    let cachedCountryCode: string | undefined
+    try {
+      const cached = localStorage.getItem('metardu:currency')
+      if (cached) {
+        const parsed = JSON.parse(cached) as { code?: CurrencyCode; ts?: number; countryCode?: string }
+        if (typeof parsed.ts === 'number' && Date.now() - parsed.ts < 86400000) {
+          if (parsed.code && SUPPORTED_CURRENCIES.includes(parsed.code)) cachedCode = parsed.code
+          if (parsed.countryCode && /^[A-Za-z]{2}$/.test(parsed.countryCode)) {
+            cachedCountryCode = parsed.countryCode.toUpperCase()
+          }
         }
-      } catch { /* ignore */ }
-      try {
-        const res = await fetch('https://ipapi.co/json/')
-        const data = (await res.json()) as { country_code?: string }
-        if (data.country_code && currencyMap[data.country_code]) {
-          const code = currencyMap[data.country_code]
-          setCurrency(code)
-          try { localStorage.setItem('metardu:currency', JSON.stringify({ code, ts: Date.now() })) } catch { /* ignore */ }
-        }
-      } catch {
-        // Use default KES
       }
-    }
-    detectCurrency()
+    } catch { /* ignore invalid display preferences */ }
+
+    const detectedCountryCode = cachedCountryCode ?? localeCountryCode ?? 'KE'
+    const detectedCurrency = cachedCode
+      ?? getCountryOption(detectedCountryCode)?.currency
+      ?? 'KES'
+
+    setCountryCode(detectedCountryCode)
+    setCurrency(detectedCurrency)
+    setContextReady(true)
   }, [])
 
-  const [selectedPlanId, setSelectedPlanId] = useState<string>('pro')
+  const selectedPlan = useMemo(
+    () => PLAN_CATALOG.find((plan) => plan.id === selectedPlanId) ?? PLAN_CATALOG[1],
+    [selectedPlanId],
+  )
 
-  // Load PayPal SDK v6
   useEffect(() => {
-    if (paypalLoadedRef.current) return
+    if (!contextReady) return
 
-    const script = document.createElement('script')
-    const clientId = process.env.NEXT_PUBLIC_PAYPAL_CLIENT_ID || ''
-    if (!clientId) {
-      return
-    }
-    
-    script.src = `https://www.paypal.com/web-sdk/v6/core`
-    script.async = true
-    script.onload = async () => {
-      paypalLoadedRef.current = true
-      try {
-        if (!window.paypal) {
-          return
-        }
-        const sdkInstance = await window.paypal.createInstance({
-          clientId,
-          components: ["paypal-payments"],
-          pageType: "checkout",
-          currency: currency
-        })
+    let active = true
+    const controller = new AbortController()
+    setEligibility({ status: 'loading' })
+    setAnnouncement('Checking available payment methods…')
 
-        const paymentSessionOptions = {
-          async onApprove(data: { orderId: string }) {
-            try {
-              const res = await fetch('/api/payments/paypal/capture', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ orderId: data.orderId })
-              })
-              const captureData = (await res.json()) as { error?: string }
-              if (captureData.error) throw new Error(captureData.error)
-              alert("Payment successful! Thank you for subscribing.")
-            } catch {
-              alert("Payment capture failed.")
-            }
-          },
-          onCancel() {
-            /* cancelled */
-          },
-          onError() {
-            alert("An error occurred during payment.")
-          },
-        }
+    const params = new URLSearchParams({
+      countryCode,
+      currency,
+      planId: selectedPlanId,
+      seatCount: String(seatCount),
+    })
 
-        const paypalPaymentSession = sdkInstance.createPayPalOneTimePaymentSession(paymentSessionOptions)
+    const timeout = window.setTimeout(() => {
+      void fetch(`/api/payments?${params.toString()}`, {
+        signal: controller.signal,
+      })
+        .then(async (response) => {
+          if (!response.ok) throw new Error('Payment availability request failed')
 
-        const paypalButton = document.getElementById("paypal-v6-button")
-        if (paypalButton) {
-          paypalButton.removeAttribute("hidden")
-          paypalButton.addEventListener("click", async () => {
-            try {
-              await paypalPaymentSession.start(
-                { presentationMode: "auto" },
-                () => {
-                  return fetch("/api/payments/paypal/create", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    // Access the current selectedPlanId and currency from a mutable ref or closures if necessary,
-                    // but since this is bound once, we should fetch the current value from the DOM or state.
-                    // We'll use a hack to read from a data attribute or global, but easiest is reading a data-plan attribute.
-                    body: JSON.stringify({ 
-                      planId: document.getElementById('paypal-v6-button')?.getAttribute('data-plan') || 'pro', 
-                      currency: document.getElementById('paypal-v6-button')?.getAttribute('data-currency') || 'USD' 
-                    })
-                  })
-                  .then(response => response.json())
-                  .then((data: { error?: string; orderId?: string }) => {
-                    if (data.error) throw new Error(data.error)
-                    if (!data.orderId) throw new Error('Missing order ID from create response')
-                    return { orderId: data.orderId }
-                  })
-                }
-              )
-            } catch (error) {
-              logger.error("PayPal payment start error:", { error })
-            }
+          const payload = await response.json() as unknown
+          const inspection = inspectPaymentEligibility(payload, {
+            countryCode,
+            currency,
+            planId: selectedPlanId,
+            seatCount,
           })
-        }
-      } catch (err) {
-        logger.warn('[Pricing] PayPal SDK v6 render error:', { error: err })
-      }
-    }
-    document.body.appendChild(script)
+
+          if (!inspection.ok) throw new Error('Payment availability response was invalid')
+
+          const method = inspection.eligibility.methods[0]
+          if (method) {
+            if (!active) return
+            setEligibility({ status: 'ready', method })
+            setAnnouncement(
+              `${method.label} is available for ${getCountryOption(countryCode)?.name ?? `Other (${countryCode})`}.`,
+            )
+            return
+          }
+
+          const reason = inspection.eligibility.reason
+          if (!reason) throw new Error('Payment availability response was invalid')
+          if (!active) return
+          setEligibility({ status: 'unavailable', reason })
+          setAnnouncement(reason.message)
+        })
+        .catch((requestError: unknown) => {
+          if (!active || (requestError as Error)?.name === 'AbortError') return
+          setEligibility({ status: 'error' })
+          setAnnouncement('Payment method verification failed.')
+        })
+    }, ELIGIBILITY_DEBOUNCE_MS)
 
     return () => {
-      if (script.parentNode) script.parentNode.removeChild(script)
+      active = false
+      controller.abort()
+      window.clearTimeout(timeout)
     }
-  }, [currency]) // Re-bind if currency changes to ensure correct currency in createInstance (though technically sdkInstance might not re-init easily, keeping it simple for now)
+  }, [contextReady, countryCode, currency, eligibilityRetry, seatCount, selectedPlanId])
 
-  const [mpesaModalOpen, setMpesaModalOpen] = useState(false)
-  const [activeTab, setActiveTab] = useState<'mpesa' | 'paypal'>('mpesa')
+  const handlePlanChange = (newPlanId: string) => {
+    const plan = PLAN_CATALOG.find((candidate) => candidate.id === newPlanId)
+    if (plan) {
+      setSelectedPlanId(plan.id)
+      setSeatCount(Math.max(plan.includedSeats, 1))
+    }
+  }
 
-  // Show Free, Pro, and Team plans on pricing page (single source of truth from PLAN_CATALOG)
-  const visiblePlans = PLAN_CATALOG.filter(p => ['free', 'pro', 'team'].includes(p.id))
+  const countryOptions = useMemo(() => {
+    if (COUNTRY_OPTIONS.some((option) => option.code === countryCode)) return COUNTRY_OPTIONS
+    return [...COUNTRY_OPTIONS, { code: countryCode, name: `Other (${countryCode})`, currency }]
+  }, [countryCode, currency])
+  const selectedMethod = eligibility.status === 'ready' ? eligibility.method : undefined
+  const eligibilityError = eligibility.status === 'error'
+  const eligibilityLoading = eligibility.status === 'idle' || eligibility.status === 'loading'
+  const unavailableReason = eligibility.status === 'unavailable'
+    ? eligibility.reason
+    : undefined
+  const paypalExtraSeatsUnavailable = unavailableReason?.code
+    === 'PAYPAL_EXTRA_SEATS_UNAVAILABLE'
+  const selectedExtraSeats = selectedPlan.isPerSeat
+    && seatCount > selectedPlan.includedSeats
+  const checkoutHref = `/checkout?plan=${encodeURIComponent(selectedPlanId)}&currency=${encodeURIComponent(currency)}&countryCode=${encodeURIComponent(countryCode)}&seats=${seatCount}&method=${selectedMethod?.id ?? ''}`
 
-  const selectedPlan = PLAN_CATALOG.find(p => p.id === selectedPlanId) || visiblePlans[1]
-  const amountKes = getPlanPrice(selectedPlan.id as any, 'KES')
+  const plans: PricingCardProps[] = PLAN_CATALOG.map((plan) => {
+    const isEnterprise = plan.contactSales
+    const perSeat = getPerSeatPrice(plan.id, currency)
+    const basePrice = getPlanPrice(plan.id, currency)
 
-  const plans: PricingCardProps[] = visiblePlans.map(plan => ({
-    planId: plan.id,
-    planName: plan.name,
-    description: plan.id === 'free'
-      ? 'Perfect for students and hobbyist surveyors'
-      : plan.id === 'pro'
-        ? 'For professional surveyors and small firms'
-        : 'Collaborate with your survey crew',
-    price: formatPrice(getPlanPrice(plan.id, currency), currency),
-    features: plan.features,
-    buttonText: plan.id === 'free'
-      ? 'Get Started Free'
-      : plan.id === 'team'
-        ? 'Start Free Trial'
-        : 'Start Free Trial',
-    buttonVariant: plan.id === 'free' ? 'secondary' as const : 'primary' as const,
-    isPopular: plan.id === 'pro',
-  }))
+    let priceLabel: string
+    let priceNote: string | undefined
+    if (isEnterprise) {
+      priceLabel = 'Custom'
+    } else if (plan.isPerSeat) {
+      priceLabel = formatMoney(basePrice, currency)
+      priceNote = `Includes ${plan.includedSeats} seats · ${formatMoney(perSeat, currency)} per additional seat/month`
+    } else {
+      priceLabel = formatMoney(basePrice, currency)
+    }
+
+    return {
+      planId: plan.id,
+      planName: plan.name,
+      description: plan.id === 'free'
+        ? 'Perfect for students and hobbyist surveyors'
+        : plan.id === 'pro'
+          ? 'For professional surveyors and individual practitioners'
+          : plan.id === 'team'
+            ? 'For survey crews and small firms (3 seats included)'
+            : plan.id === 'firm'
+              ? 'For established firms with multiple teams (5 seats included)'
+              : 'Custom deployment for government and large organizations',
+      price: priceLabel,
+      priceNote,
+      features: plan.features,
+      checkoutHref: plan.id === 'free' || isEnterprise
+        ? undefined
+        : `/checkout?plan=${encodeURIComponent(plan.id)}&currency=${currency}&countryCode=${encodeURIComponent(countryCode)}&seats=${plan.includedSeats}`,
+      buttonText: isEnterprise
+        ? 'Contact Sales'
+        : plan.id === 'free'
+          ? 'Get Started Free'
+          : `Choose ${plan.name}`,
+      buttonVariant: plan.id === 'free' ? 'secondary' as const : 'primary' as const,
+      isPopular: plan.id === 'pro',
+    }
+  })
 
   return (
     <>
       <ModernPricingPage
         title={
           <>
-            Simple, <span className="text-cyan-400">Transparent</span> Pricing
+            Simple, <span className="text-[var(--accent)]">Transparent</span> Pricing
           </>
         }
-        subtitle="Start free, upgrade when you need more. Two trusted payment options: M-Pesa Buy Goods Till & PayPal."
+        subtitle="Start with a free account. Review monthly prices and payment options before you upgrade."
         plans={plans}
       >
-        {/* Payment Methods Section */}
         <div className="w-full max-w-4xl mx-auto mt-16 mb-12 p-8 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-color)] shadow-2xl">
           <div className="text-center mb-8">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-400 text-xs font-semibold uppercase tracking-wider mb-3 border border-emerald-500/20">
-              ⚡ Instant Activation
+              Payment options
             </div>
-            <h3 className="text-2xl font-bold text-[var(--text-primary)]">Choose Your Payment Method</h3>
+            <h3 className="text-2xl font-bold text-[var(--text-primary)]">Choose your payment method</h3>
             <p className="text-[var(--text-secondary)] text-sm mt-1">
-              Pay securely via Lipa na M-Pesa Till (Kenya) or PayPal / Card (Global).
+              Payment methods and recurring charges are confirmed by METARDU before checkout.
             </p>
 
-            {/* Payment Method Switcher Tabs */}
-            <div className="flex justify-center gap-3 mt-6">
-              <button
-                type="button"
-                onClick={() => setActiveTab('mpesa')}
-                className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-medium text-sm transition-all ${
-                  activeTab === 'mpesa'
-                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-lg'
-                    : 'bg-black/20 text-[var(--text-muted)] border border-[var(--border-color)] hover:text-white'
-                }`}
-              >
-                <Smartphone className="w-4 h-4 text-emerald-400" />
-                <span>M-Pesa Buy Goods (Till {getMpesaTillNumber()})</span>
-              </button>
+            <div className="mt-5 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3">
+              <label className="inline-flex items-center gap-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] px-4 py-2.5 text-left">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">Country</span>
+                <select
+                  aria-label="Pricing country"
+                  value={countryCode}
+                  onChange={(event) => {
+                    const nextCountry = getCountryOption(event.target.value)
+                    if (!nextCountry) return
+                    setCountryCode(nextCountry.code)
+                    setCurrency(nextCountry.currency)
+                    try {
+                      localStorage.setItem('metardu:currency', JSON.stringify({
+                        code: nextCountry.currency,
+                        countryCode: nextCountry.code,
+                        ts: Date.now(),
+                      }))
+                    } catch { /* ignore unavailable display storage */ }
+                  }}
+                  className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] px-3 py-2 text-sm text-[var(--text-primary)] outline-none focus:ring-2 focus:ring-[var(--accent)]"
+                >
+                  {countryOptions.map((country) => (
+                    <option key={country.code} value={country.code}>{country.name}</option>
+                  ))}
+                </select>
+              </label>
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('paypal')}
-                className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-medium text-sm transition-all ${
-                  activeTab === 'paypal'
-                    ? 'bg-blue-500/20 text-blue-300 border border-blue-500/40 shadow-lg'
-                    : 'bg-black/20 text-[var(--text-muted)] border border-[var(--border-color)] hover:text-white'
-                }`}
-              >
-                <CreditCard className="w-4 h-4 text-blue-400" />
-                <span>PayPal / International Card</span>
-              </button>
+              <label className="inline-flex items-center gap-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] px-4 py-2.5 text-left">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">Display currency</span>
+                <select
+                  aria-label="Pricing currency"
+                  value={currency}
+                  onChange={(event) => {
+                    const nextCurrency = event.target.value as CurrencyCode
+                    setCurrency(nextCurrency)
+                    try {
+                      localStorage.setItem('metardu:currency', JSON.stringify({
+                        code: nextCurrency,
+                        countryCode,
+                        ts: Date.now(),
+                      }))
+                    } catch { /* ignore unavailable display storage */ }
+                  }}
+                  className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] px-3 py-2 text-sm text-[var(--text-primary)] outline-none focus:ring-2 focus:ring-[var(--accent)]"
+                >
+                  {SUPPORTED_CURRENCIES.map((code) => <option key={code} value={code}>{code}</option>)}
+                </select>
+              </label>
             </div>
           </div>
 
-          {/* Plan Selector */}
-          <div className="max-w-md mx-auto mb-8 p-4 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-color)] flex items-center justify-between">
+          {announcement !== null && (
+            <p
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              className="sr-only"
+            >
+              {announcement}
+            </p>
+          )}
+
+          <div className="max-w-md mx-auto mb-4 p-4 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-color)] flex items-center justify-between">
             <div>
               <span className="text-xs text-[var(--text-muted)] block">Selected Plan:</span>
               <span className="text-base font-bold text-white">{selectedPlan.name}</span>
             </div>
             <div className="flex items-center gap-2">
               <select
+                aria-label="Pricing plan"
                 className="bg-black/40 border border-white/10 rounded-lg px-3 py-2 text-sm text-white outline-none focus:ring-2 focus:ring-[var(--accent)]"
                 value={selectedPlanId}
-                onChange={(e) => setSelectedPlanId(e.target.value as string)}
+                onChange={(event) => handlePlanChange(event.target.value)}
               >
-                {visiblePlans.filter(p => p.id !== 'free').map(p => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} — {formatPrice(getPlanPrice(p.id, currency), currency)}
+                {SELF_SERVE_PAID_PLANS.map((plan) => (
+                  <option key={plan.id} value={plan.id}>
+                    {plan.name} — {formatMoney(getPlanPrice(plan.id, currency), currency)}/mo
                   </option>
                 ))}
               </select>
             </div>
           </div>
 
-          {/* Tab 1: M-Pesa Buy Goods Till */}
-          {activeTab === 'mpesa' && (
-            <div className="max-w-md mx-auto text-center space-y-4">
-              <div className="p-5 rounded-xl bg-emerald-500/5 border border-emerald-500/20 text-left space-y-3">
-                <div className="flex justify-between items-center">
-                  <span className="text-xs font-semibold text-emerald-400">TILL NUMBER:</span>
-                  <span className="text-xs font-bold text-[var(--accent)]">{getMpesaTillNumber()}</span>
+          {selectedPlan.isPerSeat && (
+            <div className="max-w-md mx-auto mb-8 p-4 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-color)]">
+              <div className="flex items-center justify-between mb-3">
+                <div>
+                  <span className="text-xs text-[var(--text-muted)] block">Team Seats</span>
+                  <span className="text-xs text-[var(--text-secondary)]">
+                    {selectedPlan.includedSeats} included · {formatMoney(getPerSeatPrice(selectedPlan.id, currency), currency)}/extra seat
+                  </span>
                 </div>
-                <p className="text-xs text-[var(--text-secondary)]">
-                  Pay directly from your Safaricom M-Pesa line using Buy Goods Till <strong className="text-emerald-400 font-mono">{getMpesaTillNumber()}</strong> and get instant access + email receipt.
-                </p>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    aria-label="Remove one seat"
+                    onClick={() => setSeatCount(Math.max(selectedPlan.includedSeats, seatCount - 1))}
+                    disabled={seatCount <= selectedPlan.includedSeats}
+                    className="w-8 h-8 rounded-lg bg-black/40 border border-white/10 text-white font-bold text-lg flex items-center justify-center disabled:opacity-30 hover:bg-white/10 transition-colors"
+                  >
+                    −
+                  </button>
+                  <span aria-live="polite" className="text-xl font-bold text-white w-8 text-center">{seatCount}</span>
+                  <button
+                    type="button"
+                    aria-label="Add one seat"
+                    onClick={() => setSeatCount(Math.min(MAX_SELF_SERVE_SEATS, seatCount + 1))}
+                    disabled={seatCount >= MAX_SELF_SERVE_SEATS}
+                    className="w-8 h-8 rounded-lg bg-black/40 border border-white/10 text-white font-bold text-lg flex items-center justify-center hover:bg-white/10 transition-colors disabled:opacity-30"
+                  >
+                    +
+                  </button>
+                </div>
               </div>
-
-              <button
-                type="button"
-                onClick={() => setMpesaModalOpen(true)}
-                className="w-full py-3.5 bg-emerald-500 hover:bg-emerald-600 text-black font-bold text-sm rounded-xl transition-all shadow-lg flex items-center justify-center gap-2"
-              >
-                <Smartphone className="w-4 h-4" />
-                <span>Pay KSh {amountKes.toLocaleString()} via M-Pesa Till →</span>
-              </button>
+              {selectedExtraSeats && (
+                <div className="text-xs text-[var(--text-secondary)] bg-black/20 rounded-lg px-3 py-2">
+                  {formatMoney(getPlanPrice(selectedPlan.id, currency), currency)} base +{' '}
+                  {seatCount - selectedPlan.includedSeats} extra seat{seatCount - selectedPlan.includedSeats > 1 ? 's' : ''} × {formatMoney(getPerSeatPrice(selectedPlan.id, currency), currency)} ={' '}
+                  <strong className="text-white">{formatMoney(getTotalPrice(selectedPlan.id, currency, seatCount), currency)}/mo</strong>
+                </div>
+              )}
             </div>
           )}
 
-          {/* Tab 2: PayPal Checkout */}
-          {activeTab === 'paypal' && (
-            <div className="max-w-md mx-auto text-center space-y-4">
-              <div className="flex justify-center min-h-[160px] items-center">
-                {/* @ts-expect-error custom web component */}
-                <paypal-button
-                  id="paypal-v6-button"
-                  hidden
-                  data-plan={selectedPlanId}
-                  data-currency={currency}
-                />
-              </div>
-              <p className="text-xs text-[var(--text-muted)]">
-                Supports Visa, Mastercard, American Express, and PayPal balances.
-              </p>
+          {eligibilityError ? (
+            <div role="alert" className="max-w-md mx-auto rounded-xl border border-red-900/50 bg-red-900/10 p-4 text-sm text-red-200">
+              <p className="font-semibold">Payment methods could not be verified.</p>
+              <p className="mt-1">Please try again or contact METARDU support before choosing a payment method.</p>
+              <button
+                type="button"
+                onClick={() => setEligibilityRetry((attempt) => attempt + 1)}
+                className="mt-3 underline underline-offset-2"
+              >
+                Retry payment method check
+              </button>
             </div>
+          ) : eligibilityLoading ? (
+            <p className="max-w-md mx-auto rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4 text-sm text-[var(--text-secondary)]">
+              Checking available payment methods…
+            </p>
+          ) : selectedMethod ? (
+            <div className="max-w-md mx-auto text-center space-y-4">
+              {selectedMethod.id === 'mpesa' ? (
+                <>
+                  <div className="p-5 rounded-xl bg-emerald-500/5 border border-emerald-500/20 text-left space-y-3">
+                    <p className="text-sm font-semibold text-[var(--text-primary)]">{selectedMethod.label} checkout</p>
+                    <p className="text-xs leading-5 text-[var(--text-secondary)]">
+                      Continue to secure M-Pesa checkout. Your selected plan, currency, and seat count carry through to the STK payment.
+                    </p>
+                    <p className="text-xs leading-5 text-[var(--text-secondary)]">
+                      M-Pesa will charge {formatMoney(selectedMethod.chargeAmount, selectedMethod.chargeCurrency)} {selectedMethod.chargeCurrency} each month.
+                    </p>
+                  </div>
+                  <a
+                    href={checkoutHref}
+                    className="w-full py-3.5 bg-emerald-500 hover:bg-emerald-600 text-black font-bold text-sm rounded-xl transition-all shadow-lg flex items-center justify-center gap-2"
+                  >
+                    <Smartphone className="w-4 h-4" />
+                    <span>Continue with {selectedMethod.label} →</span>
+                  </a>
+                </>
+              ) : (
+                <>
+                  <div className="rounded-xl border border-[color-mix(in_srgb,var(--accent)_22%,transparent)] bg-[color-mix(in_srgb,var(--accent)_6%,transparent)] p-5 text-left">
+                    <p className="text-sm font-semibold text-[var(--text-primary)]">{selectedMethod.label} checkout</p>
+                    <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">Continue to secure checkout. Your selected plan, currency, and seat count carry through to the order.</p>
+                    <p className="mt-2 text-xs leading-5 text-[var(--text-secondary)]">
+                      PayPal will charge {formatMoney(selectedMethod.chargeAmount, selectedMethod.chargeCurrency)} {selectedMethod.chargeCurrency} each month.
+                    </p>
+                  </div>
+                  <a
+                    href={checkoutHref}
+                    className="w-full min-h-12 rounded-xl bg-[#f2c14e] px-4 py-3 font-semibold text-[#16130b] shadow-[0_10px_24px_rgba(242,193,78,0.18)] transition hover:bg-[#ffd56d]"
+                  >
+                    Continue with {selectedMethod.label} →
+                  </a>
+                </>
+              )}
+            </div>
+          ) : unavailableReason ? (
+            <div className="max-w-md mx-auto rounded-xl border border-amber-700/40 bg-amber-900/10 p-4 text-sm text-amber-100">
+              <p>{unavailableReason.message}</p>
+              {paypalExtraSeatsUnavailable ? (
+                <button
+                  type="button"
+                  onClick={() => setSeatCount(selectedPlan.includedSeats)}
+                  className="mt-3 underline underline-offset-2"
+                >
+                  Adjust seat count
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setEligibilityRetry((attempt) => attempt + 1)}
+                  className="mt-3 underline underline-offset-2"
+                >
+                  Retry payment method check
+                </button>
+              )}
+            </div>
+          ) : (
+            <p className="max-w-md mx-auto rounded-xl border border-amber-700/40 bg-amber-900/10 p-4 text-sm text-amber-100">
+              No online payment method is currently available. Please contact METARDU support.
+            </p>
           )}
         </div>
       </ModernPricingPage>
-
-      {/* M-Pesa Checkout Modal */}
-      <MpesaCheckoutModal
-        isOpen={mpesaModalOpen}
-        onClose={() => setMpesaModalOpen(false)}
-        planId={selectedPlanId as any}
-        planName={selectedPlan.name}
-        amountKes={amountKes}
-      />
     </>
   )
 }

@@ -17,9 +17,12 @@
 
 import { logger } from '@/lib/logger'
 import { openDB, type IDBPDatabase } from 'idb'
+import type { RoadFieldPlan } from '@/types/engineering'
+import { acknowledgeFieldObservation,observationDeliveryHash,hasAcknowledgedFieldObservation,type FieldObservationDeliveryReceipt } from '@/lib/field/observationReceipt'
+import { fieldDeliveryFailure, mayRetryFieldDelivery, type FieldDeliveryRetry } from '@/lib/field/deliveryRetry'
 
 const DB_NAME = 'metardu-fieldbook'
-const DB_VERSION = 1
+const DB_VERSION = 2
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
@@ -28,6 +31,8 @@ export type ObservationType = 'traverse' | 'leveling' | 'topo' | 'gnss' | 'hydro
 export interface OfflineObservation {
   id: string                  // UUID generated client-side
   projectId: string
+  /** Recorded account when known. Legacy captures remain unattributed. */
+  ownerId?: string
   surveyType: ObservationType
   station: string             // Station name/number
   backsight?: string          // BS station
@@ -49,12 +54,30 @@ export interface OfflineObservation {
   // GNSS fields
   latitude?: number
   longitude?: number
+  pointId?: string
+  horizontalCrs?: string
+  geographicCrs?: string
+  verticalDatum?: string
+  /** Set when a field note is superseded; the original record is never erased. */
+  supersededAt?: string
+  supersededBy?: string
+  supersessionReason?: string
+  instrumentType?: 'total_station' | 'gnss_rover' | 'gnss_static' | 'level'
+  instrumentName?: string
+  observationSource?: 'gnss_receiver' | 'total_station' | 'manual'
+  instrumentHeight?: number
+  targetHeight?: number
+  fixQuality?: number
+  satellites?: number
+  hdop?: number
   // Metadata
   notes?: string
   photoUrl?: string           // local blob URL (stored separately in IndexedDB)
   createdAt: string           // ISO timestamp
   syncedAt: string | null     // null = not yet synced
+  deliveryReceipt?:FieldObservationDeliveryReceipt
   syncError?: string          // last sync error message
+  deliveryRetry?: FieldDeliveryRetry
 }
 
 export interface OfflineProject {
@@ -65,12 +88,22 @@ export interface OfflineProject {
   lastModifiedAt: string
 }
 
+export interface OfflineRoadFieldPlan {
+  projectId: string
+  projectName?: string
+  plan: RoadFieldPlan
+  /** Project CRS confirmed against the server reference record when this copy was cached. */
+  projectCrsCode?: string
+  cachedAt: string
+}
+
 // ─── Database Schema ───────────────────────────────────────────────────────
 
 interface FieldBookDB {
   observations: OfflineObservation[]
   projects: OfflineProject[]
   photos: { id: string; blob: Blob }
+  roadFieldPlans: OfflineRoadFieldPlan[]
 }
 
 let dbPromise: Promise<IDBPDatabase<FieldBookDB>> | null = null
@@ -79,19 +112,34 @@ function getDB(): Promise<IDBPDatabase<FieldBookDB>> {
   if (!dbPromise) {
     dbPromise = openDB<FieldBookDB>(DB_NAME, DB_VERSION, {
       upgrade(db) {
-        const obsStore = db.createObjectStore('observations', { keyPath: 'id' })
-        obsStore.createIndex('byProject', 'projectId')
-        obsStore.createIndex('bySync', 'syncedAt')
-        obsStore.createIndex('byProjectType', ['projectId', 'surveyType'])
-
-        const projStore = db.createObjectStore('projects', { keyPath: 'id' })
-        projStore.createIndex('byModified', 'lastModifiedAt')
-
-        db.createObjectStore('photos', { keyPath: 'id' })
+        upgradeFieldBookStores(db)
       },
     })
   }
   return dbPromise
+}
+
+/** Add missing stores only, so upgrading a version 1 field book preserves its records. */
+export function upgradeFieldBookStores(db: IDBPDatabase<FieldBookDB>): void {
+  if (!db.objectStoreNames.contains('observations')) {
+    const obsStore = db.createObjectStore('observations', { keyPath: 'id' })
+    obsStore.createIndex('byProject', 'projectId')
+    obsStore.createIndex('bySync', 'syncedAt')
+    obsStore.createIndex('byProjectType', ['projectId', 'surveyType'])
+  }
+
+  if (!db.objectStoreNames.contains('projects')) {
+    const projStore = db.createObjectStore('projects', { keyPath: 'id' })
+    projStore.createIndex('byModified', 'lastModifiedAt')
+  }
+
+  if (!db.objectStoreNames.contains('photos')) {
+    db.createObjectStore('photos', { keyPath: 'id' })
+  }
+
+  if (!db.objectStoreNames.contains('roadFieldPlans')) {
+    db.createObjectStore('roadFieldPlans', { keyPath: 'projectId' })
+  }
 }
 
 // ─── Observation CRUD ──────────────────────────────────────────────────────
@@ -114,13 +162,94 @@ export async function deleteObservation(id: string): Promise<void> {
   await db.delete('observations', id)
 }
 
+export interface ObservationSupersession {
+  by: string
+  reason: string
+  at?: string
+}
+
+/** Preserve the original observation with an attributed supersession record. */
+export function markObservationSuperseded(
+  observation: OfflineObservation,
+  change: ObservationSupersession,
+): OfflineObservation {
+  if (observation.supersededAt) throw new Error('Observation is already superseded.')
+  const by = change.by.trim()
+  const reason = change.reason.trim()
+  if (!by || !reason) throw new Error('Supersession requires an operator and a reason.')
+  const at = change.at ?? new Date().toISOString()
+  if (!Number.isFinite(Date.parse(at))) throw new Error('Supersession requires a valid timestamp.')
+  return {
+    ...observation,
+    supersededAt: at,
+    supersededBy: by,
+    supersessionReason: reason,
+  }
+}
+
+/**
+ * Supersede a field observation instead of deleting it. The original record
+ * remains in IndexedDB for audit and sync receipts, but is excluded from the
+ * active session by loadExistingMeasurements.
+ */
+export async function supersedeObservation(
+  id: string,
+  change: ObservationSupersession,
+): Promise<OfflineObservation> {
+  const db = await getDB()
+  const existing = await db.get('observations', id) as OfflineObservation | undefined
+  if (!existing) throw new Error('Observation not found.')
+  const updated = markObservationSuperseded(existing, change)
+  await db.put('observations', updated)
+  return updated
+}
+
+export async function cacheRoadFieldPlan(projectId: string, plan: RoadFieldPlan, projectCrsCode: string, projectName?: string): Promise<OfflineRoadFieldPlan> {
+  const db = await getDB()
+  const safeProjectName = typeof projectName === 'string' ? projectName.trim().slice(0, 120) : ''
+  const cached: OfflineRoadFieldPlan = {
+    projectId,
+    ...(safeProjectName ? { projectName: safeProjectName } : {}),
+    plan,
+    projectCrsCode,
+    cachedAt: new Date().toISOString(),
+  }
+  await db.put('roadFieldPlans', cached)
+  return cached
+}
+
+export async function getCachedRoadFieldPlan(projectId: string): Promise<OfflineRoadFieldPlan | null> {
+  const db = await getDB()
+  const cached = (await db.get('roadFieldPlans', projectId)) as OfflineRoadFieldPlan | undefined
+  return cached ?? null
+}
+
+/** List device-cached road plans so a crew can reopen a prepared project offline. */
+export async function listCachedRoadFieldPlans(): Promise<OfflineRoadFieldPlan[]> {
+  const db = await getDB()
+  const entries = (await db.getAll('roadFieldPlans')) as unknown[]
+  return entries.filter((entry): entry is OfflineRoadFieldPlan => {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return false
+    const cached = entry as Partial<OfflineRoadFieldPlan>
+    return typeof cached.projectId === 'string'
+      && typeof cached.cachedAt === 'string'
+      && Number.isFinite(Date.parse(cached.cachedAt))
+  }).sort((left, right) => Date.parse(right.cachedAt) - Date.parse(left.cachedAt))
+}
+
+export async function deleteCachedRoadFieldPlan(projectId: string): Promise<void> {
+  const db = await getDB()
+  await db.delete('roadFieldPlans', projectId)
+}
+
 export async function getUnsyncedObservations(): Promise<OfflineObservation[]> {
   const db = await getDB()
   // ponytail: getAllFromIndex with null — IndexedDB doesn't support querying
   // for null values directly. Get all and filter. For a few hundred observations
   // this is fine; for thousands, add a separate 'unsynced' store.
   const all = (await db.getAll('observations')) as OfflineObservation[]
-  return all.filter(o => o.syncedAt === null)
+  const acknowledged=await Promise.all(all.map(hasAcknowledgedFieldObservation))
+  return all.filter((_,index)=>!acknowledged[index])
 }
 
 // ─── Photo Storage ─────────────────────────────────────────────────────────
@@ -138,44 +267,79 @@ export async function getPhoto(id: string): Promise<Blob | null> {
 
 // ─── Sync ──────────────────────────────────────────────────────────────────
 
-export async function syncObservations(): Promise<{ synced: number; failed: number; errors: string[] }> {
-  const unsynced = await getUnsyncedObservations()
-  if (unsynced.length === 0) return { synced: 0, failed: 0, errors: [] }
+export interface FieldObservationSyncResult {synced:number;failed:number;errors:string[];acknowledgedIds:string[];deferred?:number}
+let syncTail:Promise<unknown>=Promise.resolve()
+export function syncObservations(projectId?:string, options:{retryBlocked?:boolean}={}):Promise<FieldObservationSyncResult>{
+  // Read a fresh queue after the preceding run. Timer, hook and manual sync
+  // cannot race and restore an older pending copy over an acknowledged record.
+  const work=syncTail.catch(()=>undefined).then(()=>syncPendingObservations(projectId,options.retryBlocked===true))
+  syncTail=work
+  return work
+}
+async function syncPendingObservations(projectId:string|undefined,explicitRetry:boolean):Promise<FieldObservationSyncResult>{
+  const pending=await getUnsyncedObservations()
+  const unsynced = pending.filter(obs=>!projectId||obs.projectId===projectId)
+  if (unsynced.length === 0) return { synced: 0, failed: 0, errors: [],acknowledgedIds:[],deferred:0 }
+  // Throttling applies to the account, not just one project or one reading.
+  if(pending.some(obs=>obs.deliveryRetry?.httpStatus===429&&obs.deliveryRetry.nextAttemptAt>Date.now()))return{synced:0,failed:0,errors:['The server requested a retry delay. Your device readings are retained.'],acknowledgedIds:[],deferred:unsynced.length}
 
   let synced = 0
   let failed = 0
   const errors: string[] = []
+  const acknowledgedIds:string[]=[]
+  let attempted=0
 
   for (const obs of unsynced) {
+    if(attempted>=20)break
+    if(!mayRetryFieldDelivery(obs.deliveryRetry,explicitRetry))continue
+    attempted++
+    let status:number|undefined
+    let retryAfter:string|null=null
+    let halt=false
     try {
+      const inputHash=await observationDeliveryHash(obs as unknown as Record<string,unknown>)
       const res = await fetch('/api/fieldbook/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(obs),
+        signal:AbortSignal.timeout(15000),
       })
+      status=res.status
+      retryAfter=res.headers.get('Retry-After')
 
       if (res.ok) {
+        let receipt:FieldObservationDeliveryReceipt
+        try{receipt=acknowledgeFieldObservation(await res.json(),obs.id,inputHash)}
+        catch(error){status=409;throw error}
         obs.syncedAt = new Date().toISOString()
+        obs.deliveryReceipt=receipt
         obs.syncError = undefined
+        obs.deliveryRetry=undefined
         await saveObservation(obs)
         synced++
+        acknowledgedIds.push(receipt.id)
       } else {
         const err = (await res.json().catch(() => ({ error: 'Unknown error' }))) as { error?: string }
         obs.syncError = err.error || `HTTP ${res.status}`
+        obs.deliveryRetry=fieldDeliveryFailure(obs.deliveryRetry,status,retryAfter)
         await saveObservation(obs)
         failed++
         errors.push(`${obs.station}: ${obs.syncError}`)
+        halt=res.status===401||res.status===429||res.status>=500
       }
     } catch (err) {
       // Network error — will retry on next sync cycle
       obs.syncError = err instanceof Error ? err.message : 'Network error'
+      obs.deliveryRetry=fieldDeliveryFailure(obs.deliveryRetry,status,retryAfter)
       await saveObservation(obs)
       failed++
       errors.push(`${obs.station}: ${obs.syncError}`)
+      halt=status===undefined||status===429||status>=500
     }
+    if(halt)break
   }
 
-  return { synced, failed, errors }
+  return { synced, failed, errors,acknowledgedIds,deferred:unsynced.length-synced-failed }
 }
 
 // ─── Connectivity ──────────────────────────────────────────────────────────
@@ -242,10 +406,11 @@ export function generateId(): string {
   return `obs-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
 }
 
-export async function getSyncStatus(): Promise<{ total: number; unsynced: number; synced: number }> {
+export async function getSyncStatus(projectId?:string): Promise<{ total: number; unsynced: number; synced: number }> {
   const db = await getDB()
-  const all = (await db.getAll('observations')) as OfflineObservation[]
-  const unsynced = all.filter(o => o.syncedAt === null)
+  const all = ((await db.getAll('observations')) as OfflineObservation[]).filter(obs=>!projectId||obs.projectId===projectId)
+  const acknowledged=await Promise.all(all.map(hasAcknowledgedFieldObservation))
+  const unsynced = all.filter((_,index)=>!acknowledged[index])
   return {
     total: all.length,
     unsynced: unsynced.length,

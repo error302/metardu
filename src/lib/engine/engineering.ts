@@ -2,8 +2,11 @@
  * engineering.ts
  * Shared computation engine for all Metardu engineering survey sub-types.
  * Road, Bridge, Dam, Pipeline, Railway, Building, Tunnel.
- * All coordinates in SRID 21037 (Arc 1960 / UTM Zone 37S).
+ * Coordinate and vertical references must come from the project; this module
+ * does not establish a blanket SRID, datum or adopted design standard.
  */
+
+import { verticalCurveGeometry, horizontalCurveElements, horizontalCurveInputFromDecimal } from '../computations/roadDesignEngine';
 
 export const ENGINEERING_SUBTYPES = [
   'road',
@@ -48,6 +51,11 @@ export interface HorizontalCurve {
   ptChainage: number;
 }
 
+export interface ComputedHorizontalCurve extends HorizontalCurve {
+  standardCompliance: 'NOT_ASSESSED';
+  coordinateReferenceStatus: 'NOT_VERIFIED';
+}
+
 export interface VerticalCurve {
   pvIChainage: number;
   pvIElevation: number;
@@ -55,6 +63,22 @@ export interface VerticalCurve {
   gradeIn: number;
   gradeOut: number;
   highLowPoint?: { chainage: number; elevation: number };
+}
+
+export interface ComputedVerticalCurve extends VerticalCurve {
+  pvcChainage: number;
+  pvcElevation: number;
+  pvtChainage: number;
+  pvtElevation: number;
+  kValue: number | null;
+  curveType: 'crest' | 'sag' | 'straight';
+  standardCompliance: 'NOT_ASSESSED';
+  verticalDatumStatus: 'NOT_VERIFIED';
+}
+
+function scalarVerticalModel(vc: VerticalCurve) {
+  return verticalCurveGeometry({ g1: vc.gradeIn, g2: vc.gradeOut, vpiChainage: vc.pvIChainage,
+    vpiRL: vc.pvIElevation, curveLength: vc.length });
 }
 
 export interface CrossSection {
@@ -68,27 +92,13 @@ export function computeHorizontalCurve(
   radius: number,
   delta: number,
   piChainage: number
-): HorizontalCurve {
-  const deltaRad = (delta * Math.PI) / 180;
-  const tangentLength = radius * Math.tan(deltaRad / 2);
-  const curveLength = radius * deltaRad;
-  const externalDistance = radius * (1 / Math.cos(deltaRad / 2) - 1);
-  const midOrdinate = radius * (1 - Math.cos(deltaRad / 2));
-  const longChord = 2 * radius * Math.sin(deltaRad / 2);
-  const pcChainage = piChainage - tangentLength;
-  const ptChainage = pcChainage + curveLength;
-
+): ComputedHorizontalCurve {
+  const result = horizontalCurveElements(horizontalCurveInputFromDecimal(radius, delta, piChainage));
   return {
-    piChainage,
-    radius,
-    delta,
-    tangentLength,
-    curveLength,
-    externalDistance,
-    midOrdinate,
-    longChord,
-    pcChainage,
-    ptChainage,
+    piChainage, radius, delta, tangentLength: result.tangentLength, curveLength: result.curveLength,
+    externalDistance: result.externalDistance, midOrdinate: result.midOrdinate, longChord: result.longChord,
+    pcChainage: result.tcChainage, ptChainage: result.ctChainage,
+    standardCompliance: 'NOT_ASSESSED', coordinateReferenceStatus: 'NOT_VERIFIED',
   };
 }
 
@@ -98,40 +108,31 @@ export function computeVerticalCurve(
   gradeIn: number,
   gradeOut: number,
   length: number
-): VerticalCurve {
-  const r = (gradeOut - gradeIn) / length;
-
-  const pvcChainage = pvIChainage - length / 2;
-  const pvcElevation = pvIElevation - (gradeIn * length / 200);
-
-  let highLowPoint: { chainage: number; elevation: number } | undefined;
-  const distToHL = -gradeIn / r;
-
-  if (distToHL > 0 && distToHL < length) {
-    const hlChainage = pvcChainage + distToHL;
-    const hlElevation = pvcElevation + (gradeIn * distToHL / 100) + (r * distToHL * distToHL / 2);
-    highLowPoint = { chainage: hlChainage, elevation: hlElevation };
+): ComputedVerticalCurve {
+  if (![pvIChainage, pvIElevation, gradeIn, gradeOut, length].every(Number.isFinite) || length <= 0) {
+    throw new Error('Vertical curve requires finite PVI values, grades, and a positive curve length.')
   }
-
-  return { pvIChainage, pvIElevation, length, gradeIn, gradeOut, highLowPoint };
+  const input = { pvIChainage, pvIElevation, length, gradeIn, gradeOut };
+  const model = scalarVerticalModel(input);
+  const highLowPoint = model.xPeak !== null && model.xPeak > 0 && model.xPeak < length &&
+    model.chainagePeak !== null && model.rlPeak !== null ? { chainage: model.chainagePeak, elevation: model.rlPeak } : undefined;
+  return { ...input, highLowPoint, pvcChainage: model.bvcChainage, pvcElevation: model.bvcRL,
+    pvtChainage: model.evcChainage, pvtElevation: model.evcRL, kValue: model.K, curveType: model.curveType,
+    standardCompliance: 'NOT_ASSESSED', verticalDatumStatus: 'NOT_VERIFIED' };
 }
 
 export function verticalCurveElevation(
   vc: VerticalCurve,
   chainage: number
 ): number {
-  const pvcChainage = vc.pvIChainage - vc.length / 2;
-  const pvcElevation = vc.pvIElevation - (vc.gradeIn * vc.length / 200);
-  const x = chainage - pvcChainage;
+  // This historical scalar API explicitly extends the incoming/outgoing
+  // tangents. Project alignment coverage is checked separately by its caller.
+  return scalarVerticalModel(vc).elevationAtStation(chainage, true);
+}
 
-  if (x < 0 || x > vc.length) {
-    return x < 0
-      ? pvcElevation + (vc.gradeIn * x / 100)
-      : pvcElevation + (vc.gradeIn * vc.length / 100) + (vc.gradeOut * (x - vc.length) / 100);
-  }
-
-  const r = (vc.gradeOut - vc.gradeIn) / vc.length;
-  return pvcElevation + (vc.gradeIn * x / 100) + (r * x * x / 2);
+/** Percent grade on the supplied parabola, with the outgoing/incoming tangent beyond its ends. */
+export function verticalCurveGrade(vc: VerticalCurve, chainage: number): number {
+  return scalarVerticalModel(vc).gradeAtStation(chainage, true);
 }
 
 /**

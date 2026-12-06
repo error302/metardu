@@ -8,7 +8,8 @@ import { encode } from 'next-auth/jwt'
  * page was always redirected to /login before it could render. Producing the
  * cookie with next-auth's own `encode` (same AUTH_SECRET the server uses)
  * keeps middleware, server components and /api/auth/session in agreement
- * without needing a real database.
+ * against the seeded CI user and its version 1 session contract. Missing or
+ * stale versions still fail the normal server revocation check.
  */
 async function mockAuthSession(page: import('@playwright/test').Page) {
   const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET
@@ -19,11 +20,12 @@ async function mockAuthSession(page: import('@playwright/test').Page) {
     secret,
     maxAge: 60 * 60, // 1 hour
     token: {
-      sub: 'test-user-id',
+      sub: '00000000-0000-0000-0000-000000000001',
       id: '00000000-0000-0000-0000-000000000001',
       name: 'Test Surveyor',
       email: 'test@metardu.test',
       role: 'surveyor',
+      sessionVersion: 1,
       picture: null,
       jti: 'e2e-session',
     },
@@ -122,6 +124,7 @@ test.describe('Fieldbook — Survey Type Tabs', () => {
     await expect(controlTab).toBeVisible({ timeout: 8000 })
     await controlTab.click()
 
+    await page.getByRole('region', { name: 'Control observations', exact: true }).getByRole('button', { name: 'Add Row', exact: true }).first().click()
     // Control book shows instrument height fields
     await expect(page.locator('input[aria-label="Instrument Height"]').first()).toBeVisible({ timeout: 8000 })
   })
@@ -142,7 +145,6 @@ test.describe('Fieldbook — Observation Form Fields', () => {
     // Leveling fields: BS (Backsight), IS (Intermediate Sight), FS ( Foresight)
     // These should appear as table headers or input placeholders
     const bsHeader = page.locator('th, label, span').filter({ hasText: /BS|Backsight/i }).first()
-    const isHeader = page.locator('th, label, span').filter({ hasText: /^IS$|Intermediate/i }).first()
     const fsHeader = page.locator('th, label, span').filter({ hasText: /FS|Foresight/i }).first()
 
     await expect(bsHeader).toBeVisible({ timeout: 8000 })
@@ -174,6 +176,7 @@ test.describe('Fieldbook — Observation Form Fields', () => {
     await controlTab.click()
     await page.waitForTimeout(500)
 
+    await page.getByRole('region', { name: 'Control observations', exact: true }).getByRole('button', { name: 'Add Row', exact: true }).first().click()
     // Control fields: instrument height and target height
     await expect(page.locator('input[aria-label="Instrument Height"]').first()).toBeVisible({ timeout: 8000 })
     await expect(page.locator('input[aria-label="Target Height"]').first()).toBeVisible({ timeout: 8000 })
@@ -194,9 +197,7 @@ test.describe('Fieldbook — Feature Buttons', () => {
     // VoiceDictationButton renders a microphone icon button
     // On mobile, the MobileFieldbookShell includes the UniversalMobileObservationForm
     // which has the VoiceDictationButton
-    const micButton = page.locator('button[aria-label*="icrophone"], button[aria-label*="oice"], button[aria-label*="ictate"]').first()
     // The button might not have aria-label, so also check for SVG mic icon
-    const voiceBtn = page.locator('button').filter({ hasText: /voice|dictate|mic/i }).first()
 
     // At minimum, the fieldbook should render on mobile
     await expect(page.locator('body')).toBeVisible()
@@ -209,7 +210,6 @@ test.describe('Fieldbook — Feature Buttons', () => {
 
     // BeaconPhotoCapture renders in UniversalMobileObservationForm
     // It shows a file input for camera capture
-    const photoInput = page.locator('input[type="file"][accept*="image"], input[capture]').first()
 
     // The fieldbook page should render on mobile viewport
     await expect(page.locator('body')).toBeVisible()
@@ -222,7 +222,6 @@ test.describe('Fieldbook — Feature Buttons', () => {
 
     // The "Pull from instrument" button appears in UniversalMobileObservationForm
     // when onPullInstrumentReading is provided (which it is)
-    const pullBtn = page.locator('button').filter({ hasText: /pull|instrument|connect/i }).first()
 
     // The fieldbook page should render on mobile viewport
     await expect(page.locator('body')).toBeVisible()
@@ -241,7 +240,8 @@ test.describe('Fieldbook — Export Buttons', () => {
     await page.goto('/fieldbook', { waitUntil: 'domcontentloaded' })
     await page.waitForTimeout(2000)
 
-    const pdfBtn = page.locator('button').filter({ hasText: /pdf/i }).first()
+    await page.locator('summary').filter({ hasText: 'Files & saved books' }).click()
+    const pdfBtn = page.getByRole('region', { name: 'Fieldbook workspace' }).getByRole('button', { name: 'PDF', exact: true })
     await expect(pdfBtn).toBeVisible({ timeout: 8000 })
   })
 
@@ -249,7 +249,8 @@ test.describe('Fieldbook — Export Buttons', () => {
     await page.goto('/fieldbook', { waitUntil: 'domcontentloaded' })
     await page.waitForTimeout(2000)
 
-    const csvBtn = page.locator('button').filter({ hasText: /csv/i }).first()
+    await page.locator('summary').filter({ hasText: 'Files & saved books' }).click()
+    const csvBtn = page.getByRole('region', { name: 'Fieldbook workspace' }).getByRole('button', { name: 'CSV', exact: true })
     await expect(csvBtn).toBeVisible({ timeout: 8000 })
   })
 
@@ -257,7 +258,8 @@ test.describe('Fieldbook — Export Buttons', () => {
     await page.goto('/fieldbook', { waitUntil: 'domcontentloaded' })
     await page.waitForTimeout(2000)
 
-    const jsonBtn = page.locator('button').filter({ hasText: /json/i }).first()
+    await page.locator('summary').filter({ hasText: 'Files & saved books' }).click()
+    const jsonBtn = page.getByRole('region', { name: 'Fieldbook workspace' }).getByRole('button', { name: 'JSON', exact: true })
     await expect(jsonBtn).toBeVisible({ timeout: 8000 })
   })
 })

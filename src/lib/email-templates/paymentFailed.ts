@@ -1,8 +1,7 @@
 /**
  * Payment failed email — sent when a subscription payment is declined.
  *
- * Triggered by: PayPal webhook BILLING.SUBSCRIPTION.PAYMENT.FAILED,
- * M-Pesa callback with non-success result, or Stripe invoice.payment_failed.
+ * Triggered by a payment provider webhook or callback when a payment fails.
  */
 
 import { renderEmailLayout } from './layout'
@@ -44,7 +43,7 @@ export const paymentFailedEmail = {
         `${escapeOnce(formatCurrency(args.amount, args.currency))} for ${escapeOnce(args.planName)} — ${escapeOnce(args.failureReason)}`,
         { tone: 'warning' },
       )}
-      ${RichParagraph(`Your projects, observations, and documents are ${Accent('safe')} — we do not delete any of your work. Your subscription is paused until you update your payment method.`)}
+      ${RichParagraph(`Your projects, observations, and documents are ${Accent('safe')} — we do not delete your work. Paid feature access follows your subscription status and current billing period; an unresolved payment may interrupt access. Update your billing details or choose another payment method to continue.`)}
       ${args.retryAt
         ? Paragraph(`We will try again automatically on ${escapeOnce(args.retryAt)}. To avoid another failed charge, please update your details before then.`, { small: true, muted: true })
         : ''}
@@ -52,8 +51,8 @@ export const paymentFailedEmail = {
       ${Divider()}
       ${Paragraph('Other options:', { small: true, muted: true })}
       <ul style="margin:0 0 16px;padding-left:22px;color:#cccccc;font-size:14px;line-height:1.6;">
-        <li style="margin-bottom:6px;">Switch to ${Link(`${APP_URL}/pricing`, 'M-Pesa')} (no card required)</li>
-        <li style="margin-bottom:6px;">${Link(`mailto:support@metardu.com?subject=Payment%20issue%20—%20${encodeURIComponent(args.planName)}`, 'Email us')} — we can extend your trial by a few days while you sort it out</li>
+        <li style="margin-bottom:6px;">Switch to ${Link(`${APP_URL}/pricing`, 'M-Pesa')}</li>
+        <li style="margin-bottom:6px;">${Link(`${APP_URL}/help`, 'Contact the METARDU Help Centre')} if you need help with payment options</li>
         <li style="margin-bottom:6px;">${Link(`${APP_URL}/pricing`, 'Downgrade to Free')} — keep your data, lose Pro features</li>
       </ul>
     `
@@ -61,7 +60,7 @@ export const paymentFailedEmail = {
       subject: paymentFailedEmail.subject,
       html: renderEmailLayout(bodyHtml, {
         preheader: `Payment for ${args.planName} failed — your data is safe. Update your payment method to continue.`,
-        showUnsubscribe: false,
+        showNotificationSettings: false,
       }),
       text: paymentFailedText({
         name: args.name,

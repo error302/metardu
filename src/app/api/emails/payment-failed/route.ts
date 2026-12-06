@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic'
  * POST /api/emails/payment-failed
  *
  * Internal endpoint for sending payment-failed emails. Called by payment
- * webhooks (PayPal, M-Pesa, Stripe) when a charge is declined.
+ * payment provider callbacks when a charge is declined.
  *
  * Auth: Bearer API_ADMIN_KEY.
  */
@@ -15,10 +15,10 @@ import { z } from 'zod'
 
 const schema = z.object({
   email: z.string().email().max(200),
-  name: z.string().max(200).optional().default(''),
+  name: z.string().max(200).prefault(''),
   planName: z.string().min(1).max(100),
   amount: z.number().nonnegative(),
-  currency: z.string().length(3).default('KES'),
+  currency: z.string().length(3).prefault('KES'),
   failureReason: z.string().min(1).max(500),
   retryAt: z.string().datetime().optional(),
 })

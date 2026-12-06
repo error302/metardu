@@ -9,7 +9,7 @@
  * bearing/distance computation, and proximity color-coding.
  */
 
-import { useCallback, useRef, useEffect } from 'react'
+import { useCallback, useRef, useEffect, useState } from 'react'
 import type { DrawMode, MeasureMode } from '@/app/map/mapTypes'
 import type { MapExtent } from '@/app/map/MapReactContext'
 import type Map from 'ol/Map'
@@ -18,36 +18,63 @@ import type VectorLayer from 'ol/layer/Vector'
 import type { Interaction as RealInteraction } from 'ol/interaction'
 import type Select from 'ol/interaction/Select'
 import type Feature from 'ol/Feature'
-import type Point from 'ol/geom/Point'
 import type Polygon from 'ol/geom/Polygon'
 import type LineString from 'ol/geom/LineString'
 import type { MapBrowserEvent } from 'ol'
 import type { DrawEvent } from 'ol/interaction/Draw'
+import type MapPathDraw from '@/app/map/utils/MapPathDraw'
 import type { ModifyEvent } from 'ol/interaction/Modify'
 import type { FeatureLike } from 'ol/Feature'
-import { downloadDXF, type SurveyPoint } from '@/lib/export/generateDXF'
-import { downloadLandXML, type LandXMLProject, type LandXMLPoint } from '@/lib/export/generateLandXML'
+import { downloadDXF } from '@/lib/export/generateDXF'
+import { mapGeometryToDxfEntities, type MapDxfGeometryLike } from '@/lib/export/mapGeometryToDxf'
+import { downloadLandXML, type LandXMLProject } from '@/lib/export/generateLandXML'
+import { mapDrawingToLandXML } from '@/lib/export/mapDrawingLandXml'
+import { describeCrs, geodesicDistanceWgs84, validateCoordinateRange } from '@/lib/spatial/projectCrs'
+import { registerProjectProjection } from '@/lib/map/projection'
+import { reportCrs } from '@/lib/generators/reportCrs'
+import type { ProjectReferenceSystemRecord } from '@/lib/spatial/projectReferenceSystem'
+import {
+  endpointsBearingInCrs,
+  polygonAreaInCrs,
+  polygonPerimeterInCrs,
+  polylineLengthInCrs,
+} from '@/lib/surveyMapEngine/core/measure'
+import { applyOverlayOpacity, isStandardBasemapId } from '@/lib/surveyMapEngine/ol/layers'
 import {
   createStakeoutOverlay,
   updateStakeoutDirection,
   updateTargetProximityStyle,
   createStakeoutAudioAlert,
   stopStakeoutAudio,
-  computeStakeoutState,
-  formatBearingWCB,
   type StakeoutTarget,
   type StakeoutState,
   type StakeoutPosition,
-} from '@/lib/map/stakeout'
+} from '@/lib/surveyMapEngine/ol/stakeout'
 import { logger } from '@/lib/logger'
+import { measureMapGridDrawing } from '@/lib/mapDrawing/metrics'
+import { encodeMapDrawing } from '@/lib/mapDrawing/codec'
+import { zoomToSurveyPointCluster } from '@/lib/surveyMapEngine/ol/pointLoading'
+import { createSketchStyle, type SketchAppearance } from '@/app/map/utils/sketchAppearance'
+import { attachSketchHistory, emptySketchHistory } from '@/app/map/utils/sketchHistory'
+import { surveyExportFeatures, tagSketchFeature } from '@/app/map/utils/sketchFeatures'
+
+/** Raised when a stakeout target is implausibly far from the current view. */
+export class StakeoutFarTargetError extends Error {
+  constructor(message: string, readonly distanceM: number) {
+    super(message)
+    this.name = 'StakeoutFarTargetError'
+  }
+}
 
 interface UseMapInteractionsParams {
   mapInstance: React.MutableRefObject<Map | null>
   drawSourceRef: React.MutableRefObject<VectorSource | null>
   drawLayerRef: React.MutableRefObject<VectorLayer | null>
-  drawInteractionRef: React.MutableRefObject<RealInteraction | null>
+  drawInteractionRef: React.MutableRefObject<import('ol/interaction/Draw').default | null>
+  sketchAppearanceRef: { readonly current: SketchAppearance }
   selectInteractionRef: React.MutableRefObject<Select | null>
   modifyInteractionRef: React.MutableRefObject<RealInteraction | null>
+  translateInteractionRef: React.MutableRefObject<RealInteraction | null>
   measureInteractionRef: React.MutableRefObject<RealInteraction | null>
   measureSourceRef: React.MutableRefObject<VectorSource | null>
   measureLayerRef: React.MutableRefObject<VectorLayer | null>
@@ -55,17 +82,21 @@ interface UseMapInteractionsParams {
   cleanupRef: React.MutableRefObject<import('@/lib/map/olTypes').MapCleanupRefs | null>
   drawMode: DrawMode
   editMode: boolean
+  moveMode: boolean
   measureMode: MeasureMode
   showAnnotations: boolean
   gpsTracking: boolean
   stakeoutActive: boolean
   stakeoutTarget: { e: number; n: number } | null
+  /** True while the surveyor is placing a stakeout target by tapping the map. */
+  stakeoutPicking: boolean
   gpsPos: { lon: number; lat: number; accuracy: number } | null
-  /** GPS position already transformed to EPSG:21037 (UTM 37S). Used for precise stakeout. */
-  gpsPos21037: { easting: number; northing: number; accuracy: number } | null
+  /** GPS position already transformed to the declared project CRS. */
+  gpsPosInSurveyCrs: { easting: number; northing: number; accuracy: number } | null
   hasFeature: (feature: string) => boolean
   setDrawMode: (m: DrawMode) => void
   setEditMode: (m: boolean) => void
+  setMoveMode: (m: boolean) => void
   setMeasureMode: (m: MeasureMode) => void
   setMeasureResult: (s: string) => void
   setFeatureCount: (n: number) => void
@@ -76,27 +107,30 @@ interface UseMapInteractionsParams {
   setStakeoutTarget: (v: { e: number; n: number } | null) => void
   setStakeoutActive: (v: boolean) => void
   setStakeoutState: (v: StakeoutState | null) => void
+  setStakeoutPicking: (v: boolean) => void
   setShowAnnotations: (v: boolean) => void
   setSaveMsg: (s: string) => void
   /** Current project ID from URL params (null = no project linked) */
   projectId: string | null
-  /** T1.5 FIX (2026-07-09): Active UTM EPSG for geometry transforms. Derived from ProjectionSwitcher. */
-  currentUtmEpsg: string
+  /** Saved project CRS, or an explicitly selected grid on an unlinked map. */
+  currentSurveyCrs: string | null
+  saveLinkedDrawing?: () => Promise<void>
+  onProjectCreated?: (id: string) => void
   /** Called when a feature is drawn — used to compute live area/perimeter */
   onDrawEnd?: (areaSqM: number, perimeterM: number, featureType: string) => void
   /** Called when a feature is identified by single-click */
   onIdentify?: (feature: Feature | null) => void
-  pushHistory: () => void
-  clearHistory: () => void
+  pushHistory: (completedSketch?: Feature) => void
   popupRef: React.MutableRefObject<HTMLDivElement | null>
   toggleGPS: () => void
 }
 
 export function useMapInteractions(p: UseMapInteractionsParams) {
-  // T1.5 FIX (2026-07-09): Use the project's actual UTM zone for all geometry
-  // transforms, not a hardcoded 'EPSG:21037'. Falls back to 'EPSG:21037' if
-  // the caller didn't pass currentUtmEpsg (backwards compat).
-  const epsg = p.currentUtmEpsg || 'EPSG:21037'
+  // The caller supplies the working projection explicitly. Project LandXML
+  // export resolves the authoritative declaration separately below.
+  const epsg = p.currentSurveyCrs
+  const stakeoutScope = useRef({ projectId: p.projectId, epsg })
+  stakeoutScope.current = { projectId: p.projectId, epsg }
 
   // ── SINGLE-CLICK IDENTIFY: click any feature → show its attributes ──
   useEffect(() => {
@@ -105,8 +139,8 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
 
     const handleClick = (evt: MapBrowserEvent) => {
       const onIdentify = p.onIdentify
-      // Don't interfere when drawing or measuring
-      if (p.drawMode !== 'none' || p.measureMode !== 'none') return
+      // Don't interfere when drawing, measuring, or picking a stakeout target.
+      if (p.drawMode !== 'none' || p.measureMode !== 'none' || p.stakeoutPicking) return
 
       const features: FeatureLike[] = []
       map.forEachFeatureAtPixel(evt.pixel, (f: FeatureLike) => {
@@ -119,6 +153,21 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
       if (features.length > 0) {
         const feature = features[0] as Feature
         if (onIdentify) onIdentify(feature)
+        if (feature.getGeometry()?.getType() === 'Point' && p.drawSourceRef.current?.hasFeature(feature)) return
+
+        const pointType: unknown = feature.get('pointType')
+        if (pointType === 'survey') {
+          // The React side panel presents the exact stored point attributes.
+          if (p.popupRef.current) p.popupRef.current.className = 'hidden'
+          return
+        }
+        const isSurveyCluster = pointType === 'survey-cluster'
+        if (isSurveyCluster) {
+          // The cluster geometry is a display centroid only. Zoom to the
+          // represented cell to request finer groups; never use it as a
+          // measured or set-out coordinate.
+          zoomToSurveyPointCluster(map, feature.get('clusterExtent'))
+        }
 
         // Show popup with basic info
         if (p.popupRef.current) {
@@ -138,6 +187,10 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
           }
           let hasContent = false
           if (name) { build('div', name, 'font-weight:600;color:#E8E4DE;font-size:13px;margin-bottom:4px'); hasContent = true }
+          if (isSurveyCluster) {
+            build('div', 'Scale summary only · centroid is not a survey coordinate', 'color:#E8E4DE;font-size:10px;margin-bottom:4px')
+            hasContent = true
+          }
           if (code) { build('div', `Code: ${code}`, 'color:#A89E92;font-size:11px;font-family:monospace'); hasContent = true }
           if (elev != null) { build('div', `Elevation: ${elev.toFixed(3)} m`, 'color:#A89E92;font-size:11px;font-family:monospace'); hasContent = true }
           if (isControl) { build('div', 'Control point', 'color:#D17B47;font-size:10px;font-family:monospace;text-transform:uppercase;letter-spacing:0.04em'); hasContent = true }
@@ -161,7 +214,7 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
 
     map.on('singleclick', handleClick)
     return () => map.un('singleclick', handleClick)
-  }, [p.drawMode, p.measureMode, p.onIdentify, p.popupRef, p.mapInstance])
+  }, [p.drawMode, p.measureMode, p.stakeoutPicking, p.onIdentify, p.popupRef, p.mapInstance, p.drawSourceRef])
 
   // ── Stakeout overlay refs (persist across renders) ──
   const stakeoutOverlayRef = useRef<import('ol/Overlay').default | null>(null)
@@ -171,39 +224,101 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
   const stakeoutDirectionLayerRef = useRef<VectorLayer | null>(null)
   const stakeoutCleanupDone = useRef(false)
 
+  const [sketchHistory, setSketchHistory] = useState(emptySketchHistory)
+  const activeSketch = useRef<ReturnType<typeof attachSketchHistory> | null>(null)
+  const activePath = useRef<MapPathDraw | null>(null)
+  const [canFinishPath, setCanFinishPath] = useState(false)
+  const toolRequest = useRef(0)
+  const finishPath = useCallback(() => { activePath.current?.finishIfReady() }, [])
+  /**
+   * The sketch UI finishes an area with a double tap, so OpenLayers'
+   * DoubleClickZoom must stand down while a draw or measure interaction is
+   * live — otherwise finishing a boundary zooms the map instead. Touch and
+   * pointer users get the same protection.
+   */
+  const setDoubleClickZoomActive = useCallback((map: Map | null, enabled: boolean) => {
+    if (!map) return
+    void import('ol/interaction/DoubleClickZoom').then(({ default: DoubleClickZoom }) => {
+      map.getInteractions().forEach(interaction => {
+        if (interaction instanceof DoubleClickZoom) interaction.setActive(enabled)
+      })
+    }).catch(() => undefined)
+  }, [])
+  const removeDrawInteraction = useCallback(() => {
+    activeSketch.current?.reset()
+    activeSketch.current = null
+    const draw = p.drawInteractionRef.current
+    if (!draw) return
+    p.drawInteractionRef.current = null
+    if (activePath.current === draw) {
+      activePath.current = null
+      setCanFinishPath(false)
+    }
+    p.mapInstance.current?.removeInteraction(draw)
+    void setDoubleClickZoomActive(p.mapInstance.current, true)
+  }, [p.mapInstance, p.drawInteractionRef, setDoubleClickZoomActive])
+  const removeMeasureInteraction = useCallback(() => {
+    const draw = p.measureInteractionRef.current
+    if (!draw) return
+    p.measureInteractionRef.current = null
+    if (activePath.current === draw) {
+      activePath.current = null
+      setCanFinishPath(false)
+    }
+    p.mapInstance.current?.removeInteraction(draw)
+    void setDoubleClickZoomActive(p.mapInstance.current, true)
+  }, [p.mapInstance, p.measureInteractionRef, setDoubleClickZoomActive])
+  /**
+   * Drop whichever geometry-editing interaction is active. Editing modes are
+   * exclusive: dragging a whole feature while vertex handles are live would
+   * move the line and its vertex in the same gesture.
+   */
+  const removeEditInteractions = useCallback(() => {
+    const map = p.mapInstance.current
+    if (p.modifyInteractionRef.current) {
+      map?.removeInteraction(p.modifyInteractionRef.current)
+      p.modifyInteractionRef.current = null
+    }
+    if (p.translateInteractionRef.current) {
+      map?.removeInteraction(p.translateInteractionRef.current)
+      p.translateInteractionRef.current = null
+    }
+  }, [p.mapInstance, p.modifyInteractionRef, p.translateInteractionRef])
+  const undoSketch = useCallback(() => activeSketch.current?.undo() ?? false, [])
+  const redoSketch = useCallback(() => activeSketch.current?.redo() ?? false, [])
+
   // ── DRAW ──
   const toggleDraw = useCallback(async (mode: DrawMode) => {
-    if (!p.mapInstance.current) return
-    const { default: Draw } = await import('ol/interaction/Draw')
-    const { default: Style } = await import('ol/style/Style')
-    const { default: Fill } = await import('ol/style/Fill')
-    const { default: Stroke } = await import('ol/style/Stroke')
-    const { default: CircleStyle } = await import('ol/style/Circle')
+    const map = p.mapInstance.current
+    if (!map) return
+    const request = ++toolRequest.current
+    const [{ default: Draw }, { default: PathDraw }] = await Promise.all([
+      import('ol/interaction/Draw'), import('@/app/map/utils/MapPathDraw'),
+    ])
+    if (request !== toolRequest.current || p.mapInstance.current !== map) return
 
     if (p.measureMode !== 'none') {
-      if (p.measureInteractionRef.current) {
-        p.mapInstance.current.removeInteraction(p.measureInteractionRef.current)
-        p.measureInteractionRef.current = null
-      }
+      removeMeasureInteraction()
       if (p.measureSourceRef.current) p.measureSourceRef.current.clear()
       p.setMeasureMode('none')
       p.setMeasureResult('')
     }
-    if (p.editMode) {
-      if (p.modifyInteractionRef.current) {
-        p.mapInstance.current.removeInteraction(p.modifyInteractionRef.current)
-        p.modifyInteractionRef.current = null
-      }
+    if (p.editMode || p.moveMode) {
+      removeEditInteractions()
       p.setEditMode(false)
+      p.setMoveMode(false)
     }
 
-    if (p.drawInteractionRef.current) {
-      p.mapInstance.current.removeInteraction(p.drawInteractionRef.current)
-      p.drawInteractionRef.current = null
-    }
+    removeDrawInteraction()
 
     if (mode === 'none' || mode === p.drawMode) {
       p.setDrawMode('none')
+      return
+    }
+
+    const surveyCrs = epsg
+    if (!surveyCrs) {
+      p.setSaveMsg('Set the project CRS before drawing survey geometry or calculating measurements.')
       return
     }
 
@@ -211,151 +326,168 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
     if (!source) return
 
     const geomType = mode as 'Point' | 'LineString' | 'Polygon' | 'Circle'
-    const draw = new Draw({
-      source,
-      type: geomType,
-      style: new Style({
-        fill: new Fill({ color: 'rgba(209, 123, 71,0.3)' }),
-        stroke: new Stroke({ color: '#D17B47', width: 2, lineDash: [8, 4] }),
-        image: new CircleStyle({ radius: 6, fill: new Fill({ color: '#D17B47' }), stroke: new Stroke({ color: '#fff', width: 2 }) }),
-      }),
-    })
+    const style = createSketchStyle(p.sketchAppearanceRef, 'draft', geomType === 'LineString')
+    const path = geomType === 'LineString' || geomType === 'Polygon'
+      ? new PathDraw({ source, type: geomType, style }, setCanFinishPath)
+      : null
+    const draw = path ?? new Draw({ source, type: geomType, style })
+    // Double tap now means "finish the sketch", never "zoom in".
+    void setDoubleClickZoomActive(p.mapInstance.current, false)
+    if (path) {
+      activePath.current = path
+      activeSketch.current = attachSketchHistory(path, setSketchHistory)
+    }
 
     draw.on('drawend', (e: DrawEvent) => {
-      // Compute live area/perimeter for the drawn feature
+      // Everything from the sketch tools is a sketch: tagged once here so
+      // styling, legend and survey-export filtering all agree.
+      if (e.feature) tagSketchFeature(e.feature)
+      // Compute live area/perimeter for the drawn feature — measured in the
+      // project CRS (survey plane maths), never in Web Mercator display units.
       if (p.onDrawEnd && e.feature) {
         const geom = e.feature.getGeometry()
         if (geom) {
           const type = geom.getType()
-          if (type === 'Polygon' || type === 'MultiPolygon') {
-            const area = Math.abs((geom as Polygon).getArea())
-            const coords = (type === 'Polygon' ? (geom as Polygon).getCoordinates()[0] : (geom as Polygon).getCoordinates()[0][0]) as number[][]
-            const perimeter = coords ? coords.reduce((sum: number, c: number[], i: number, arr: number[][]) => {
-              if (i === 0) return 0
-              const prev = arr[i - 1]
-              return sum + Math.sqrt((c[0] - prev[0]) ** 2 + (c[1] - prev[1]) ** 2)
-            }, 0) : 0
-            p.onDrawEnd(area, perimeter, 'Polygon')
-          } else if (type === 'LineString') {
-            p.onDrawEnd(0, (geom as LineString).getLength(), 'LineString')
-          } else if (type === 'Point') {
-            p.onDrawEnd(0, 0, 'Point')
+          try {
+            if (type === 'Polygon' || type === 'MultiPolygon') {
+              const rings = (type === 'Polygon'
+                ? (geom as Polygon).getCoordinates()
+                : (geom as Polygon).getCoordinates()[0]) as number[][][]
+              const outer = rings[0] || []
+              p.onDrawEnd(polygonAreaInCrs(outer, surveyCrs), polygonPerimeterInCrs(outer, surveyCrs), 'Polygon')
+            } else if (type === 'LineString') {
+              p.onDrawEnd(0, polylineLengthInCrs((geom as LineString).getCoordinates(), surveyCrs), 'LineString')
+            } else if (type === 'Point') {
+              p.onDrawEnd(0, 0, 'Point')
+            }
+          } catch (err) {
+            // Never turn an unavailable survey-plane measurement into a plausible zero.
+            logger.warn('[drawend] Survey measurement unavailable', { error: err })
+            p.setSaveMsg('Survey measurement unavailable. Confirm the project uses a supported projected CRS.')
           }
         }
       }
-      setTimeout(() => p.selectInteractionRef.current?.getFeatures()?.clear(), 100)
-      setTimeout(p.pushHistory, 150)
+      p.selectInteractionRef.current?.getFeatures()?.clear()
+      // OpenLayers emits drawend immediately before inserting the completed feature.
+      source.once('addfeature', () => p.pushHistory(e.feature))
+      if (path && p.drawInteractionRef.current === path) {
+        removeDrawInteraction()
+        p.setDrawMode('none')
+      }
     })
 
-    p.mapInstance.current.addInteraction(draw)
+    map.addInteraction(draw)
     p.drawInteractionRef.current = draw
     p.setDrawMode(mode)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.drawMode, p.editMode, p.measureMode, p.pushHistory])
+  }, [p.drawMode, p.editMode, p.moveMode, p.measureMode, p.pushHistory, epsg, p.setSaveMsg, removeDrawInteraction, removeMeasureInteraction, removeEditInteractions])
 
   // ── EDIT / MODIFY ──
   const toggleEdit = useCallback(async () => {
-    if (!p.mapInstance.current) return
+    const map = p.mapInstance.current
+    if (!map) return
+    const request = ++toolRequest.current
 
     if (p.editMode) {
-      if (p.modifyInteractionRef.current) {
-        p.mapInstance.current.removeInteraction(p.modifyInteractionRef.current)
-        p.modifyInteractionRef.current = null
-      }
+      removeEditInteractions()
       p.setEditMode(false)
       return
     }
 
-    if (p.drawInteractionRef.current) {
-      p.mapInstance.current.removeInteraction(p.drawInteractionRef.current)
-      p.drawInteractionRef.current = null
+    if (p.moveMode) {
+      removeEditInteractions()
+      p.setMoveMode(false)
     }
+
+    if (!epsg) {
+      p.setSaveMsg('Set the project CRS before editing survey geometry.')
+      return
+    }
+
+    removeDrawInteraction()
     p.setDrawMode('none')
     if (p.measureMode !== 'none') {
-      if (p.measureInteractionRef.current) {
-        p.mapInstance.current.removeInteraction(p.measureInteractionRef.current)
-        p.measureInteractionRef.current = null
-      }
+      removeMeasureInteraction()
       if (p.measureSourceRef.current) p.measureSourceRef.current.clear()
       p.setMeasureMode('none')
       p.setMeasureResult('')
     }
 
     const { default: Modify } = await import('ol/interaction/Modify')
+    if (request !== toolRequest.current || p.mapInstance.current !== map) return
     const source = p.drawSourceRef.current
     if (!source) return
 
     const modify = new Modify({ source })
-    modify.on('modifyend', async (e: ModifyEvent) => {
-      setTimeout(p.pushHistory, 100)
+    modify.on('modifyend', (_event: ModifyEvent) => {
+      p.pushHistory()
 
-      // ── Vertex editing persistence: save modified geometry to project ──
-      if (p.projectId && e.features) {
-        try {
-          const features = e.features.getArray()
-          for (const feature of features) {
-            const geom = feature.getGeometry()
-            if (!geom) continue
+      if (p.projectId) p.setSaveMsg('Vertices edited locally. Use Save drawing to write a checked project version; the local draft is retained.')
 
-            const { default: GeoJSONFormat } = await import('ol/format/GeoJSON')
-            const fmt = new GeoJSONFormat()
-
-            // Convert modified feature to GeoJSON
-            const geojson = fmt.writeFeatureObject(feature, {
-              featureProjection: 'EPSG:3857',
-              dataProjection: 'EPSG:4326',
-            })
-
-            // Update the project's boundary_data with the modified feature
-            const { createClient } = await import('@/lib/api-client/client')
-            const dbClient = createClient()
-            const projRow = (await dbClient
-              .from('projects')
-              .select('boundary_data')
-              .eq('id', p.projectId)
-              .single()) as { data: { boundary_data?: { drawnFeatures?: { features?: unknown[] } } } | null }
-            const bd = projRow.data?.boundary_data || {}
-            const drawnFeatures: import('ol/format/GeoJSON').GeoJSONFeature[] = (bd.drawnFeatures?.features as import('ol/format/GeoJSON').GeoJSONFeature[] | undefined) || []
-
-            // Find and replace the modified feature (by id if available)
-            const featureId = feature.getId?.() || (feature.get('ol_uid') as string | number | undefined) || String(Date.now())
-            const idx = drawnFeatures.findIndex((f) =>
-              f.id === featureId || f.properties?.ol_uid === featureId
-            )
-
-            if (idx >= 0) {
-              drawnFeatures[idx] = geojson
-            } else {
-              drawnFeatures.push(geojson)
-            }
-
-            await dbClient
-              .from('projects')
-              .update({
-                boundary_data: {
-                  ...bd,
-                  drawnFeatures: { type: 'FeatureCollection', features: drawnFeatures },
-                  lastModifiedAt: new Date().toISOString(),
-                },
-              })
-              .eq('id', p.projectId)
-
-            if (p.setSaveMsg) {
-              const setSaveMsg = p.setSaveMsg
-              setSaveMsg(`Vertex edited — saved to project`)
-              setTimeout(() => setSaveMsg?.(''), 3000)
-            }
-          }
-        } catch (err) {
-          logger.error('[VertexEdit] Failed to persist:', { error: err })
-        }
-      }
     })
-    p.mapInstance.current.addInteraction(modify)
+    map.addInteraction(modify)
     p.modifyInteractionRef.current = modify
     p.setEditMode(true)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.editMode, p.measureMode, p.pushHistory])
+  }, [p.editMode, p.moveMode, p.measureMode, p.pushHistory, epsg, p.setSaveMsg, removeDrawInteraction, removeMeasureInteraction, removeEditInteractions])
+
+  // ── MOVE WHOLE FEATURE ──
+  /**
+   * Drag a finished sketch as a whole. Modify only reaches a vertex, which is
+   * why a line drawn in the wrong place could never be repositioned.
+   */
+  const toggleMove = useCallback(async () => {
+    const map = p.mapInstance.current
+    if (!map) return
+    const request = ++toolRequest.current
+
+    if (p.moveMode) {
+      removeEditInteractions()
+      p.setMoveMode(false)
+      return
+    }
+
+    if (!epsg) {
+      p.setSaveMsg('Set the project CRS before moving survey geometry.')
+      return
+    }
+
+    removeDrawInteraction()
+    p.setDrawMode('none')
+    if (p.editMode) {
+      removeEditInteractions()
+      p.setEditMode(false)
+    }
+    if (p.measureMode !== 'none') {
+      removeMeasureInteraction()
+      if (p.measureSourceRef.current) p.measureSourceRef.current.clear()
+      p.setMeasureMode('none')
+      p.setMeasureResult('')
+    }
+
+    const source = p.drawSourceRef.current
+    const drawLayer = p.drawLayerRef.current
+    if (!source || !drawLayer) return
+
+    const { default: Translate } = await import('ol/interaction/Translate')
+    if (request !== toolRequest.current || p.mapInstance.current !== map) return
+
+    const translate = new Translate({
+      // Scoped to the sketch layer so project geometry and imported layers
+      // cannot be dragged by accident.
+      layers: [drawLayer],
+      // Finger-sized tolerance: a 1 px stroke is otherwise impossible to grab.
+      hitTolerance: 14,
+    })
+    translate.on('translateend', () => {
+      p.pushHistory()
+      if (p.projectId) p.setSaveMsg('Sketch moved locally. Use Save drawing to write a checked project version; the local draft is retained.')
+    })
+    map.addInteraction(translate)
+    p.translateInteractionRef.current = translate
+    p.setMoveMode(true)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.moveMode, p.editMode, p.measureMode, p.pushHistory, epsg, p.setSaveMsg, removeDrawInteraction, removeMeasureInteraction, removeEditInteractions])
 
   // ── DELETE SELECTED ──
   const deleteSelected = useCallback(() => {
@@ -372,30 +504,29 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
 
   // ── MEASURE ──
   const toggleMeasure = useCallback(async (mode: MeasureMode) => {
-    if (!p.mapInstance.current) return
-    const { default: Draw } = await import('ol/interaction/Draw')
-    const { default: Style } = await import('ol/style/Style')
-    const { default: Fill } = await import('ol/style/Fill')
-    const { default: Stroke } = await import('ol/style/Stroke')
-    const { default: CircleStyle } = await import('ol/style/Circle')
-
-    if (p.drawInteractionRef.current) {
-      p.mapInstance.current.removeInteraction(p.drawInteractionRef.current)
-      p.drawInteractionRef.current = null
+    const map = p.mapInstance.current
+    if (!map) return
+    const request = ++toolRequest.current
+    const surveyCrs = epsg
+    if (mode !== 'none' && mode !== p.measureMode && !surveyCrs) {
+      p.setSaveMsg('Set the project CRS before calculating survey distances or areas.')
+      return
     }
+    const [{ default: PathDraw }, { default: Style }, { default: Fill }, { default: Stroke }, { default: CircleStyle }] = await Promise.all([
+      import('@/app/map/utils/MapPathDraw'), import('ol/style/Style'), import('ol/style/Fill'),
+      import('ol/style/Stroke'), import('ol/style/Circle'),
+    ])
+    if (request !== toolRequest.current || p.mapInstance.current !== map) return
+
+    removeDrawInteraction()
     p.setDrawMode('none')
-    if (p.editMode) {
-      if (p.modifyInteractionRef.current) {
-        p.mapInstance.current.removeInteraction(p.modifyInteractionRef.current)
-        p.modifyInteractionRef.current = null
-      }
+    if (p.editMode || p.moveMode) {
+      removeEditInteractions()
       p.setEditMode(false)
+      p.setMoveMode(false)
     }
 
-    if (p.measureInteractionRef.current) {
-      p.mapInstance.current.removeInteraction(p.measureInteractionRef.current)
-      p.measureInteractionRef.current = null
-    }
+    removeMeasureInteraction()
     if (p.measureSourceRef.current) p.measureSourceRef.current.clear()
     p.setMeasureResult('')
 
@@ -404,11 +535,13 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
       return
     }
 
+    if (!surveyCrs) return
+
     const source = p.measureSourceRef.current
     if (!source) return
 
     const geomType = mode === 'distance' ? 'LineString' as const : 'Polygon' as const
-    const draw = new Draw({
+    const draw = new PathDraw({
       source,
       type: geomType,
       style: new Style({
@@ -416,123 +549,172 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
         stroke: new Stroke({ color: '#60a5fa', width: 2, lineDash: [6, 4] }),
         image: new CircleStyle({ radius: 5, fill: new Fill({ color: '#60a5fa' }), stroke: new Stroke({ color: '#fff', width: 1.5 }) }),
       }),
-    })
+    }, setCanFinishPath)
 
-    draw.on('drawabort', () => {
+    draw.on('drawend', (evt: DrawEvent) => {
+      if (p.measureInteractionRef.current !== draw) return
+      removeMeasureInteraction()
       p.setMeasureMode('none')
-      p.setMeasureResult('')
-    })
-
-    draw.on('drawend', async (evt: DrawEvent) => {
       const geom = evt.feature.getGeometry()
       if (!geom) return
-      if (mode === 'distance') {
-        const length = (geom as LineString).getLength()
-        const coords = (geom as LineString).getCoordinates()
-        let bearingStr = ''
-        if (coords.length >= 2) {
-          try {
-            const { transform } = await import('ol/proj')
-            const first = transform(coords[0], 'EPSG:3857', epsg)
-            const last = transform(coords[coords.length - 1], 'EPSG:3857', epsg)
-            const dE = last[0] - first[0]
-            const dN = last[1] - first[1]
-            let bearing = (Math.atan2(dE, dN) * 180) / Math.PI
-            if (bearing < 0) bearing += 360
-            bearingStr = ` | Brg: ${bearing.toFixed(2)}\u00B0`
-          } catch { /* skip bearing */ }
-        }
-        if (length > 1000) {
-          p.setMeasureResult(`Distance: ${(length / 1000).toFixed(3)} km${bearingStr}`)
+      try {
+        if (mode === 'distance') {
+          // Survey plane maths in the project CRS — Web Mercator lengths are
+          // inflated by 1/cos(latitude) and must never be shown to a surveyor.
+          const coords = (geom as LineString).getCoordinates()
+          const length = polylineLengthInCrs(coords, surveyCrs)
+          const bearing = endpointsBearingInCrs(coords, surveyCrs)
+          const bearingStr = bearing != null ? ` | Brg: ${bearing.toFixed(2)}\u00B0` : ''
+          if (length > 1000) {
+            p.setMeasureResult(`Distance: ${(length / 1000).toFixed(3)} km${bearingStr}`)
+          } else {
+            p.setMeasureResult(`Distance: ${length.toFixed(2)} m${bearingStr}`)
+          }
         } else {
-          p.setMeasureResult(`Distance: ${length.toFixed(2)} m${bearingStr}`)
+          const area = polygonAreaInCrs((geom as Polygon).getCoordinates()[0], surveyCrs)
+          if (area > 1000000) {
+            p.setMeasureResult(`Area: ${(area / 1000000).toFixed(4)} km\u00B2`)
+          } else {
+            p.setMeasureResult(`Area: ${area.toFixed(2)} m\u00B2`)
+          }
         }
-      } else {
-        const area = (geom as Polygon).getArea()
-        if (area > 1000000) {
-          p.setMeasureResult(`Area: ${(area / 1000000).toFixed(4)} km\u00B2`)
-        } else {
-          p.setMeasureResult(`Area: ${area.toFixed(2)} m\u00B2`)
-        }
+      } catch (err) {
+        p.setMeasureResult(`Measurement unavailable: ${err instanceof Error ? err.message : 'set the project CRS'}`)
       }
-      p.setMeasureMode('none')
     })
 
-    p.mapInstance.current.addInteraction(draw)
+    map.addInteraction(draw)
     p.measureInteractionRef.current = draw
+    activePath.current = draw
+    void setDoubleClickZoomActive(map, false)
     p.setMeasureMode(mode)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.drawMode, p.editMode, p.measureMode])
+  }, [p.drawMode, p.editMode, p.measureMode, epsg, p.setSaveMsg, removeDrawInteraction, removeMeasureInteraction])
 
   // ── EXPORT ──
+  const { hasFeature, drawSourceRef, projectId, setSaveMsg } = p
   const exportFeatures = useCallback(async (format: 'GeoJSON' | 'KML' | 'WKT' | 'DXF' | 'LandXML') => {
-    const hasFeature = p.hasFeature
-    if (!p.drawSourceRef.current || p.drawSourceRef.current.getFeatures().length === 0) return
+    if (!drawSourceRef.current || drawSourceRef.current.getFeatures().length === 0) return
 
     if (format === 'DXF') {
       if (!hasFeature('dxf_export')) return
-      const features = p.drawSourceRef.current.getFeatures()
+      if (!projectId) {
+        setSaveMsg('Link this map to a project and declare its CRS before exporting a survey DXF.')
+        return
+      }
+
+      let declaration: ProjectReferenceSystemRecord | null = null
+      try {
+        const response = await fetch(`/api/project/${encodeURIComponent(projectId)}/reference-system`)
+        if (!response.ok) throw new Error(`Project CRS request failed (${response.status})`)
+        const data: unknown = await response.json()
+        declaration = (data as { referenceSystem?: ProjectReferenceSystemRecord | null } | null)?.referenceSystem ?? null
+      } catch (error) {
+        setSaveMsg(error instanceof Error ? error.message : 'Project CRS could not be loaded.')
+        return
+      }
+      const declared = declaration?.prs
+      const crs = reportCrs({
+        utmZone: declared?.zone,
+        hemisphere: declared?.hemisphere,
+        datum: declared?.datum,
+      })
+      if (!declared || !crs.verified || crs.epsgCode !== declared.horizontalCrs || !describeCrs(crs.epsgCode)) {
+        setSaveMsg('Declare a supported project CRS in Project Settings before exporting a survey DXF.')
+        return
+      }
+
+      const allFeatures = drawSourceRef.current.getFeatures()
+      const features = surveyExportFeatures(allFeatures)
+      if (features.length === 0) {
+        setSaveMsg('Only sketches are on the map. Sketches are excluded from survey DXF exports — save the drawing to the project instead.')
+        return
+      }
       const { transform } = await import('ol/proj')
-      const points: SurveyPoint[] = []
-      for (const f of features) {
-        const geom = f.getGeometry()
-        if (!geom) continue
-        const geomType = geom.getType()
-        if (geomType === 'Point') {
-          const coord = (geom as Point).getCoordinates()
-          try {
-            const [e, n] = transform(coord, 'EPSG:3857', epsg) as [number, number]
-            points.push({ name: (f.get('name') as string | undefined) || (f.get('label') as string | undefined) || `P${points.length + 1}`, easting: e, northing: n, is_control: false })
-          } catch { /* skip */ }
-        }
+      const coordinateWarnings = new Set<string>()
+      let mapEntities
+      try {
+        mapEntities = mapGeometryToDxfEntities(features.map((feature) => ({
+          geometry: feature.getGeometry() as MapDxfGeometryLike | null,
+          label: (feature.get('name') as string | undefined) || (feature.get('label') as string | undefined),
+          dxfLayer: feature.get('dxfLayer') as string | undefined,
+          dxfClosed: feature.get('dxfClosed') as boolean | undefined,
+          dxfEntityType: feature.get('dxfEntityType') as string | undefined,
+        })), (coordinate) => {
+          const [easting, northing] = transform(coordinate, 'EPSG:3857', crs.epsgCode) as [number, number]
+          const validation = validateCoordinateRange(easting, northing, crs.epsgCode)
+          if (!validation.valid) throw new Error(validation.errors.join('; '))
+          validation.warnings.forEach((warning) => coordinateWarnings.add(warning))
+          return [easting, northing]
+        })
+      } catch (error) {
+        setSaveMsg(error instanceof Error ? error.message : 'Map geometry could not be exported as DXF.')
+        return
       }
-      if (points.length === 0) {
-        for (const f of features) {
-          const geom = f.getGeometry()
-          if (!geom) continue
-          const geomType = geom.getType()
-          let coords: number[][] = []
-          if (geomType === 'LineString') coords = (geom as LineString).getCoordinates()
-          else if (geomType === 'Polygon') coords = (geom as Polygon).getCoordinates()[0] || []
-          for (const coord of coords) {
-            try {
-              const [e, n] = transform(coord, 'EPSG:3857', epsg)
-              points.push({ name: `V${points.length + 1}`, easting: e, northing: n, is_control: false })
-            } catch { /* skip */ }
-          }
-        }
+      if (mapEntities.length === 0) {
+        setSaveMsg('No supported map geometry is available for DXF export.')
+        return
       }
-      downloadDXF({ projectName: 'metardu-map-export', points })
+      downloadDXF({ projectName: `metardu-${projectId}-map`, points: [], mapEntities })
+      const rangeNote = coordinateWarnings.size ? ` Check the project extent: ${[...coordinateWarnings].join(' ')}` : ''
+      const sketchNote = allFeatures.length > features.length ? ` ${allFeatures.length - features.length} sketch feature(s) excluded.` : ''
+      setSaveMsg(`DXF exported in ${crs.crsName} (${crs.epsg}). DXF does not retain CRS metadata; keep the CRS with the file.${rangeNote}${sketchNote}`)
       return
     }
 
     if (format === 'LandXML') {
       if (!hasFeature('landxml')) return
-      const features = p.drawSourceRef.current.getFeatures()
-      const { transform } = await import('ol/proj')
-      const points: LandXMLPoint[] = []
-      for (const f of features) {
-        const geom = f.getGeometry()
-        if (!geom) continue
-        const geomType = geom.getType()
-        if (geomType === 'Point') {
-          const coord = (geom as Point).getCoordinates()
-          try {
-            const [e, n] = transform(coord, 'EPSG:3857', epsg) as [number, number]
-            points.push({ name: (f.get('name') as string | undefined) || (f.get('label') as string | undefined) || `P${points.length + 1}`, easting: e, northing: n, is_control: false })
-          } catch { /* skip */ }
-        } else if (geomType === 'LineString' || geomType === 'Polygon') {
-          const coords = geomType === 'Polygon' ? ((geom as Polygon).getCoordinates()[0] || []) : (geom as LineString).getCoordinates()
-          for (const coord of coords) {
-            try {
-              const [e, n] = transform(coord, 'EPSG:3857', epsg)
-              points.push({ name: `V${points.length + 1}`, easting: e, northing: n, is_control: false })
-            } catch { /* skip */ }
-          }
-        }
+      if (!projectId) {
+        setSaveMsg('Link a project and declare its CRS before exporting LandXML.')
+        return
       }
-      const project: LandXMLProject = { name: 'metardu-map-export', utm_zone: 37, hemisphere: 'S' }
-      downloadLandXML(project, points)
+
+      // The map's working UTM code may be a central-Kenya fallback. Fetch the
+      // authoritative project declaration before transforming or labeling data.
+      let declaration: ProjectReferenceSystemRecord | null = null
+      try {
+        const response = await fetch(`/api/project/${encodeURIComponent(projectId)}/reference-system`)
+        if (!response.ok) throw new Error(`Project CRS request failed (${response.status})`)
+        const data: unknown = await response.json()
+        declaration = (data as { referenceSystem?: ProjectReferenceSystemRecord | null } | null)?.referenceSystem ?? null
+      } catch (error) {
+        setSaveMsg(error instanceof Error ? error.message : 'Project CRS could not be loaded.')
+        return
+      }
+      const declared = declaration?.prs
+      const crs = reportCrs({
+        utmZone: declared?.zone,
+        hemisphere: declared?.hemisphere,
+        datum: declared?.datum,
+      })
+      if (!declared || !crs.verified || crs.epsgCode !== declared.horizontalCrs ||
+          !describeCrs(crs.epsgCode)) {
+        setSaveMsg('Declare a supported project CRS in Project Settings before exporting LandXML.')
+        return
+      }
+
+      const project: LandXMLProject = {
+        name: `metardu-${projectId}-map`,
+        utm_zone: crs.zone,
+        hemisphere: crs.hemi,
+        datum: crs.datum,
+        // A declared project height datum does not establish the meaning of imported
+        // GeoJSON Z. Retain that source ordinate without relabelling it as surveyed RL.
+        metadata:{evidenceStatus:'map_drawing_unverified',heightStatus:'source_ordinates_unverified',
+          projectVerticalDatum:declared.verticalDatum??'undeclared',projectVerticalReference:declared.verticalReference??'undeclared'},
+      }
+      const landXmlFeatures = surveyExportFeatures(drawSourceRef.current.getFeatures())
+      if (landXmlFeatures.length === 0) {
+        setSaveMsg('Only sketches are on the map. Sketches are excluded from LandXML survey exports — save the drawing to the project instead.')
+        return
+      }
+      try {
+        const exported=mapDrawingToLandXML(encodeMapDrawing(landXmlFeatures),crs.epsgCode)
+        downloadLandXML(project,exported.points,exported.planFeatures)
+        setSaveMsg(`LandXML exported: ${exported.points.length} coordinates and ${exported.planFeatures.length} plan features in ${crs.epsgCode}. Map drawings and source heights remain unverified.`)
+      } catch (error) {
+        setSaveMsg(`Error: ${error instanceof Error ? error.message : 'LandXML export failed.'}`)
+      }
       return
     }
 
@@ -541,17 +723,13 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
     let mimeType = ''
 
     if (format === 'GeoJSON') {
-      const { default: GeoJSONFormat } = await import('ol/format/GeoJSON')
-      const fmt = new GeoJSONFormat()
-      output = JSON.stringify(fmt.writeFeatures(p.drawSourceRef.current.getFeatures(), {
-        featureProjection: 'EPSG:3857', dataProjection: 'EPSG:4326',
-      }), null, 2)
+      output = JSON.stringify(encodeMapDrawing(drawSourceRef.current.getFeatures()))
       filename = 'metardu-export.geojson'
       mimeType = 'application/geo+json'
     } else if (format === 'KML') {
       const { default: KMLFormat } = await import('ol/format/KML')
       const fmt = new KMLFormat()
-      output = fmt.writeFeatures(p.drawSourceRef.current.getFeatures(), {
+      output = fmt.writeFeatures(drawSourceRef.current.getFeatures(), {
         featureProjection: 'EPSG:3857', dataProjection: 'EPSG:4326',
       })
       filename = 'metardu-export.kml'
@@ -559,7 +737,7 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
     } else {
       const { default: WKTFormat } = await import('ol/format/WKT')
       const fmt = new WKTFormat()
-      const features = p.drawSourceRef.current.getFeatures()
+      const features = drawSourceRef.current.getFeatures()
       output = features.map((f: Feature) => fmt.writeGeometry(f.getGeometry() as import('ol/geom/Geometry').default, {
         dataProjection: 'EPSG:4326', featureProjection: 'EPSG:3857', rightHanded: true,
       })).join('\n')
@@ -574,24 +752,23 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
     a.download = filename
     a.click()
     URL.revokeObjectURL(url)
-  }, [p.hasFeature, p.drawSourceRef, epsg])
+  }, [hasFeature, drawSourceRef, projectId, setSaveMsg])
 
   // ── CLEAR DRAWN ──
+  const { drawSourceRef: clearSourceRef, measureSourceRef: clearMeasureRef,
+    selectInteractionRef: clearSelectionRef, popupRef: clearPopupRef, mapInstance: clearMapRef,
+    setFeatureCount: setClearCount, setSelectedFeature: setClearSelection, pushHistory: recordClear } = p
   const clearDrawn = useCallback(() => {
-    const setFeatureCount = p.setFeatureCount
-    const setSelectedFeature = p.setSelectedFeature
-    const clearHistory = p.clearHistory
-    if (p.drawSourceRef.current) {
-      p.drawSourceRef.current.clear()
-      setFeatureCount(0)
-    }
-    if (p.measureSourceRef.current) p.measureSourceRef.current.clear()
-    setSelectedFeature(null)
-    if (p.popupRef.current && p.mapInstance.current) {
-      p.mapInstance.current.getOverlays().forEach((o) => o.setPosition(undefined))
-    }
-    clearHistory()
-  }, [p.drawSourceRef, p.setFeatureCount, p.measureSourceRef, p.setSelectedFeature, p.popupRef, p.mapInstance, p.clearHistory])
+    const source = clearSourceRef.current
+    if (!source?.getFeatures().length) return
+    source.clear()
+    setClearCount(0)
+    clearMeasureRef.current?.clear()
+    clearSelectionRef.current?.getFeatures().clear()
+    setClearSelection(null)
+    if (clearPopupRef.current) clearMapRef.current?.getOverlays().forEach(overlay => overlay.setPosition(undefined))
+    recordClear()
+  }, [clearSourceRef, clearMeasureRef, clearSelectionRef, clearPopupRef, clearMapRef, setClearCount, setClearSelection, recordClear])
 
   // ── GPS ──
   const toggleGPSInternal = useCallback(() => {
@@ -616,17 +793,51 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
   }, [p.gpsTracking, p.mapInstance, p.cleanupRef, p.setGpsTracking, p.setStakeoutActive])
 
   // ── STAKEOUT: Activate with full overlay ──
-  const activateStakeout = useCallback(async (target: StakeoutTarget) => {
+  // A walking-stakeout target is always near the area on screen. A target far
+  // outside the current view is almost always a grid/hemisphere blunder (the
+  // classic wrong-hemisphere northing), so it needs an explicit confirmation.
+  const FAR_TARGET_CONFIRM_M = 100_000
+  const activateStakeout = useCallback(async (target: StakeoutTarget, options: { allowFar?: boolean } = {}) => {
     const hasFeature = p.hasFeature
-    if (!hasFeature('gps_stakeout')) return
-    if (!p.mapInstance.current) return
+    if (!hasFeature('gps_stakeout')) throw new Error('Device GPS navigation requires a Pro plan.')
+    const map = p.mapInstance.current
+    if (!map || !epsg) throw new Error('Choose a survey grid before starting navigation.')
+    if (!Number.isFinite(target.easting) || !Number.isFinite(target.northing)) throw new Error('Enter a valid grid coordinate.')
+    const validation = validateCoordinateRange(target.easting, target.northing, epsg)
+    if (!validation.valid) throw new Error(validation.errors[0] || 'Target lies outside the selected survey grid.')
+    const projectId = p.projectId
 
     // Deactivate any existing stakeout first
     await deactivateStakeout()
 
     try {
+      await registerProjectProjection(epsg)
+      const { transform } = await import('ol/proj')
+      const targetCoord = transform([target.easting, target.northing], epsg, map.getView().getProjection())
+      if (!targetCoord.every(Number.isFinite)) throw new Error('Invalid projected target')
+
+      if (!options.allowFar) {
+        const viewCenter = map.getView().getCenter()
+        if (viewCenter) {
+          const targetLonLat = transform([target.easting, target.northing], epsg, 'EPSG:4326') as [number, number]
+          const centerLonLat = transform(viewCenter, map.getView().getProjection(), 'EPSG:4326') as [number, number]
+          if (targetLonLat.every(Number.isFinite) && centerLonLat.every(Number.isFinite)) {
+            const farM = geodesicDistanceWgs84(centerLonLat[0], centerLonLat[1], targetLonLat[0], targetLonLat[1])
+            if (Number.isFinite(farM) && farM > FAR_TARGET_CONFIRM_M) {
+              const gridName = describeCrs(epsg)?.name ?? epsg
+              throw new StakeoutFarTargetError(
+                `The target is about ${(farM / 1000).toFixed(0)} km from the current map view — a stakeout is a walking-distance task. Check that the easting and northing belong to ${gridName} before continuing.`,
+                farM,
+              )
+            }
+          }
+        }
+      }
+
       const { overlay, targetSource, targetLayer, directionSource, directionLayer } =
         await createStakeoutOverlay(target, epsg)
+
+      if (p.mapInstance.current !== map || stakeoutScope.current.epsg !== epsg || stakeoutScope.current.projectId !== projectId) return
 
       // Store refs
       stakeoutOverlayRef.current = overlay
@@ -644,57 +855,18 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
       p.setStakeoutTarget({ e: target.easting, n: target.northing })
       p.setStakeoutActive(true)
 
-      // Initialize stakeoutState immediately so the panel shows live data
-      // without waiting for the first GPS position update.
-      // If we have a GPS position, compute initial distance/bearing.
-      // If not yet, show ARRIVED status so the panel renders correctly.
-      if (p.gpsPos) {
-        const { transform } = await import('ol/proj')
-        const [gpsE, gpsN] = transform(
-          [p.gpsPos.lon, p.gpsPos.lat],
-          'EPSG:4326',
-          epsg
-        ) as [number, number]
-        const initialPos: StakeoutPosition = {
-          easting: gpsE,
-          northing: gpsN,
-          accuracy: p.gpsPos.accuracy,
-        }
-        const targetPt: StakeoutTarget = {
-          easting: target.easting,
-          northing: target.northing,
-        }
-        const initialState = computeStakeoutState(initialPos, targetPt)
-        p.setStakeoutState(initialState)
-      } else {
-        // No GPS fix yet — set ARRIVED so the panel renders in "searching" mode
-        // (proximityColor amber, label SEARCHING). First GPS fix will overwrite this.
-        p.setStakeoutState({
-          distance: 0,
-          bearing: 0,
-          bearingWCB: formatBearingWCB(0),
-          dE: 0,
-          dN: 0,
-          elevationDiff: null,
-          proximityColor: 'amber',
-          proximityLabel: 'SEARCHING',
-        })
-      }
-
       stakeoutCleanupDone.current = false
-
-      // Enable GPS if not already tracking
+      p.setStakeoutState(null)
       if (!p.gpsTracking) p.toggleGPS()
-
-      // Zoom to target
-      const { transform } = await import('ol/proj')
-      const targetCoord = transform([target.easting, target.northing], epsg, 'EPSG:3857')
-      p.mapInstance.current.getView().animate({ center: targetCoord, zoom: 18, duration: 800 })
+      map.getView().animate({ center: targetCoord, zoom: 18, duration: 800 })
     } catch (err) {
+      await deactivateStakeout()
+      if (err instanceof StakeoutFarTargetError) throw err
       logger.error('[activateStakeout] Failed:', { error: err })
+      throw new Error('Could not start navigation. Check the grid and target coordinate.')
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [p.hasFeature, p.gpsTracking, p.toggleGPS, p.gpsPos])
+  }, [p.hasFeature, p.gpsTracking, p.toggleGPS, p.projectId, epsg])
 
   // ── STAKEOUT: Deactivate and clean up ──
   const deactivateStakeout = useCallback(async () => {
@@ -742,11 +914,19 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
   }, [p.mapInstance, p.setStakeoutTarget, p.setStakeoutActive, p.setStakeoutState])
 
   // ── STAKEOUT: Update on GPS position change ──
+  // A target belongs to the project/grid and GPS session that started it.
+  useEffect(() => {
+    return () => {
+      if (stakeoutOverlayRef.current) void deactivateStakeout()
+    }
+  }, [p.projectId, epsg, deactivateStakeout])
+
   const updateStakeoutOnGPS = useCallback(async () => {
-    if (!p.stakeoutActive || !p.stakeoutTarget || !p.gpsPos) return
+    if (!epsg || !p.stakeoutActive || !p.stakeoutTarget || !p.gpsPos) return
     if (!stakeoutDirectionSourceRef.current) return
 
     try {
+      await registerProjectProjection(epsg)
       const { transform } = await import('ol/proj')
       const [gpsE, gpsN] = transform(
         [p.gpsPos.lon, p.gpsPos.lat],
@@ -790,48 +970,13 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
     } catch { /* skip update */ }
   }, [p.stakeoutActive, p.stakeoutTarget, p.gpsPos, p.setStakeoutState, epsg])
 
-  // ── STAKEOUT: Legacy toggle (for backward compat) ──
-  const toggleStakeout = useCallback(() => {
-    // LINT FIX (2026-08-30): destructure once so exhaustive-deps can track
-    // individual fields (listing `p.x` in deps while also reading `p.y`
-    // chains like p.mapInstance.current made the rule demand the whole `p`).
-    const { hasFeature, setSaveMsg } = p
-    // FIX (2026-08-30): previously returned silently when the plan gate
-    // failed — the button appeared dead. Surface a visible message instead.
-    if (!hasFeature('gps_stakeout')) {
-      if (setSaveMsg) {
-        setSaveMsg('GPS Stakeout requires a Pro plan — upgrade in Pricing to enable it')
-        setTimeout(() => setSaveMsg(''), 4000)
-      }
-      return
-    }
-    // FIX (2026-08-30): starting stakeout now auto-enables GPS tracking so
-    // the HUD/direction line actually receives position updates. Previously
-    // the panel sat on "Waiting for GPS position..." if GPS wasn't on.
-    if (!p.gpsTracking) {
-      p.toggleGPS()
-    }
-    if (!p.stakeoutTarget) {
-      if (!p.mapInstance.current) return
-      const center = p.mapInstance.current.getView().getCenter()
-      if (center) {
-        import('ol/proj').then(({ transform }) => {
-          const [e, n] = transform(center, 'EPSG:3857', epsg)
-          activateStakeout({ easting: e, northing: n })
-        })
-      }
-    } else {
-      deactivateStakeout()
-    }
-  }, [p, activateStakeout, deactivateStakeout, epsg])
-
   // ── STAKEOUT INFO (uses pre-transformed UTM position — no require()) ──
   const stakeoutInfo = useCallback(() => {
-    if (!p.stakeoutTarget || !p.gpsPos21037) return null
+    if (!epsg || !p.stakeoutTarget || !p.gpsPosInSurveyCrs) return null
 
     // Use the already-transformed UTM coordinates (set by async import in MapClient)
-    const gpsE = p.gpsPos21037.easting
-    const gpsN = p.gpsPos21037.northing
+    const gpsE = p.gpsPosInSurveyCrs.easting
+    const gpsN = p.gpsPosInSurveyCrs.northing
 
     const dE = p.stakeoutTarget.e - gpsE
     const dN = p.stakeoutTarget.n - gpsN
@@ -839,11 +984,65 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
     let bearing = (Math.atan2(dE, dN) * 180) / Math.PI
     if (bearing < 0) bearing += 360
     return { distance: dist, bearing, dE, dN }
-  }, [p.stakeoutTarget, p.gpsPos21037])
+  }, [p.stakeoutTarget, p.gpsPosInSurveyCrs, epsg])
+
+  // ── STAKEOUT: Tap-to-pick a target on the map ──
+  // The clicked view coordinate is already in the working display CRS, so a
+  // picked target is inherently valid for the selected grid — no range gate.
+  useEffect(() => {
+    const map = p.mapInstance.current
+    if (!map || !p.stakeoutPicking || !epsg) return
+
+    const handlePick = (evt: MapBrowserEvent) => {
+      // Only the primary button; ignore multi-touch pinch artefacts.
+      if (evt.type !== 'singleclick') return
+      const setStakeoutPicking = p.setStakeoutPicking
+      setStakeoutPicking(false)
+      void (async () => {
+        try {
+          await registerProjectProjection(epsg)
+          const { transform } = await import('ol/proj')
+          const viewProj = map.getView().getProjection()
+          const [easting, northing] = transform(evt.coordinate, viewProj, epsg) as [number, number]
+          if (!Number.isFinite(easting) || !Number.isFinite(northing)) {
+            p.setSaveMsg('That map position could not be read in the survey grid.')
+            setTimeout(() => p.setSaveMsg(''), 4000)
+            return
+          }
+          await activateStakeout({
+            easting,
+            northing,
+            name: `Picked E:${easting.toFixed(1)} N:${northing.toFixed(1)}`,
+          })
+        } catch (err) {
+          const message = err instanceof Error ? err.message : 'Could not start navigation from that point.'
+          p.setSaveMsg(message)
+          setTimeout(() => p.setSaveMsg(''), 6000)
+        }
+      })()
+    }
+
+    map.on('singleclick', handlePick)
+    return () => map.un('singleclick', handlePick)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.stakeoutPicking, p.mapInstance, p.setStakeoutPicking, p.setSaveMsg, epsg])
 
   // ── SAVE TO PROJECT — saves drawn features to current project (not throwaway) ──
+  const drawingSaveInFlight = useRef(false)
+  const linkedProjectSave = p.saveLinkedDrawing
+  const onProjectCreated = p.onProjectCreated
   const saveToProject = useCallback(async () => {
+    if (drawingSaveInFlight.current) return
     const setSaveMsg = p.setSaveMsg
+    if (p.projectId) {
+      if (!linkedProjectSave) { setSaveMsg('Error: The project drawing has not loaded. Local features are retained.'); return }
+      await linkedProjectSave()
+      return
+    }
+    if (!epsg) {
+      setSaveMsg('Declare or select a supported project CRS before saving survey geometry.')
+      return
+    }
     if (!p.drawSourceRef.current) return
     const features = p.drawSourceRef.current.getFeatures()
     if (features.length === 0) {
@@ -852,6 +1051,7 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
       return
     }
 
+    drawingSaveInFlight.current = true
     try {
       const { createClient } = await import('@/lib/api-client/client')
       const dbClient = createClient()
@@ -862,74 +1062,12 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
         return
       }
 
-      // Convert features to GeoJSON in EPSG:4326
-      const { default: GeoJSONFormat } = await import('ol/format/GeoJSON')
-      const fmt = new GeoJSONFormat()
-      const geojson = fmt.writeFeatures(features, {
-        featureProjection: 'EPSG:3857',
-        dataProjection: 'EPSG:4326',
-      })
-      const featuresJson = JSON.parse(geojson) as { features?: import('ol/format/GeoJSON').GeoJSONFeature[] }
+      // Preserve native display circles explicitly; standard GeoJSON geometry remains WGS84.
+      const featuresJson = encodeMapDrawing(features)
 
-      // Compute total area and perimeter for polygons
-      let totalArea = 0
-      let totalPerimeter = 0
-      for (const f of features) {
-        const geom = f.getGeometry()
-        if (!geom) continue
-        const type = geom.getType()
-        if (type === 'Polygon' || type === 'MultiPolygon') {
-          try {
-            const area = Math.abs((geom as Polygon).getArea())
-            totalArea += area
-            const perimeter = type === 'Polygon'
-              ? new (await import('ol/geom/LineString')).default((geom as Polygon).getCoordinates()[0]).getLength()
-              : 0
-            totalPerimeter += perimeter
-          } catch { /* skip */ }
-        } else if (type === 'LineString') {
-          totalPerimeter += (geom as LineString).getLength()
-        }
-      }
+      const metrics = measureMapGridDrawing(featuresJson as import('geojson').FeatureCollection,epsg)
+      const totalArea = metrics.areaSqM, totalPerimeter = metrics.totalLengthM
 
-      if (p.projectId) {
-        // ── Save to current project ──
-        // Fetch existing boundary_data to merge
-        const existingRow = (await dbClient
-          .from('projects')
-          .select('name, boundary_data')
-          .eq('id', p.projectId)
-          .single()) as { data: { name?: string; boundary_data?: { drawnFeatures?: { features?: unknown[] } } } | null }
-        const existing = existingRow.data
-
-        const existingBd: { drawnFeatures?: { features?: unknown[] } } = existing?.boundary_data || {}
-        const existingDrawn: unknown[] = existingBd.drawnFeatures?.features || []
-        const newFeatures: unknown[] = featuresJson.features || []
-
-        const { error } = await dbClient
-          .from('projects')
-          .update({
-            boundary_data: {
-              ...existingBd,
-              source: 'map-drawing',
-              drawnFeatures: {
-                type: 'FeatureCollection',
-                features: [...existingDrawn, ...newFeatures],
-              },
-              lastDrawnAt: new Date().toISOString(),
-              drawnAreaSqM: totalArea,
-              drawnPerimeterM: totalPerimeter,
-            },
-          })
-          .eq('id', p.projectId)
-
-        if (error) {
-          setSaveMsg(`Error: ${error.message}`)
-        } else {
-          const areaStr = totalArea > 0 ? ` · ${totalArea.toFixed(1)} m²` : ''
-          setSaveMsg(`Saved ${features.length} feature(s) to "${existing?.name || 'project'}"${areaStr}`)
-        }
-      } else {
         // ── No project linked — create a new one ──
         const projectName = prompt('Enter a name for the new project:', `Map Drawing — ${new Date().toLocaleDateString()}`)
         if (!projectName) {
@@ -938,71 +1076,84 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
           return
         }
 
-        const newProjectRow = (await dbClient
-          .from('projects')
-          .insert({
-            user_id: session.user.id,
+        // Declare the CRS from the active map projection — never guess a zone.
+        const crsInfo = describeCrs(epsg)
+        if (!crsInfo || !crsInfo.projected || !crsInfo.zone || !crsInfo.hemisphere) {
+          setSaveMsg('Cannot create project: the active map CRS has no declared UTM zone')
+          setTimeout(() => setSaveMsg(''), 4000)
+          return
+        }
+
+        const response = await fetch('/api/projects', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
             name: projectName,
             survey_type: 'cadastral',
             location: 'Drawn on map',
-            utm_zone: 37,
-            hemisphere: 'S',
+            utm_zone: crsInfo.zone,
+            hemisphere: crsInfo.hemisphere,
+            datum: crsInfo.datum,
             boundary_data: {
-              source: 'map-drawing',
+              source: 'map-drawing', createdFrom: 'map-client',
+              coordinateCrs: 'EPSG:4326', measurementCrs: crsInfo.code,
               drawnFeatures: featuresJson,
-              createdFrom: 'map-client',
-              drawnAreaSqM: totalArea,
-              drawnPerimeterM: totalPerimeter,
+              drawnAreaSqM: totalArea, drawnPerimeterM: totalPerimeter,
             },
-          })
-          .select('id, name')
-          .single()) as { data: { name?: string } | null; error: { message: string } | null }
-        const newProject = newProjectRow.data
-        const { error } = newProjectRow
-
-        if (error) {
-          setSaveMsg(`Error: ${error.message}`)
-        } else {
-          const areaStr = totalArea > 0 ? ` · ${totalArea.toFixed(1)} m²` : ''
-          setSaveMsg(`Saved to "${newProject?.name}"${areaStr}`)
-        }
-      }
+          }),
+        })
+        const result = await response.json() as { data?: { id?: string; name?: string }; error?: string }
+        if (!response.ok) throw new Error(result.error || `Project save failed (HTTP ${response.status}). Your drawing is retained.`)
+        const newProject = result.data
+        if (!newProject?.id || typeof newProject.name !== 'string') throw new Error('Project save was not confirmed. Your drawing is retained; review Projects before retrying.')
+        const areaStr = totalArea != null ? ` · grid area sum ${totalArea.toFixed(1)} m²` : ' · grid measurements unavailable'
+        setSaveMsg(`Saved to "${newProject.name}"${areaStr}`)
+        onProjectCreated?.(newProject.id)
       setTimeout(() => setSaveMsg(''), 5000)
     } catch (err: unknown) {
-      setSaveMsg(`Error: ${err instanceof Error ? (err as Error).message : 'Save failed'}`)
-      setTimeout(() => setSaveMsg(''), 4000)
-    }
-  }, [p.projectId, p.setSaveMsg, p.drawSourceRef])
+      setSaveMsg(`Error: ${err instanceof Error ? err.message : 'Save failed'}. Your drawing remains on this map. If the save was interrupted, review Projects before retrying.`)
+    } finally { drawingSaveInFlight.current = false }
+  }, [p.projectId, p.setSaveMsg, p.drawSourceRef, linkedProjectSave, onProjectCreated, epsg])
 
   // ── ANNOTATIONS ──
+  const annotationMapRef = p.mapInstance
+  const annotationSourceRef = p.drawSourceRef
+  const annotationLayerRef = p.annotationLayerRef
+  const annotationsAreShown = p.showAnnotations
+  const setAnnotationsShown = p.setShowAnnotations
+  const setAnnotationMessage = p.setSaveMsg
   const toggleAnnotations = useCallback(async () => {
-    const setShowAnnotations = p.setShowAnnotations
-    if (!p.mapInstance.current) return
+    if (!annotationMapRef.current) return
 
-    if (p.annotationLayerRef.current) {
+    if (annotationLayerRef.current) {
       // Remove ALL annotation layers (not just the first one)
-      const allLayers = (p.annotationLayerRef.current as import('ol/layer/Vector').default & { _allAnnotationLayers?: import('ol/layer/Vector').default[] })._allAnnotationLayers
-      if (allLayers && p.mapInstance.current) {
+      const allLayers = (annotationLayerRef.current as import('ol/layer/Vector').default & { _allAnnotationLayers?: import('ol/layer/Vector').default[] })._allAnnotationLayers
+      if (allLayers && annotationMapRef.current) {
         for (const layer of allLayers) {
-          try { p.mapInstance.current.removeLayer(layer) } catch { /* already removed */ }
+          try { annotationMapRef.current.removeLayer(layer) } catch { /* already removed */ }
         }
       } else {
-        p.mapInstance.current.removeLayer(p.annotationLayerRef.current)
+        annotationMapRef.current.removeLayer(annotationLayerRef.current)
       }
-      p.annotationLayerRef.current = null
+      annotationLayerRef.current = null
     }
 
-    if (p.showAnnotations) {
-      setShowAnnotations(false)
+    if (annotationsAreShown) {
+      setAnnotationsShown(false)
       return
     }
 
-    if (!p.drawSourceRef.current) return
-    const features = p.drawSourceRef.current.getFeatures()
-    if (features.length === 0) { setShowAnnotations(false); return }
+    if (!epsg) {
+      setAnnotationMessage('Set the project CRS before creating bearing or area annotations.')
+      return
+    }
+
+    if (!annotationSourceRef.current) return
+    const features = annotationSourceRef.current.getFeatures()
+    if (features.length === 0) { setAnnotationsShown(false); return }
 
     try {
-      const { createDrawAnnotationLayer } = await import('@/app/map/utils/drawAnnotations')
+      const { createDrawAnnotationLayer } = await import('@/lib/surveyMapEngine/ol/drawAnnotations')
       // Create annotation layers for ALL LineString and Polygon features, not just the first one
       const allAnnotationLayers: import('ol/layer/Vector').default[] = []
 
@@ -1034,28 +1185,28 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
       }
 
       if (allAnnotationLayers.length === 0) {
-        setShowAnnotations(false)
+        setAnnotationsShown(false)
         return
       }
 
       // Add all annotation layers to the map
       // Store the first layer as the ref for cleanup; store all others via a closure
       for (const layer of allAnnotationLayers) {
-        p.mapInstance.current.addLayer(layer)
+        annotationMapRef.current.addLayer(layer)
       }
 
       // Use a composite cleanup: store the first layer in the ref,
       // and track all layers via a closure
-      p.annotationLayerRef.current = allAnnotationLayers[0]
+      annotationLayerRef.current = allAnnotationLayers[0]
       // Store all layers on the ref for complete cleanup
-      ;(p.annotationLayerRef.current as import('ol/layer/Vector').default & { _allAnnotationLayers?: import('ol/layer/Vector').default[] })._allAnnotationLayers = allAnnotationLayers
+      ;(annotationLayerRef.current as import('ol/layer/Vector').default & { _allAnnotationLayers?: import('ol/layer/Vector').default[] })._allAnnotationLayers = allAnnotationLayers
 
-      setShowAnnotations(true)
+      setAnnotationsShown(true)
     } catch (err) {
       logger.warn('Failed to create annotations:', { error: err })
-      setShowAnnotations(false)
+      setAnnotationsShown(false)
     }
-  }, [p.showAnnotations, p.mapInstance, p.annotationLayerRef, p.setShowAnnotations, p.drawSourceRef, epsg])
+  }, [annotationsAreShown, annotationMapRef, annotationLayerRef, annotationSourceRef, setAnnotationsShown, setAnnotationMessage, epsg])
 
   // ── NAVIGATION ──
   const fitToKenya = useCallback(async () => {
@@ -1124,10 +1275,15 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
     } catch { return null }
   }, [p.mapInstance])
 
+  const coordSearchMapRef = p.mapInstance
+  const setCoordSearchMessage = p.setSaveMsg
   const handleCoordSearchLocal = useCallback(async (searchInput: string) => {
     const { handleCoordSearch } = await import('@/app/map/utils/coordSearch')
-    await handleCoordSearch(searchInput, p.mapInstance, epsg)
-  }, [epsg, p.mapInstance])
+    await handleCoordSearch(searchInput, coordSearchMapRef, epsg, (message) => {
+      setCoordSearchMessage(message)
+      setTimeout(() => setCoordSearchMessage(''), 4500)
+    })
+  }, [epsg, coordSearchMapRef, setCoordSearchMessage])
 
   const updateFeatureName = useCallback((name: string, selectedFeature: Feature | null) => {
     if (selectedFeature) {
@@ -1137,21 +1293,26 @@ export function useMapInteractions(p: UseMapInteractionsParams) {
   }, [])
 
   const handleOpacityChange = useCallback((val: number, setLayerOpacity: (v: number) => void) => {
-    setLayerOpacity(val)
-    if (p.drawLayerRef.current) {
-      p.drawLayerRef.current.setOpacity(val / 100)
-    }
-  }, [p.drawLayerRef])
+    const opacity = Math.max(0, Math.min(1, val))
+    setLayerOpacity(opacity)
+    const mapInstance = p.mapInstance.current
+    if (mapInstance) applyOverlayOpacity(mapInstance, opacity, isStandardBasemapId)
+  }, [p.mapInstance])
 
   return {
+    sketchHistory,
+    canFinishPath,
+    finishPath,
+    undoSketch,
+    redoSketch,
     toggleDraw,
     toggleEdit,
+    toggleMove,
     deleteSelected,
     toggleMeasure,
     exportFeatures,
     clearDrawn,
     toggleGPS: toggleGPSInternal,
-    toggleStakeout,
     stakeoutInfo,
     activateStakeout,
     deactivateStakeout,

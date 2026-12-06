@@ -46,7 +46,7 @@ function blank(value: string | number | undefined | null): string {
 
 interface ScaledPoint { x: number; y: number; id: string; markType: string; markStatus: string }
 
-function drawParcelSVG(points: BoundaryPoint[], legs: BoundaryLeg[], scale: number): string {
+function drawParcelSVG(points: BoundaryPoint[], legs: BoundaryLeg[]): string {
   if (points.length < 3) {
     return `<svg viewBox="0 0 600 500" xmlns="http://www.w3.org/2000/svg">
       <text x="300" y="250" text-anchor="middle" font-size="14" fill="#999">Add at least 3 boundary points</text>
@@ -198,7 +198,7 @@ function drawParcelSVG(points: BoundaryPoint[], legs: BoundaryLeg[], scale: numb
   <text x="${sbx}" y="${sby+14}" font-size="7" font-family="Arial, sans-serif" fill="#000">0</text>
   <text x="${(sbx + barPx/2).toFixed(1)}" y="${sby+14}" text-anchor="middle" font-size="7" font-family="Arial, sans-serif" fill="#000">${(niceDist/2).toFixed(niceDist < 1 ? 2 : 0)}</text>
   <text x="${(sbx + barPx).toFixed(1)}" y="${sby+14}" text-anchor="end" font-size="7" font-family="Arial, sans-serif" fill="#000">${niceDist >= 1000 ? (niceDist/1000)+'km' : niceDist+'m'}</text>
-  <text x="${sbx}" y="${sby-4}" font-size="7" font-family="Arial, sans-serif" fill="#555">Scale 1:${scale.toLocaleString()}</text>
+  <text x="${sbx}" y="${sby-4}" font-size="7" font-family="Arial, sans-serif" fill="#555">Fit to sheet</text>
 </g>`
 
   // Grid reference label (bottom right of drawing)
@@ -239,14 +239,15 @@ export function generateDeedPlanPrint(inp: DeedPlanPrintInput): string {
   const areaSqm = computeArea(pts)
   const closure = computeClosureCheck(pts)
 
-  const planSvg = drawParcelSVG(pts, legs, input.scale)
+  const planSvg = drawParcelSVG(pts, legs)
 
-  const today = new Date().toLocaleDateString('en-KE', { day: '2-digit', month: 'long', year: 'numeric' })
   const survDate = input.surveyDate
     ? new Date(input.surveyDate).toLocaleDateString('en-KE', { day: '2-digit', month: 'long', year: 'numeric' })
-    : today
+    : ''
 
   // ── Bearing & Distance schedule rows ───────────────────────────────────────
+  const mainScheduleLimit = 8
+  const appendixPageSize = 28
   const legRows = legs.map((l, i) => `
 <tr>
   <td>${i + 1}</td>
@@ -254,7 +255,7 @@ export function generateDeedPlanPrint(inp: DeedPlanPrintInput): string {
   <td class="bold">${esc(l.toPoint)}</td>
   <td class="mono">${l.bearing}</td>
   <td class="right mono">${l.distance.toFixed(3)}</td>
-</tr>`).join('')
+</tr>`)
 
   // ── Coordinate schedule rows ───────────────────────────────────────────────
   const coordRows = pts.map((p, i) => `
@@ -265,10 +266,50 @@ export function generateDeedPlanPrint(inp: DeedPlanPrintInput): string {
   <td class="right mono">${p.northing.toFixed(3)}</td>
   <td>${esc(p.markType.replace(/_/g, ' '))}</td>
   <td class="center">${esc(p.markStatus)}</td>
-</tr>`).join('')
+</tr>`)
 
-  // ── Closure status ─────────────────────────────────────────────────────────
-  const closureText  = closure.passes ? 'PASS' : 'FAIL'
+  const schedules = (bearings: string, coordinates: string) => `
+    <!-- Bearing & Distance Schedule -->
+    <div class="schedule-section">
+      <div class="schedule-header">Bearing &amp; Distance Schedule</div>
+      <table>
+        <tr>
+          <th style="width:8%">No.</th>
+          <th style="width:12%">From</th>
+          <th style="width:12%">To</th>
+          <th style="width:42%">WCB Bearing</th>
+          <th style="width:26%" class="right">Distance (m)</th>
+        </tr>
+        ${bearings}
+      </table>
+    </div>
+
+    <!-- Coordinate Schedule -->
+    <div class="schedule-section">
+      <div class="schedule-header">Coordinate Schedule — ${blank(input.datum === 'ARC1960' ? 'Arc 1960' : input.datum)} / ${blank(input.projectionType)} ${input.utmZone}${input.hemisphere}</div>
+      <table>
+        <tr>
+          <th style="width:6%">No.</th>
+          <th style="width:10%">Stn</th>
+          <th style="width:22%" class="right">Easting (m)</th>
+          <th style="width:22%" class="right">Northing (m)</th>
+          <th style="width:24%">Monument</th>
+          <th style="width:16%" class="center">Status</th>
+        </tr>
+        ${coordinates}
+      </table>
+    </div>
+
+`
+  const appendix: string[] = []
+  for (let start = mainScheduleLimit; start < pts.length; start += appendixPageSize) {
+    const end = Math.min(start + appendixPageSize, pts.length)
+    appendix.push(`<section class="appendix">
+      <h2>Draft deed plan · Schedule continuation</h2>
+      <p>${blank(input.parcelNumber)} · Rows ${start + 1}–${end} of ${pts.length}</p>
+      <div class="appendix-schedules">${schedules(legRows.slice(start, end).join(''), coordRows.slice(start, end).join(''))}</div>
+    </section>`)
+  }
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -286,7 +327,15 @@ export function generateDeedPlanPrint(inp: DeedPlanPrintInput): string {
 
   /* ── A3 landscape page ─── */
   @page { size: A3 landscape; margin: 6mm; }
-  @media print { body { margin: 0; } }
+  @media print {
+    body { margin: 0; }
+    .page { height: 281mm !important; }
+    .appendix { break-before: page; }
+    .appendix tr { break-inside: avoid; }
+  }
+  .appendix { padding: 5mm; }
+  .appendix h2 { margin-bottom: 2mm; }
+  .appendix-schedules { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; margin-top: 3mm; align-items: start; }
 
   /* ── Main two-column layout ─── */
   .page {
@@ -469,7 +518,7 @@ export function generateDeedPlanPrint(inp: DeedPlanPrintInput): string {
     <div class="plan-label">
       BOUNDARY IDENTIFICATION PLAN &nbsp;|&nbsp; ${blank(input.parcelNumber)} &nbsp;|&nbsp;
       ${blank(input.locality)}, ${blank(input.county)} &nbsp;|&nbsp;
-      Scale 1:${input.scale.toLocaleString()} &nbsp;|&nbsp; ${blank(input.datum)}
+      Draft for review · fit to sheet &nbsp;|&nbsp; ${blank(input.datum)}
     </div>
     <div class="plan-drawing">
       ${planSvg}
@@ -581,36 +630,8 @@ export function generateDeedPlanPrint(inp: DeedPlanPrintInput): string {
       </div>
     </div>
 
-    <!-- Bearing & Distance Schedule -->
-    <div class="schedule-section">
-      <div class="schedule-header">Bearing &amp; Distance Schedule</div>
-      <table>
-        <tr>
-          <th style="width:8%">No.</th>
-          <th style="width:12%">From</th>
-          <th style="width:12%">To</th>
-          <th style="width:42%">WCB Bearing</th>
-          <th style="width:26%" class="right">Distance (m)</th>
-        </tr>
-        ${legRows || '<tr><td colspan="5" class="center" style="color:#999;font-style:italic;">No legs computed</td></tr>'}
-      </table>
-    </div>
-
-    <!-- Coordinate Schedule -->
-    <div class="schedule-section">
-      <div class="schedule-header">Coordinate Schedule — Arc 1960 / UTM 37S</div>
-      <table>
-        <tr>
-          <th style="width:6%">No.</th>
-          <th style="width:10%">Stn</th>
-          <th style="width:22%" class="right">Easting (m)</th>
-          <th style="width:22%" class="right">Northing (m)</th>
-          <th style="width:24%">Monument</th>
-          <th style="width:16%" class="center">Status</th>
-        </tr>
-        ${coordRows || '<tr><td colspan="6" class="center" style="color:#999;font-style:italic;">No points</td></tr>'}
-      </table>
-    </div>
+${schedules(legRows.slice(0, mainScheduleLimit).join(''), coordRows.slice(0, mainScheduleLimit).join(''))}
+${appendix.length ? '<p>Remaining rows are in the schedule continuation.</p>' : ''}
 
     <!-- Abuttals -->
     <div class="abuttals-grid">
@@ -624,30 +645,22 @@ export function generateDeedPlanPrint(inp: DeedPlanPrintInput): string {
     <div>
       <div class="closure-row">
         <span>Precision ratio:</span>
-        <span class="bold mono">${closure.precisionRatio}</span>
+        <span>Not verified from field observations</span>
       </div>
       <div class="closure-row">
         <span>Perimeter:</span>
         <span class="mono">${closure.perimeter.toFixed(3)} m</span>
-      </div>
-      <div class="closure-row">
-        <span>Closure check (min 1:5000 — Survey Act Cap 299):</span>
-        <span class="${closure.passes ? 'closure-pass' : 'closure-fail'}">${closureText}</span>
       </div>
     </div>
 
     <!-- Surveyor's Certificate -->
     <div class="cert-block">
       <div>
-        <div class="cert-title">Surveyor's Certificate — Survey Regulations 1994, Reg. 3(2)</div>
+        <div class="cert-title">Surveyor's Certificate — unsigned draft</div>
         <div class="cert-text">
-          I, ${input.surveyorName ? esc(input.surveyorName) : '______________________________'},
-          Licensed Surveyor No. ${input.iskNumber ? esc(input.iskNumber) : '____________'},
-          of ${input.firmName ? esc(input.firmName) : '______________________________'},
-          hereby certify that this plan was prepared by me and that the survey was carried out
-          in accordance with the Survey Act Cap 299 and Kenya Survey Regulations 1994.
-          The boundary marks were ${pts.some(p => p.markStatus === 'SET') ? 'set' : 'identified'}
-          on the ground on ${blank(survDate)}.
+          Prepared for review by ${blank(input.surveyorName)}, ${blank(input.firmName)}.
+          ISK membership number: ${blank(input.iskNumber)}. Survey licence: to be verified.
+          Review the original observations and boundary marks before signing.
         </div>
       </div>
       <div class="cert-sig-grid">
@@ -672,6 +685,7 @@ export function generateDeedPlanPrint(inp: DeedPlanPrintInput): string {
 
   </div><!-- end info-panel -->
 </div><!-- end page -->
+${appendix.join('')}
 <script>
   window.addEventListener('load', () => {
     setTimeout(() => { window.focus(); window.print(); }, 600)

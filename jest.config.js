@@ -1,12 +1,49 @@
+/**
+ * `scripts/verify-migrations.mjs` proves it is the running module with an
+ * exact `import.meta.url` comparison. The CommonJS Jest runtime cannot keep
+ * `import.meta`, so the URL is rewritten to the transformed module's own file
+ * URL; the comparison itself stays exact.
+ */
+function transformImportMetaUrl({ types: t }) {
+  const moduleUrl = () => t.memberExpression(
+    t.callExpression(
+      t.memberExpression(
+        t.callExpression(t.identifier('require'), [t.stringLiteral('node:url')]),
+        t.identifier('pathToFileURL'),
+      ),
+      [t.identifier('__filename')],
+    ),
+    t.identifier('href'),
+  )
+  return {
+    name: 'metardu-transform-import-meta-url',
+    visitor: {
+      MemberExpression(path) {
+        const { object, property, computed } = path.node
+        if (computed) return
+        if (!t.isMetaProperty(object)) return
+        if (object.meta.name !== 'import' || object.property.name !== 'meta') return
+        if (!t.isIdentifier(property, { name: 'url' })) return
+        path.replaceWith(moduleUrl())
+      },
+    },
+  }
+}
+
 module.exports = {
   preset: 'ts-jest',
   testEnvironment: 'jsdom',
   coverageProvider: 'v8',
   roots: ['<rootDir>/src', '<rootDir>/tests'],
   transform: {
+    '^.+\\.mjs$': ['babel-jest', {
+      presets: [['@babel/preset-env', { targets: { node: 'current' } }]],
+      plugins: [transformImportMetaUrl],
+    }],
     '^.+\\.tsx?$': ['ts-jest', {
       tsconfig: {
         module: 'commonjs',
+        jsx: 'react-jsx',
         moduleResolution: 'node',
         esModuleInterop: true,
         strict: false,
@@ -17,6 +54,9 @@ module.exports = {
     // with babel so real ol classes load under jest's CJS runtime. Matches the
     // ol whitelist already present in transformIgnorePatterns below.
     'node_modules[\\\\/]ol[\\\\/].*\\.js$': ['babel-jest', {
+      presets: [['@babel/preset-env', { targets: { node: 'current' } }]],
+    }],
+    'node_modules[\\\\/](delaunator|robust-predicates)[\\\\/].*\\.js$': ['babel-jest', {
       presets: [['@babel/preset-env', { targets: { node: 'current' } }]],
     }],
   },
@@ -30,14 +70,15 @@ module.exports = {
     '(?<!ol/)node_modules/(?!(delaunator|robust-predicates|ol|ol/)/)',
   ],
   moduleNameMapper: {
+    '^@/lib/cad/cadTopologyWorker$': '<rootDir>/tests/__mocks__/cadTopologyWorker.ts',
     '^@/lib/workers/tinWorkerUrl$': '<rootDir>/tests/__mocks__/tinWorkerUrl.ts',
+    '^@/lib/workers/tinWorkerFactory$': '<rootDir>/tests/__mocks__/tinWorkerFactory.ts',
     '^@/workers/workerUrl$': '<rootDir>/tests/__mocks__/workerUrl.ts',
-    '^delaunator$': '<rootDir>/tests/__mocks__/delaunator.ts',
-    '\\.(css|less|scss|sass)$': 'identity-obj-proxy',
+    '\\.(css|less|scss|sass)$': '<rootDir>/tests/__mocks__/styles.js',
     '^@/(.*)$': '<rootDir>/src/$1',
   },
   setupFilesAfterEnv: ['<rootDir>/tests/setup.ts'],
-  testMatch: ['**/*.test.ts', '**/*.test.tsx'],
+  testMatch: ['**/*.test.ts', '**/*.test.tsx', '**/working-tree-release.test.mjs'],
   collectCoverageFrom: [
     // AUDIT FIX (M11, 2026-07-02): Expanded coverage collection from
     // just src/lib/engineering/ to include all critical lib modules.

@@ -2,7 +2,6 @@
 // switch, smoke. Only ever touches metardu-app; supporting services are left
 // running. Run as: npm run deploy:app   (FORCE=1 to override the guard)
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const COMPOSE_FILE = process.env.METARDU_COMPOSE_FILE || 'docker-compose.yml'

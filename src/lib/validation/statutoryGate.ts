@@ -1,11 +1,10 @@
 /**
- * Statutory Validation Gate
+ * METARDU Quality Check Gate
  * =========================
  *
- * The single pre-export checkpoint that runs all statutory and regulatory
- * validation rules in sequence and decides whether a survey deliverable
- * (deed plan, NLIMS payload, statutory workbook) is allowed to leave the
- * system.
+ * Configured METARDU pre-export checks for survey deliverables.
+ * These checks are operational quality controls; they do not certify legal
+ * compliance or predict acceptance by a registry or other authority.
  *
  * Why this exists
  * ---------------
@@ -17,26 +16,26 @@
  *
  * Each one validated a single concern, but nothing ran them all together.
  * A surveyor could generate a deed plan with a failed traverse closure
- * and the system would happily produce a PDF that ArdhiSasa would reject
- * on first submission. This gate closes that gap.
+ * without a consolidated quality review. This gate brings configured checks
+ * together while leaving professional and official review responsibilities
+ * explicit.
  *
  * Design
  * ------
  * - Pure function. No DB calls, no side effects. Callers fetch project
  *   data and assemble the input. This makes the gate trivially testable.
- * - Rules are tagged with their regulatory source (Cap 299, RDM 1.1,
- *   ArdhiSasa spec) so violations cite the exact clause the surveyor
- *   needs to fix.
+ * - Rules can carry a reference label. References and thresholds have not
+ *   been independently verified against current official requirements.
  * - Three severity levels:
- *     'block' — export is refused. The deliverable will be rejected by
- *               ArdhiSasa / Survey of Kenya / the relevant authority.
+ *     'block' — METARDU refuses this export until the configured check is
+ *               resolved. This does not predict an official decision.
  *     'warn'  — export proceeds, but the surveyor should review. The
  *               deliverable may pass but with caveats.
  *     'info'  — informational note. No action required.
  * - Rules are versioned (RULE_VERSION below). When regulations update,
  *   bump the version and add a changelog entry. This makes it possible
  *   to know which rule set a given validation result was evaluated
- *   against — important for audits and dispute resolution.
+ *   against for internal traceability; it does not establish authority review.
  *
  * Usage
  * -----
@@ -47,16 +46,14 @@
  *     // refuse export, show violations to surveyor
  *   }
  *
- * Regulatory references
+ * Reference labels (not current official approval)
  * ---------------------
- * - Survey Act Cap 299 (Kenya) — boundary tolerances, beacon placement,
- *   angular misclosure limits
- * - Survey Regulations 1994 — procedural requirements
- * - RDM 1.1 (2023) Table 5.1 — levelling closure: 10√K mm ordinary,
- *   5√K mm precise; traverse precision ratios per survey class
- * - ArdhiSasa portal submission specification (2024) — parcel shape
- *   requirements, beacon nomenclature, area reconciliation tolerance
- * - Kenya Land Registration Act 2012 — submission types and encumbrances
+ * - Survey Act Cap 299 (Kenya) — reference label for selected checks;
+ *   thresholds and applicability have not been independently verified.
+ * - Survey Regulations 1994 — reference label only.
+ * - RDM 1.1 (2023) — reference label only.
+ * - ArdhiSasa — portal requirements are not verified here.
+ * - Kenya Land Registration Act 2012 — reference label only.
  */
 
 import type { SurveyType } from '@/types/project'
@@ -67,7 +64,8 @@ import {
 } from './toleranceEngine'
 import { validateTraverse } from './traverseValidation'
 import { validateLevelingClosure } from './levelingValidation'
-import { stoppingSightDistance, minimumRadius } from '@/lib/engineering/compute'
+import { roadAssessmentNotRequested, roadRadiusFindings, roadSightDistanceFindings,
+  roadBankingFindings, type RoadQualityInput, type RoadQualityFinding } from './roadQualityGate'
 import { shoelaceArea } from '@/lib/engine/area'
 
 // ─── Rule versioning ────────────────────────────────────────────────────
@@ -77,35 +75,43 @@ import { shoelaceArea } from '@/lib/engine/area'
  * Record the change in CHANGELOG below.
  *
  * CHANGELOG:
- *   1.2.0 (2026-07) — Added ardhisasa.rim_overlap rule: blocks
- *     submission when the new parcel overlaps existing RIM parcels.
+ *   1.4.0 (2026-10) — Unavailable evidence, invalid numbers and rule
+ *     exceptions block admission. Server callers declare required evidence.
+ *   1.3.0 (2026-10) — Road checks require declared criteria/evidence;
+ *     no assumed grade, friction, reaction time or national banking limits.
+ *   1.2.0 (2026-07) — Added a configured overlap review rule for
+ *     new parcels and supplied reference geometry.
  *     Overlap detection is async (turf geometry), pre-computed by
  *     the loader and passed in via input.rimOverlaps.
  *   1.1.0 (2026-07) — Added KeNHA/KeRRA engineering design rules:
  *     minimum horizontal curve radius, stopping sight distance,
- *     superelevation rate cap. Rules sourced from RDM 1.1 §2.3,
- *     AASHTO Green Book, KeNHA Road Design Manual.
+ *     and superelevation rate checks. Reference values require review.
  *   1.0.0 (2026-07) — Initial gate. Consolidates toleranceEngine +
  *     traverseValidation + levelingValidation + nlimsExporter schema
- *     checks into a single pre-export gate. Rules sourced from
- *     Cap 299, RDM 1.1 (2023), ArdhiSasa spec (2024).
+ *     checks into a single pre-export gate. Source labels are references,
+ *     not independently verified current requirements.
  */
-export const RULE_VERSION = '1.2.0'
+export const RULE_VERSION = '1.4.0'
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
 export type Severity = 'block' | 'warn' | 'info'
 
 export type RegulatorySource =
-  | 'cap299'           // Survey Act Cap 299
-  | 'survey_regs_1994' // Survey Regulations 1994
-  | 'rdm_1_1'          // RDM 1.1 (2023)
-  | 'ardhisasa'        // ArdhiSasa portal spec
-  | 'lra_2012'         // Land Registration Act 2012
-  | 'sok_standard'     // Survey of Kenya general standard
+  | 'cap299'           // Reference label only; not independently verified
+  | 'survey_regs_1994' // Reference label only; not independently verified
+  | 'rdm_1_1'          // Reference label only; not independently verified
+  | 'ardhisasa'        // Portal reference only; not live-verified
+  | 'lra_2012'         // Reference label only; not independently verified
+  | 'sok_standard'     // Reference label only; not independently verified
   | 'metardu_qc'       // METARDU internal quality control (cross-checks)
 
 export interface Violation {
+  /** Road comparisons are evidence states, not official standards approval. */
+  assessment?: RoadQualityFinding['assessment']
+  criteriaReference?: string
+  roadEvidence?: RoadQualityFinding['roadEvidence']
+  standardCompliance?: 'NOT_ASSESSED'
   /** Rule identifier, e.g. 'cap299.angular_misclosure' */
   rule: string
   /** Regulatory source citation */
@@ -126,6 +132,11 @@ export interface Violation {
 
 export interface StatutoryGateInput {
   surveyType: SurveyType
+
+  /** Server evidence reads that failed or could not be interpreted. */
+  evidenceIssues?: Array<{ field: string; message: string }>
+  /** Required by the specific output workflow; partial advisory checks may omit these. */
+  requiredEvidence?: Array<'traverse' | 'parcels' | 'parentParcel'>
 
   /** Traverse observations — required for cadastral, engineering, geodetic */
   traverse?: {
@@ -169,22 +180,8 @@ export interface StatutoryGateInput {
     licenseNumber: string
   }
 
-  /** Engineering design parameters — required for engineering surveyType.
-   *  Used by KeNHA/KeRRA design rules (curve radius, sight distance). */
-  engineering?: {
-    /** Design speed in km/h (e.g. 80 for rural highway, 50 for urban) */
-    designSpeedKph: number
-    /** Horizontal curve radius in metres (the actual designed radius) */
-    horizontalCurveRadiusM?: number
-    /** Road grade in percent (positive uphill). Used for SSD adjustment. */
-    gradePercent?: number
-    /** Available sight distance in metres (the actual measured/available SSD) */
-    availableSightDistanceM?: number
-    /** Superelevation rate as decimal (e.g. 0.07 for 7%) */
-    superelevation?: number
-    /** Side friction factor (default 0.15 per AASHTO) */
-    sideFriction?: number
-  }
+  /** Optional road-check request. Supplied measurements require declared criteria. */
+  engineering?: RoadQualityInput
 
   /** Submission type — affects which rules apply */
   submissionType?:
@@ -202,8 +199,8 @@ export interface StatutoryGateInput {
   toleranceProfileOverride?: ToleranceProfile
 
   /**
-   * Area reconciliation tolerance in hectares. Default: 0.001 ha (10 m²).
-   * Per ArdhiSasa spec, subdivisions must reconcile to within this tolerance.
+   * Local area reconciliation tolerance in hectares. Default: 0.001 ha.
+   * This is a METARDU check value, not a verified official tolerance.
    */
   areaToleranceHectares?: number
 
@@ -263,6 +260,45 @@ function selectProfile(input: StatutoryGateInput): ToleranceProfile {
 // shoelaceArea is imported from @/lib/engine/area (canonical implementation)
 
 // ─── Rule implementations ──────────────────────────────────────────────
+function ruleEvidenceIntegrity(input: StatutoryGateInput, _profile: ToleranceProfile, violations: Violation[]): void {
+  const unassessed = (field: string, message: string) => violations.push({
+    rule: 'metardu_qc.evidence_integrity', source: 'metardu_qc', severity: 'block',
+    assessment: 'UNASSESSED', field, message,
+  })
+  for (const issue of input.evidenceIssues ?? []) unassessed(issue.field, issue.message)
+  for (const field of input.requiredEvidence ?? []) {
+    if (!input[field] || (field === 'parcels' && input.parcels?.length === 0)) {
+      unassessed(field, `Required ${field} evidence is missing. Complete and review it before generating this submission.`)
+    }
+  }
+  if (input.traverse) {
+    const t = input.traverse
+    for (const field of ['stationCount', 'linearErrorM', 'totalDistanceM', 'precisionRatio'] as const) {
+      if (!Number.isFinite(t[field])) unassessed(`traverse.${field}`, `Traverse ${field} must be a finite measured or computed value.`)
+    }
+    if (Number.isFinite(t.stationCount) && (!Number.isInteger(t.stationCount) || t.stationCount <= 0)) unassessed('traverse.stationCount', 'Traverse station count must be a positive integer.')
+    if (Number.isFinite(t.totalDistanceM) && t.totalDistanceM <= 0) unassessed('traverse.totalDistanceM', 'Traverse distance must be greater than zero.')
+    if (Number.isFinite(t.precisionRatio) && t.precisionRatio <= 0) unassessed('traverse.precisionRatio', 'Traverse precision evidence is missing or invalid.')
+    if (t.angularMisclosureSeconds !== undefined && !Number.isFinite(t.angularMisclosureSeconds)) unassessed('traverse.angularMisclosureSeconds', 'Angular misclosure is invalid.')
+  }
+  if (input.leveling) {
+    for (const field of ['sumBS', 'sumFS', 'firstRL', 'lastRL', 'distanceKm'] as const) {
+      if (!Number.isFinite(input.leveling[field])) unassessed(`leveling.${field}`, `Leveling ${field} is missing or invalid.`)
+    }
+    if (input.leveling.distanceKm <= 0) unassessed('leveling.distanceKm', 'Leveling distance must be greater than zero.')
+  }
+  const checkVertices = (vertices: Array<{ easting: number; northing: number }>, field: string) => {
+    if (vertices.some(v => !Number.isFinite(v.easting) || !Number.isFinite(v.northing))) {
+      unassessed(field, 'Boundary coordinates are missing or invalid. Unknown coordinates cannot be replaced with zero.')
+    }
+  }
+  for (const [index, parcel] of (input.parcels ?? []).entries()) checkVertices(parcel.vertices, `parcels[${index}].vertices`)
+  if (input.parentParcel) {
+    checkVertices(input.parentParcel.vertices, 'parentParcel.vertices')
+    if (!Number.isFinite(input.parentParcel.areaHectares) || input.parentParcel.areaHectares <= 0) unassessed('parentParcel.areaHectares', 'A positive, finite parent area is required.')
+  }
+}
+
 
 /**
  * Rule: Traverse precision ratio meets profile minimum.
@@ -289,7 +325,7 @@ function ruleTraversePrecision(
       rule: 'rdm_1_1.traverse_precision',
       source: 'rdm_1_1',
       severity: 'block',
-      message: `Traverse precision 1:${Math.round(precisionRatio)} is below the ${profile} minimum of 1:${required}. ArdhiSasa will reject this submission.`,
+      message: `Traverse precision 1:${Math.round(precisionRatio)} is below the configured ${profile} threshold of 1:${required}. Confirm the applicable survey class and current requirements before filing.`,
       actual: precisionRatio,
       allowable: required,
       unit: '1:X',
@@ -437,8 +473,8 @@ function ruleLevelingClosure(
 }
 
 /**
- * Rule: Parcel has at least 3 vertices.
- * Source: ArdhiSasa spec §3.2 — minimum polygon geometry.
+ * Rule: Parcel has at least 3 vertices for basic polygon geometry.
+ * The source label is not a verified registry requirement.
  */
 function ruleParcelVertexCount(
   input: StatutoryGateInput,
@@ -465,7 +501,7 @@ function ruleParcelVertexCount(
 
 /**
  * Rule: Area reconciliation for subdivisions and mutations.
- * Source: ArdhiSasa spec §4.1; LRA 2012 §26.
+ * The default is a local configured check, not a verified official tolerance.
  *
  * Sum of resulting parcel areas must equal parent parcel area within
  * tolerance (default 0.001 ha = 10 m²).
@@ -496,7 +532,7 @@ function ruleAreaReconciliation(
       rule: 'ardhisasa.area_reconciliation',
       source: 'ardhisasa',
       severity: 'block',
-      message: `Area mismatch: parent ${parentArea.toFixed(4)} ha vs sum of parts ${sumOfParts.toFixed(4)} ha. Difference ${diff.toFixed(4)} ha exceeds tolerance ${tolerance} ha. ArdhiSasa will reject this submission.`,
+      message: `Area mismatch: parent ${parentArea.toFixed(4)} ha vs sum of parts ${sumOfParts.toFixed(4)} ha. Difference ${diff.toFixed(4)} ha exceeds the configured tolerance ${tolerance} ha. Review against current requirements before filing.`,
       actual: diff,
       allowable: tolerance,
       unit: 'ha',
@@ -507,10 +543,10 @@ function ruleAreaReconciliation(
 
 /**
  * Rule: Surveyor license format.
- * Source: ISK/EKB licensing standard.
+ * The display pattern is a local check and is not verified against current
+ * licensing or registry requirements.
  *
- * Format: ISK/LS/YYYY/NNN. Warn-only — older surveyors may have legacy
- * formats that ArdhiSasa still accepts.
+ * Format: ISK/LS/YYYY/NNN. Warn-only; confirm the current format directly.
  */
 function ruleSurveyorLicense(
   input: StatutoryGateInput,
@@ -523,7 +559,7 @@ function ruleSurveyorLicense(
       rule: 'sok_standard.surveyor_name_required',
       source: 'sok_standard',
       severity: 'block',
-      message: 'Surveyor name is required for statutory submission.',
+      message: 'Surveyor name is missing from the METARDU draft.',
       field: 'surveyor.name',
     })
   }
@@ -532,7 +568,7 @@ function ruleSurveyorLicense(
       rule: 'sok_standard.surveyor_license_required',
       source: 'sok_standard',
       severity: 'block',
-      message: 'Surveyor license number is required for statutory submission.',
+      message: 'Surveyor license number is missing from the METARDU draft.',
       field: 'surveyor.licenseNumber',
     })
     return
@@ -542,18 +578,18 @@ function ruleSurveyorLicense(
       rule: 'sok_standard.surveyor_license_format',
       source: 'sok_standard',
       severity: 'warn',
-      message: `License number "${licenseNumber}" does not match the ISK/LS/YYYY/NNN format. Submission may still be accepted but verify with ISK.`,
+      message: `License number "${licenseNumber}" does not match this check's ISK/LS/YYYY/NNN pattern. Confirm the current format with the relevant authority.`,
       field: 'surveyor.licenseNumber',
     })
   }
 }
 
 /**
- * Rule: Beacon nomenclature per SoK standards.
- * Source: Survey of Kenya beacon naming convention.
+ * Rule: Beacon identifier pattern check.
+ * This pattern is not an independently verified Survey of Kenya rule.
  *
  * Patterns: KP/XX/YY, MB/XXX, IRP/XXX, RMB/XXX.
- * Warn-only — non-standard names are accepted but flagged.
+ * Warn-only — identifiers outside this pattern are flagged for review.
  */
 function ruleBeaconNomenclature(
   input: StatutoryGateInput,
@@ -572,7 +608,7 @@ function ruleBeaconNomenclature(
           rule: 'sok_standard.beacon_nomenclature',
           source: 'sok_standard',
           severity: 'warn',
-          message: `Beacon "${v.name}" in parcel "${parcel.parcelNumber || `#${i + 1}`}" does not match SoK nomenclature (KP/MB/IRP/RMB patterns).`,
+          message: `Beacon "${v.name}" in parcel "${parcel.parcelNumber || `#${i + 1}`}" does not match this check's configured identifier pattern. Confirm the required project format.`,
           field: `parcels[${i}].vertices[${j}].name`,
         })
         // One warning per parcel is enough; don't spam
@@ -608,139 +644,42 @@ function ruleMinStationCount(
   }
 }
 
-// ─── Engineering design rules (KeNHA / KeRRA / RDM 1.1 §2.3) ───────────
-
-/**
- * Rule: Horizontal curve radius meets minimum for design speed.
- * Source: RDM 1.1 §2.3.2; AASHTO Green Book; KeNHA Road Design Manual.
- *
- * R_min = V² / (127 × (e + f))
- *   V = design speed km/h
- *   e = superelevation (default 0.07)
- *   f = side friction (default 0.15)
- *
- * Fires only when input.engineering.horizontalCurveRadiusM is provided.
- */
+// ─── Road comparisons against declared project criteria ──────────────
 function ruleMinHorizontalCurveRadius(
   input: StatutoryGateInput,
   _profile: ToleranceProfile,
   violations: Violation[]
 ): void {
-  if (!input.engineering) return
-  const { designSpeedKph, horizontalCurveRadiusM, superelevation, sideFriction } = input.engineering
-  if (horizontalCurveRadiusM === undefined || designSpeedKph <= 0) return
-
-  const e = superelevation ?? 0.07
-  const f = sideFriction ?? 0.15
-  const minR = minimumRadius(designSpeedKph, e, f)
-
-  if (horizontalCurveRadiusM < minR) {
-    violations.push({
-      rule: 'rdm_1_1.min_curve_radius',
-      source: 'rdm_1_1',
-      severity: 'block',
-      message: `Horizontal curve radius ${horizontalCurveRadiusM.toFixed(1)} m is below the minimum ${minR.toFixed(1)} m for design speed ${designSpeedKph} km/h (e=${(e * 100).toFixed(0)}%, f=${f}). Per RDM 1.1 §2.3.2 — vehicles cannot safely negotiate this curve at design speed.`,
-      actual: horizontalCurveRadiusM,
-      allowable: minR,
-      unit: 'm',
-      field: 'engineering.horizontalCurveRadiusM',
-    })
+  if (input.engineering === undefined) {
+    if (input.surveyType === 'engineering') violations.push(roadAssessmentNotRequested())
+    return
   }
+  violations.push(...roadRadiusFindings(input.engineering))
 }
 
-/**
- * Rule: Available sight distance meets stopping sight distance (SSD).
- * Source: RDM 1.1 §2.3.3; AASHTO Green Book; KeNHA Road Design Manual.
- *
- * SSD = 0.278 × V × T + V² / (254 × (f + G))
- *   T = 2.5s perception-reaction
- *   f = 0.35 friction
- *   G = grade percent
- *
- * Fires only when input.engineering.availableSightDistanceM is provided.
- */
 function ruleStoppingSightDistance(
   input: StatutoryGateInput,
   _profile: ToleranceProfile,
   violations: Violation[]
 ): void {
   if (!input.engineering) return
-  const { designSpeedKph, availableSightDistanceM, gradePercent } = input.engineering
-  if (availableSightDistanceM === undefined || designSpeedKph <= 0) return
-
-  const grade = gradePercent ?? 0
-  const requiredSSD = stoppingSightDistance(designSpeedKph, grade)
-
-  if (availableSightDistanceM < requiredSSD) {
-    violations.push({
-      rule: 'rdm_1_1.sight_distance',
-      source: 'rdm_1_1',
-      severity: 'block',
-      message: `Available sight distance ${availableSightDistanceM.toFixed(1)} m is below the required stopping sight distance ${requiredSSD.toFixed(1)} m for design speed ${designSpeedKph} km/h${grade !== 0 ? ` at ${grade}% grade` : ''}. Per RDM 1.1 §2.3.3 — unsafe stopping distance.`,
-      actual: availableSightDistanceM,
-      allowable: requiredSSD,
-      unit: 'm',
-      field: 'engineering.availableSightDistanceM',
-    })
-  }
+  violations.push(...roadSightDistanceFindings(input.engineering))
 }
 
-/**
- * Rule: Superelevation rate within Kenyan maximum.
- * Source: KeNHA Road Design Manual §3.4; AASHTO Green Book.
- *
- * Maximum superelevation:
- *   - 7% for rural highways (default)
- *   - 4% for urban areas (lower due to slow traffic and turning vehicles)
- *   - 10% absolute maximum (rare, only on private toll roads)
- *
- * Fires only when input.engineering.superelevation is provided.
- * Warns above 7%, blocks above 10%.
- */
 function ruleSuperelevationRate(
   input: StatutoryGateInput,
   _profile: ToleranceProfile,
   violations: Violation[]
 ): void {
   if (!input.engineering) return
-  const { superelevation } = input.engineering
-  if (superelevation === undefined) return
-
-  const ePercent = superelevation * 100
-  const MAX_NORMAL = 7 // 7% rural
-  const MAX_ABSOLUTE = 10 // 10% hard cap
-
-  if (ePercent > MAX_ABSOLUTE) {
-    violations.push({
-      rule: 'kenha.superelevation_absolute_max',
-      source: 'ardhisasa', // reuse source enum — KeNHA isn't separately enumerated
-      severity: 'block',
-      message: `Superelevation ${(ePercent).toFixed(1)}% exceeds the absolute maximum ${MAX_ABSOLUTE}% per KeNHA Road Design Manual §3.4. Vehicles may slide sideways on wet pavement.`,
-      actual: ePercent,
-      allowable: MAX_ABSOLUTE,
-      unit: '%',
-      field: 'engineering.superelevation',
-    })
-  } else if (ePercent > MAX_NORMAL) {
-    violations.push({
-      rule: 'kenha.superelevation_high',
-      source: 'ardhisasa',
-      severity: 'warn',
-      message: `Superelevation ${(ePercent).toFixed(1)}% exceeds the normal maximum ${MAX_NORMAL}% for rural highways. Acceptable only with explicit KeNHA approval.`,
-      actual: ePercent,
-      allowable: MAX_NORMAL,
-      unit: '%',
-      field: 'engineering.superelevation',
-    })
-  }
+  violations.push(...roadBankingFindings(input.engineering))
 }
 
-// ─── RIM overlap rule (ArdhiSasa pre-flight) ────────────────────────────
+// ─── Supplied-geometry overlap check ───────────────────────────────────
 
 /**
- * Rule: New parcel must not overlap existing RIM parcels.
- * Source: ArdhiSasa portal submission spec §4.2 — overlapping parcels
- * are rejected on first submission.
+ * Rule: Flag overlap with caller-supplied reference geometry.
+ * This check does not verify that reference geometry is current or complete.
  *
  * The overlap detection itself is async (turf geometry), so it's
  * pre-computed by the loader and passed in via input.rimOverlaps.
@@ -758,7 +697,7 @@ function ruleRimOverlap(
       rule: 'ardhisasa.rim_overlap',
       source: 'ardhisasa',
       severity: 'block',
-      message: `New parcel overlaps existing parcel "${overlap.existingParcelNumber}" by ${overlap.overlapAreaSqm.toFixed(1)} m² (${overlap.overlapPercent.toFixed(2)}% of the new parcel). ArdhiSasa will reject this submission — resolve the boundary conflict first.`,
+      message: `New parcel overlaps existing parcel "${overlap.existingParcelNumber}" by ${overlap.overlapAreaSqm.toFixed(1)} m² (${overlap.overlapPercent.toFixed(2)}% of the new parcel). Resolve or document the boundary conflict, then review it against the current official process.`,
       actual: overlap.overlapAreaSqm,
       allowable: 0,
       unit: 'm²',
@@ -778,6 +717,10 @@ interface RuleDef {
 }
 
 const RULES: RuleDef[] = [
+  {
+    id: 'metardu_qc.evidence_integrity', description: 'Required evidence is available and supplied values are valid',
+    source: 'metardu_qc', severity: 'block', run: ruleEvidenceIntegrity,
+  },
   {
     id: 'cap299.min_stations',
     description: 'Cadastral survey requires ≥3 traverse stations',
@@ -849,29 +792,29 @@ const RULES: RuleDef[] = [
     run: ruleBeaconNomenclature,
   },
   {
-    id: 'rdm_1_1.min_curve_radius',
-    description: 'Horizontal curve radius ≥ R_min for design speed (RDM 1.1 §2.3.2)',
-    source: 'rdm_1_1',
+    id: 'metardu_qc.road_radius',
+    description: 'Supplied radius compared with a declared project minimum; missing criteria are unassessed',
+    source: 'metardu_qc',
     severity: 'block',
     run: ruleMinHorizontalCurveRadius,
   },
   {
-    id: 'rdm_1_1.sight_distance',
-    description: 'Available sight distance ≥ stopping sight distance (RDM 1.1 §2.3.3)',
-    source: 'rdm_1_1',
+    id: 'metardu_qc.road_sight_distance',
+    description: 'Available stopping distance compared using explicit signed grade and declared braking criteria',
+    source: 'metardu_qc',
     severity: 'block',
     run: ruleStoppingSightDistance,
   },
   {
-    id: 'kenha.superelevation_rate',
-    description: 'Superelevation within KeNHA max (7% normal, 10% absolute)',
-    source: 'ardhisasa',
-    severity: 'warn',
+    id: 'metardu_qc.road_superelevation',
+    description: 'Supplied banking compared with a declared project limit; no national limit is assumed',
+    source: 'metardu_qc',
+    severity: 'block',
     run: ruleSuperelevationRate,
   },
   {
     id: 'ardhisasa.rim_overlap',
-    description: 'New parcel must not overlap existing RIM parcels',
+    description: 'Flag overlap with caller-supplied RIM reference geometry',
     source: 'ardhisasa',
     severity: 'block',
     run: ruleRimOverlap,
@@ -881,9 +824,9 @@ const RULES: RuleDef[] = [
 // ─── Public API ─────────────────────────────────────────────────────────
 
 /**
- * Run all statutory validation rules against the input.
+ * Run all configured METARDU quality checks against the input.
  *
- * Returns a result with `passed: true` iff zero 'block' violations.
+ * Returns `passed: true` iff zero configured blocking checks were found.
  * Callers should refuse to produce the export when `passed === false`
  * and surface the violations to the surveyor.
  *
@@ -897,15 +840,13 @@ export function runStatutoryGate(input: StatutoryGateInput): StatutoryGateResult
   for (const rule of RULES) {
     try {
       rule.run(input, profile, violations)
-    } catch (err) {
-      // A rule throwing should never block the export silently —
-      // record it as a warning so the surveyor knows the gate
-      // didn't fully evaluate.
+    } catch {
       violations.push({
         rule: rule.id,
         source: rule.source,
-        severity: 'warn',
-        message: `Internal error evaluating rule "${rule.id}": ${err instanceof Error ? err.message : String(err)}`,
+        severity: 'block',
+        assessment: 'UNASSESSED',
+        message: `Quality check "${rule.id}" could not be assessed. Generation is blocked until it can be evaluated.`,
       })
     }
   }
@@ -944,7 +885,8 @@ export function runStatutoryGate(input: StatutoryGateInput): StatutoryGateResult
       }
     }
   } catch {
-    // Cross-check module not available — non-blocking
+    violations.push({ rule: 'cross_check.unavailable', source: 'metardu_qc', severity: 'block',
+      assessment: 'UNASSESSED', message: 'Calculation cross-checks could not be assessed. Retry after restoring the required evidence.' })
   }
 
   // Order violations by severity: block → warn → info
@@ -974,8 +916,9 @@ export function runStatutoryGate(input: StatutoryGateInput): StatutoryGateResult
  */
 export function formatGateResult(result: StatutoryGateResult): string {
   const lines: string[] = []
-  const status = result.passed ? 'PASS' : 'BLOCKED'
-  lines.push(`Statutory Validation: ${status}`)
+  const roadUnassessed = result.violations.some(v => v.assessment === 'UNASSESSED' && v.field?.startsWith('engineering'))
+  const status = result.passed ? roadUnassessed ? 'Road checks unassessed' : 'No configured check flagged an issue' : 'METARDU checks require review'
+  lines.push(`METARDU Quality Checks: ${status}`)
   lines.push(`Profile: ${result.profile}`)
   lines.push(`Rule version: ${result.ruleVersion}`)
   lines.push(`Evaluated: ${result.evaluatedAt}`)
@@ -985,7 +928,7 @@ export function formatGateResult(result: StatutoryGateResult): string {
   lines.push('')
 
   if (result.violations.length === 0) {
-    lines.push('All checks passed. No violations.')
+    lines.push('No configured check flagged an issue; this is not official approval.')
     return lines.join('\n')
   }
 
@@ -1003,6 +946,7 @@ export function formatGateResult(result: StatutoryGateResult): string {
     if (v.field) {
       lines.push(`  Field: ${v.field}`)
     }
+    if (v.roadEvidence) lines.push(`  Road evidence: ${Object.entries(v.roadEvidence).map(([key, value]) => `${key}=${value === null ? 'not supplied' : value}`).join(', ')}`)
     lines.push('')
   }
 

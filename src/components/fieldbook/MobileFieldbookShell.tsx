@@ -1,63 +1,47 @@
-'use client';
+﻿'use client';
 
 /**
  * MobileFieldbookShell
  * ---------------------
  * Renders the active survey type as a list of touch-friendly cards
- * instead of wide desktop tables.  Designed for the field — where
+ * instead of wide desktop tables.  Designed for the field â€” where
  * the surveyor's primary device is a phone.
  *
  * Includes:
- *   • Sticky top status bar (online/offline, sync, last saved)
- *   • Survey type selector as horizontally scrollable chips
- *   • Card list of readings with swipe-to-delete
- *   • Floating Action Button (FAB) for quick add
- *   • Pull-to-refresh-style sync affordance
+ *   â€¢ Online/offline status, sync and last-saved information
+ *   â€¢ Survey type selector with touch-sized controls
+ *   â€¢ Card list of readings with swipe-to-reject (reason required, never deleted)
+ *   â€¢ Quick-add control for a new reading
+ *   â€¢ Pull-to-refresh-style sync affordance
  */
 
-import { useState } from 'react'
-import { Wifi, WifiOff, CloudUpload, Plus, ChevronUp, ChevronDown, CheckCircle2, AlertTriangle, Clock, History, Settings, Calculator, Ruler, Compass, MapPin } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Wifi, WifiOff, CloudUpload, Plus, ChevronUp, ChevronDown, CheckCircle2, AlertTriangle, Clock, History, Settings, Ruler, Compass, MapPin } from 'lucide-react'
 import type { MobileSurveyType } from './UniversalMobileObservationForm'
 import { UniversalMobileObservationForm } from './UniversalMobileObservationForm'
 import type { CapturedBeaconPhoto } from './BeaconPhotoCapture'
-import { StickySummary, OfflineCacheIndicator } from './MobileFieldUX'
+import { OfflineCacheIndicator } from './MobileFieldUX'
+import { RealTimeQCPanel } from '@/components/survey/RealTimeQCPanel'
+import type { BookQualitySummary } from '@/lib/fieldbook/qualitySummary'
+import type { ControlRow, ControlSetup } from '@/app/fieldbook/types'
 import { SwipeableRow } from './FieldbookSwipeWrapper'
-import FieldbookInstallPrompt from '@/components/FieldbookInstallPrompt'
+import { logger } from '@/lib/logger'
 
-export type Row = { id: string; [key: string]: string }
+export type Row = { id: string; rejected?: boolean; rejectedReason?: string; [key: string]: string | boolean | undefined }
 
 type ControlStation = { name: string; e: string; n: string; z: string }
 
-export type ControlSetup = { id: string; station: ControlStation; rows: Row[] }
-
-interface MobileComputed {
-  ok: boolean
-  errors?: string[]
-  mode?: 'open' | 'closed' | 'link'
-  calc?: {
-    precisionRatio?: number
-    arithmeticCheck?: boolean
-    misclosure?: number
-    misclosureDistance?: number
-    allowableMisclosure?: number
-    readings?: Array<{ reducedLevel?: number; station?: string }>
-  }
-  adjusted?: {
-    linearError: number
-    totalDistance: number
-    closingErrorE: number
-    closingErrorN: number
-  }
-  raw?: { legs?: Array<Record<string, unknown>> }
-  rows?: Array<Record<string, unknown>>
-}
+export type { ControlSetup }
 
 interface MobileFieldbookShellProps {
+  entryRequest?: number
   surveyType: MobileSurveyType
   onSurveyTypeChange: (t: MobileSurveyType) => void
   rows: Row[]
-  onAddRow: (row: Record<string, string>, photos: CapturedBeaconPhoto[]) => void
-  onRemoveRow: (id: string) => void
+  onAddRow: (row: Record<string, string>, photos: CapturedBeaconPhoto[]) => void | Promise<void>
+  /** Rows are never deleted: this marks the row rejected and keeps it visible. */
+  onRejectRow: (id: string, reason: string) => void
+  onRestoreRow: (id: string) => void
   online: boolean
   lastSaved?: string | null
   unsyncedCount?: number
@@ -69,7 +53,10 @@ interface MobileFieldbookShellProps {
   onViewAuditLog?: () => void
 
   // --- Computations ---
-  computed: MobileComputed | null
+  qualitySummary: BookQualitySummary
+  /** Read-only computed values for the active page (never mixed with inputs). */
+  summaryItems: Array<{ label: string; value: string }>
+  summaryErrors: string[]
 
   // --- Leveling setup props ---
   openingRL: string
@@ -78,6 +65,9 @@ interface MobileFieldbookShellProps {
   setClosingRL: (val: string) => void
   distanceKm: string
   setDistanceKm: (val: string) => void
+  /** Allowable-misclosure coefficient k in mm/√km (default 10, editable). */
+  closureCoefficient: string
+  setClosureCoefficient: (val: string) => void
   levelMethod: 'rise_and_fall' | 'height_of_collimation'
   setLevelMethod: (val: 'rise_and_fall' | 'height_of_collimation') => void
 
@@ -135,11 +125,13 @@ const CARD_FIELDS: Record<MobileSurveyType, { key: string; label: string; mono?:
 }
 
 export function MobileFieldbookShell({
+  entryRequest = 0,
   surveyType,
   onSurveyTypeChange,
   rows,
   onAddRow,
-  onRemoveRow,
+  onRejectRow,
+  onRestoreRow,
   online,
   lastSaved,
   unsyncedCount = 0,
@@ -147,13 +139,17 @@ export function MobileFieldbookShell({
   stationName,
   onPullInstrumentReading,
   onViewAuditLog,
-  computed,
+  qualitySummary,
+  summaryItems,
+  summaryErrors,
   openingRL,
   setOpeningRL,
   closingRL,
   setClosingRL,
   distanceKm,
   setDistanceKm,
+  closureCoefficient,
+  setClosureCoefficient,
   levelMethod,
   setLevelMethod,
   travMode,
@@ -176,20 +172,33 @@ export function MobileFieldbookShell({
   setControlStation,
 }: MobileFieldbookShellProps) {
   const [showForm, setShowForm] = useState(false)
+  const [editingRow, setEditingRow] = useState<Row | undefined>(undefined)
+  useEffect(() => { if (entryRequest > 0) { setEditingRow(undefined); setShowForm(true) } }, [entryRequest])
   const [setupOpen, setSetupOpen] = useState(false)
-  const [resultsOpen, setResultsOpen] = useState(true)
+  // Rejection is a decision with a reason; it never deletes the observation.
+  const [rejectTarget, setRejectTarget] = useState<string | null>(null)
+  const [rejectReason, setRejectReason] = useState('')
+  const [rejectError, setRejectError] = useState('')
 
-  const lastStation = rows.length > 0
-    ? (rows[rows.length - 1].station || rows[rows.length - 1].pointId || '')
-    : ''
+  const visibleRows = rows.filter((row) => String(row.station ?? row.pointId ?? '').trim() !== '')
+  const lastRow = visibleRows.at(-1)
+  const lastStation = String(lastRow?.station ?? lastRow?.pointId ?? '')
+
+  // The form only accepts string values. Flags such as `rejected` are audit
+  // state, not observation input, so they stay on the stored row instead of
+  // being round-tripped through the form as text.
+  const editingValues: Record<string, string> | undefined = editingRow
+    ? Object.fromEntries(
+        Object.entries(editingRow).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+      )
+    : undefined
 
   const cardFields = CARD_FIELDS[surveyType]
 
   return (
-    <div className="flex flex-col min-h-[calc(100vh-3.5rem)] bg-[var(--bg-primary)]">
-      <FieldbookInstallPrompt />
-      {/* ─── Sticky status bar ─── */}
-      <div className="sticky top-0 z-30 bg-[color-mix(in_srgb,var(--bg-secondary)_90%,transparent)] backdrop-blur-md border-b border-[var(--border-color)] px-4 py-2.5 flex items-center justify-between">
+    <section id="fieldbook-entry" tabIndex={-1} aria-label="Observation entry" className="flex min-w-0 scroll-mt-20 flex-col bg-[var(--bg-primary)]">
+      {/* â”€â”€â”€ Capture status â”€â”€â”€ */}
+      <div className="bg-[var(--bg-secondary)] border-b border-[var(--border-color)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <div className={[
             'flex items-center gap-1.5 px-2 py-1 rounded-full text-xs font-medium',
@@ -216,7 +225,7 @@ export function MobileFieldbookShell({
           {onViewAuditLog && (
             <button
               onClick={onViewAuditLog}
-              className="grid place-items-center w-7 h-7 rounded-lg bg-[var(--bg-tertiary)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition"
+              className="grid place-items-center min-w-11 min-h-11 rounded-lg bg-[var(--bg-tertiary)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition"
               aria-label="View audit log"
               title="Audit trail"
             >
@@ -227,7 +236,7 @@ export function MobileFieldbookShell({
             onClick={onSync}
             disabled={!online || !onSync || unsyncedCount === 0}
             className={[
-              'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition',
+              'flex items-center gap-1.5 min-h-11 px-3 py-1.5 rounded-lg text-xs font-medium transition',
               online && onSync && unsyncedCount > 0
                 ? 'bg-[var(--accent)] text-black active:scale-95'
                 : 'bg-[var(--bg-tertiary)] text-[var(--text-muted)] cursor-not-allowed',
@@ -239,82 +248,93 @@ export function MobileFieldbookShell({
         </div>
       </div>
 
-      {/* ─── Survey type chips ─── */}
-      <div className="sticky top-[44px] z-20 bg-[color-mix(in_srgb,var(--bg-primary)_95%,transparent)] backdrop-blur-sm border-b border-[var(--border-color)] px-4 py-2.5">
-        <div className="flex gap-2 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1">
+      {/* â”€â”€â”€ Survey type chips â”€â”€â”€ */}
+      <div className="space-y-2 px-4 py-3">
+        <div role="group" aria-label="Survey type" className="grid grid-cols-3 gap-1.5 sm:gap-2">
           {(Object.keys(TYPE_LABELS) as MobileSurveyType[]).map((t) => {
             const meta = TYPE_LABELS[t]
             const active = t === surveyType
             return (
               <button
                 key={t}
+                type="button"
+                aria-pressed={active}
                 onClick={() => onSurveyTypeChange(t)}
                 className={[
-                  'flex items-center gap-1.5 px-3.5 py-2 rounded-full text-sm font-medium whitespace-nowrap transition-all active:scale-95',
+                  'flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-md border px-1 py-2 text-center text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]',
                   active
-                    ? 'bg-[var(--accent)] text-black shadow-md shadow-[color-mix(in_srgb,var(--accent)_25%,transparent)]'
-                    : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border border-[var(--border-color)] hover:border-[color-mix(in_srgb,var(--accent)_40%,transparent)]',
+                    ? 'border-[var(--accent)] bg-[var(--accent)] text-black'
+                    : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[color-mix(in_srgb,var(--accent)_40%,transparent)]',
                 ].join(' ')}
               >
-                <meta.icon className="w-3.5 h-3.5" />
+                <meta.icon aria-hidden="true" className="hidden h-3.5 w-3.5 shrink-0 min-[360px]:block" />
                 <span>{meta.label}</span>
               </button>
             )
           })}
         </div>
+        <button
+          type="button"
+          onClick={() => { setEditingRow(undefined); setShowForm(true) }}
+          className="btn btn-primary min-h-12 w-full gap-2 text-sm font-semibold"
+          aria-label={`Add ${TYPE_LABELS[surveyType].label} reading`}
+        >
+          <Plus aria-hidden="true" className="h-5 w-5" />
+          Add reading
+        </button>
       </div>
 
-      {/* ─── AUDIT FIX: Sticky QC Summary + Offline Cache (mobile UX upgrade) ─── */}
-      {computed?.ok && (
-        <StickySummary
-          primary={
-            surveyType === 'traverse'
-              ? `1:${computed.calc?.precisionRatio?.toLocaleString() ?? '—'}`
-              : surveyType === 'leveling'
-                ? computed.calc?.arithmeticCheck ? 'PASS' : 'FAIL'
-                : `${rows.length} pts`
-          }
-          primaryLabel={
-            surveyType === 'traverse' ? 'Precision'
-            : surveyType === 'leveling' ? 'Arith Check'
-            : 'Readings'
-          }
-          primaryGood={
-            surveyType === 'traverse'
-              ? (computed.calc?.precisionRatio ?? 0) >= 5000
-              : surveyType === 'leveling'
-                ? (computed.calc?.arithmeticCheck ?? false)
-                : true
-          }
-          secondary={
-            surveyType === 'traverse'
-              ? `${computed.calc?.misclosureDistance?.toFixed(3) ?? '—'}m`
-              : surveyType === 'leveling'
-                ? `${Number(computed.calc?.misclosure ?? 0).toFixed(4)}m`
-                : undefined
-          }
-          secondaryLabel={
-            surveyType === 'traverse' ? 'Misclosure'
-            : surveyType === 'leveling' ? 'Misclosure'
-            : undefined
-          }
-          readingCount={rows.length}
-        />
-      )}
+      <details className="group mx-4 mb-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)]">
+        <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-4 py-2 text-sm font-semibold">
+          <span>Results &amp; quality</span>
+          <span className="flex items-center gap-2 text-xs font-medium text-[var(--text-secondary)]">
+            {qualitySummary.needsInput && visibleRows.length > 0 && 'Check inputs'}
+            <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 group-open:rotate-180" />
+          </span>
+        </summary>
+        <div className="space-y-3 border-t border-[var(--border-color)] p-3">
+          <RealTimeQCPanel summary={qualitySummary} />
+          {/* Computed values are read-only and separate from the observation cards. */}
+          <div className="rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] p-3">
+            <div className="text-[10px] uppercase tracking-wider font-semibold text-[var(--text-muted)]">
+              Computed · read-only
+            </div>
+            {summaryErrors.length > 0 ? (
+              <ul className="mt-1 space-y-0.5 text-xs text-red-300">
+                {summaryErrors.slice(0, 3).map((message, index) => <li key={`summary-error-${index}`}>{message}</li>)}
+              </ul>
+            ) : summaryItems.length > 0 ? (
+              <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1">
+                {summaryItems.map((item) => (
+                  <div key={item.label} className="min-w-0">
+                    <dt className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] truncate">{item.label}</dt>
+                    <dd className="font-mono text-sm text-[var(--text-primary)] truncate">{item.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <p className="mt-1 text-xs text-[var(--text-muted)]">Enter the setup and observations to compute.</p>
+            )}
+          </div>
+
+        </div>
+      </details>
+
       <OfflineCacheIndicator
         online={online}
-        cachedReadings={rows.length}
+        cachedReadings={visibleRows.length}
         pendingSync={unsyncedCount}
         lastSync={lastSaved}
       />
 
-      {/* ─── Card list ─── */}
-      <div className="flex-1 overflow-y-auto px-4 py-3 pb-44">
+      {/* â”€â”€â”€ Card list â”€â”€â”€ */}
+      <div className="min-w-0 px-4 py-3">
         
         {/* Setup & Coordinates Panel */}
         <div className="mb-4 bg-[var(--bg-card)] rounded-xl border border-[var(--border-color)] overflow-hidden shadow-sm">
           <button
-            onClick={() => setSetupOpen(!setupOpen)}
+            aria-expanded={setupOpen}
+              onClick={() => setSetupOpen(!setupOpen)}
             className="w-full flex items-center justify-between px-4 py-3 bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] text-sm font-semibold text-[var(--text-primary)]"
           >
             <span className="flex items-center gap-2">
@@ -351,7 +371,7 @@ export function MobileFieldbookShell({
                     <input id="mfs-opening-rl"
                       type="number"
                       inputMode="decimal"
-                      className="w-full px-3 py-2 text-sm bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+                      className="w-full min-h-12 px-3 py-2 text-base bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
                       value={openingRL}
                       onChange={(e) => setOpeningRL(e.target.value)}
                     />
@@ -362,7 +382,7 @@ export function MobileFieldbookShell({
                       id="mfs-closing-rl"
                       type="number"
                       inputMode="decimal"
-                      className="w-full px-3 py-2 text-sm bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+                      className="w-full min-h-12 px-3 py-2 text-base bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
                       value={closingRL}
                       placeholder="Optional"
                       onChange={(e) => setClosingRL(e.target.value)}
@@ -373,10 +393,28 @@ export function MobileFieldbookShell({
                     <input id="mfs-distance-km"
                       type="number"
                       inputMode="decimal"
-                      className="w-full px-3 py-2 text-sm bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+                      className="w-full min-h-12 px-3 py-2 text-base bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
                       value={distanceKm}
                       onChange={(e) => setDistanceKm(e.target.value)}
                     />
+                  </div>
+                  <div className="col-span-2">
+                    <label htmlFor="mfs-closure-k" className="text-[10px] uppercase font-semibold text-[var(--text-muted)]">
+                      Closure coefficient k (mm/√km)
+                    </label>
+                    <input
+                      id="mfs-closure-k"
+                      type="number"
+                      inputMode="decimal"
+                      step="0.1"
+                      min="0"
+                      className="w-full min-h-12 px-3 py-2 text-base bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+                      value={closureCoefficient}
+                      onChange={(e) => setClosureCoefficient(e.target.value)}
+                    />
+                    <p className="mt-1 text-[10px] text-[var(--text-muted)]">
+                      Default 10 from RDM 1.1 Kenya 2025 Table 5.1. Editable — confirm the value your specification requires.
+                    </p>
                   </div>
                 </div>
               )}
@@ -401,7 +439,7 @@ export function MobileFieldbookShell({
                       <label htmlFor="mfs-start-stn" className="text-[10px] uppercase font-semibold text-[var(--text-muted)]">Start Stn</label>
                       <input id="mfs-start-stn"
                         type="text"
-                        className="w-full px-3 py-2 text-sm bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] uppercase focus:outline-none focus:border-[var(--accent)]"
+                        className="w-full min-h-12 px-3 py-2 text-base bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] uppercase focus:outline-none focus:border-[var(--accent)]"
                         value={startStation}
                         onChange={(e) => setStartStation(e.target.value.toUpperCase())}
                       />
@@ -411,7 +449,7 @@ export function MobileFieldbookShell({
                       <input id="mfs-start-e"
                         type="number"
                         inputMode="decimal"
-                        className="w-full px-3 py-2 text-sm bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+                        className="w-full min-h-12 px-3 py-2 text-base bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
                         value={startE}
                         onChange={(e) => setStartE(e.target.value)}
                       />
@@ -421,7 +459,7 @@ export function MobileFieldbookShell({
                       <input id="mfs-start-n"
                         type="number"
                         inputMode="decimal"
-                        className="w-full px-3 py-2 text-sm bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+                        className="w-full min-h-12 px-3 py-2 text-base bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
                         value={startN}
                         onChange={(e) => setStartN(e.target.value)}
                       />
@@ -434,7 +472,7 @@ export function MobileFieldbookShell({
                         <input id="mfs-close-e"
                           type="number"
                           inputMode="decimal"
-                          className="w-full px-3 py-2 text-sm bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+                          className="w-full min-h-12 px-3 py-2 text-base bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
                           value={closeE}
                           onChange={(e) => setCloseE(e.target.value)}
                         />
@@ -444,7 +482,7 @@ export function MobileFieldbookShell({
                         <input id="mfs-close-n"
                           type="number"
                           inputMode="decimal"
-                          className="w-full px-3 py-2 text-sm bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+                          className="w-full min-h-12 px-3 py-2 text-base bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
                           value={closeN}
                           onChange={(e) => setCloseN(e.target.value)}
                         />
@@ -498,7 +536,7 @@ export function MobileFieldbookShell({
                       <label htmlFor="mfs-station-name" className="text-[10px] uppercase font-semibold text-[var(--text-muted)]">Station Name</label>
                       <input id="mfs-station-name"
                         type="text"
-                        className="w-full px-3 py-2 text-sm bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] uppercase focus:outline-none focus:border-[var(--accent)]"
+                        className="w-full min-h-12 px-3 py-2 text-base bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] uppercase focus:outline-none focus:border-[var(--accent)]"
                         value={controlStation.name}
                         onChange={(e) => setControlStation((p: ControlStation) => ({ ...p, name: e.target.value.toUpperCase() }))}
                       />
@@ -508,7 +546,7 @@ export function MobileFieldbookShell({
                       <input id="mfs-station-e"
                         type="number"
                         inputMode="decimal"
-                        className="w-full px-3 py-2 text-sm bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+                        className="w-full min-h-12 px-3 py-2 text-base bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
                         value={controlStation.e}
                         onChange={(e) => setControlStation((p: ControlStation) => ({ ...p, e: e.target.value }))}
                       />
@@ -518,7 +556,7 @@ export function MobileFieldbookShell({
                       <input id="mfs-station-n"
                         type="number"
                         inputMode="decimal"
-                        className="w-full px-3 py-2 text-sm bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+                        className="w-full min-h-12 px-3 py-2 text-base bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
                         value={controlStation.n}
                         onChange={(e) => setControlStation((p: ControlStation) => ({ ...p, n: e.target.value }))}
                       />
@@ -528,7 +566,7 @@ export function MobileFieldbookShell({
                       <input id="mfs-station-z"
                         type="number"
                         inputMode="decimal"
-                        className="w-full px-3 py-2 text-sm bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+                        className="w-full min-h-12 px-3 py-2 text-base bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
                         value={controlStation.z}
                         onChange={(e) => setControlStation((p: ControlStation) => ({ ...p, z: e.target.value }))}
                       />
@@ -547,7 +585,7 @@ export function MobileFieldbookShell({
                           {
                             id,
                             station: { ...src.station, name: src.station.name ? `${src.station.name}_copy${suffix}` : `STN_copy${suffix}` },
-                            rows: src.rows.map((r: Row) => ({ ...r, id: crypto.randomUUID() })),
+                            rows: src.rows.map((r: ControlRow) => ({ ...r, id: crypto.randomUUID() })),
                           },
                         ])
                         setActiveControlSetupId(id)
@@ -556,20 +594,6 @@ export function MobileFieldbookShell({
                     >
                       Duplicate Setup
                     </button>
-                    <button
-                      disabled={controlSetups.length <= 1}
-                      onClick={() => {
-                        if (controlSetups.length <= 1) return
-                        if (!confirm('Remove this setup?')) return
-                        const next = controlSetups.filter((s) => s.id !== activeControlSetupId)
-                        const nextActive = next[0]?.id ?? controlSetups[0]?.id
-                        setControlSetups(next)
-                        if (nextActive) setActiveControlSetupId(nextActive)
-                      }}
-                      className="flex-1 py-2 text-xs font-semibold bg-red-500/10 border border-red-500/30 text-red-400 rounded-lg disabled:opacity-50"
-                    >
-                      Delete Setup
-                    </button>
                   </div>
                 </div>
               )}
@@ -577,30 +601,25 @@ export function MobileFieldbookShell({
           )}
         </div>
 
-        {rows.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-20 text-center">
-            <div className="grid place-items-center w-16 h-16 rounded-full bg-[var(--bg-secondary)] border border-[var(--border-color)] mb-4">
-              <Plus className="w-7 h-7 text-[var(--text-muted)]" />
-            </div>
+        {visibleRows.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-[var(--border-color)] px-4 py-8 text-center">
             <p className="text-base font-medium text-[var(--text-secondary)] mb-1">No readings yet</p>
-            <p className="text-sm text-[var(--text-muted)] max-w-xs">
-              Tap the <span className="text-[var(--accent)] font-semibold">+</span> button below to record your first {TYPE_LABELS[surveyType].label.toLowerCase()} observation.
+            <p className="text-sm text-[var(--text-muted)]">
+              Use Add reading to record your first observation.
             </p>
           </div>
         ) : (
           <div className="space-y-2.5">
             {/* Summary line at top */}
             <div className="flex items-center justify-between px-1 pb-1 text-xs text-[var(--text-muted)]">
-              <span>{rows.length} reading{rows.length !== 1 ? 's' : ''}</span>
+              <span>{visibleRows.length} reading{visibleRows.length !== 1 ? 's' : ''}</span>
               <span className="flex items-center gap-1">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                Auto-saved locally
+                {lastSaved ? `Last save ${new Date(lastSaved).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Save before leaving site'}
               </span>
             </div>
 
-            {rows
-              .filter((row) => (row.station ?? row.pointId ?? '').trim() !== '')
-              .map((row, idx) => (
+            {visibleRows.map((row, idx) => (
                 <SwipeableRow
                   key={row.id}
                   id={row.id}
@@ -610,23 +629,29 @@ export function MobileFieldbookShell({
                     const clone: Record<string, string> = {}
                     for (const [k, v] of Object.entries(src)) clone[k] = typeof v === 'string' ? v : String(v)
                     clone.id = ''
-                    onAddRow(clone, [])
+                    void Promise.resolve().then(() => onAddRow(clone, [])).catch((error: unknown) => {
+                      logger.error('Could not duplicate field reading:', { error })
+                    })
                   }}
-                  onDelete={onRemoveRow}
-                  onEdit={() => {}}
+                  onReject={(id) => { setRejectTarget(id); setRejectReason(''); setRejectError('') }}
+                  onEdit={() => { setEditingRow(row); setShowForm(true) }}
+                  isRejected={row.rejected === true}
                 >
                 <div
-                  className="relative bg-[var(--bg-card)] rounded-xl border border-[var(--border-color)] hover:border-[color-mix(in_srgb,var(--accent)_30%,transparent)] transition-all overflow-hidden"
+                  className={[
+                    'relative bg-[var(--bg-card)] rounded-xl border transition-all overflow-hidden',
+                    row.rejected ? 'border-amber-500/40 opacity-75' : 'border-[var(--border-color)] hover:border-[color-mix(in_srgb,var(--accent)_30%,transparent)]',
+                  ].join(' ')}
                 >
                   <div className="flex items-stretch">
                     {/* Card body */}
-                    <div className="flex-1 p-3.5">
+                    <div className={`flex-1 p-3.5 ${row.rejected ? 'line-through decoration-amber-400/70' : ''}`}>
                       <div className="flex items-center justify-between mb-2">
                         <span className="text-xs font-semibold text-[var(--text-muted)]">
                           #{String(idx + 1).padStart(2, '0')}
                         </span>
                         <span className="text-[10px] text-[var(--text-muted)] font-mono">
-                          {row._timestamp ? new Date(row._timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                          {row._timestamp ? new Date(String(row._timestamp)).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
                         </span>
                       </div>
                       <div className="grid grid-cols-2 gap-x-3 gap-y-2">
@@ -647,11 +672,21 @@ export function MobileFieldbookShell({
                       </div>
                       {row.remarks && (
                         <p className="mt-2 text-xs text-[var(--text-secondary)] italic line-clamp-2">
-                          “{row.remarks}”
+                          {row.remarks}
                         </p>
+                      )}
+                      {row.rejected && (
+                        <div className="mt-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-300 no-underline">
+                          Rejected — {row.rejectedReason || 'reason not recorded'}
+                        </div>
                       )}
                     </div>
 
+                    {row.rejected ? (
+                      <button type="button" onClick={() => onRestoreRow(row.id)} aria-label={`Restore reading ${row.station || row.pointId}`} className="min-h-12 min-w-12 px-3 text-xs font-semibold text-amber-400">Restore</button>
+                    ) : (
+                      <button type="button" onClick={() => { setEditingRow(row); setShowForm(true) }} aria-label={`Edit reading ${row.station || row.pointId}`} className="min-h-12 min-w-12 px-3 text-xs font-semibold text-[var(--accent)]">Edit</button>
+                    )}
                     {/* Hint nudge */}
                     <div className="flex flex-col items-center justify-center w-6 bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)]">
                       <span className="text-[8px] text-[var(--text-muted)] [writing-mode:vertical-lr] opacity-40">swipe</span>
@@ -663,118 +698,67 @@ export function MobileFieldbookShell({
           </div>
         )}
 
-        {/* Calculations & Precision Panel */}
-        {computed && (
-          <div className="mt-4 mb-4 bg-[var(--bg-card)] rounded-xl border border-[var(--border-color)] overflow-hidden shadow-sm">
-            <button
-              onClick={() => setResultsOpen(!resultsOpen)}
-              className="w-full flex items-center justify-between px-4 py-3 bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] text-sm font-semibold text-[var(--text-primary)]"
-            >
-              <span className="flex items-center gap-2">
-                <Calculator className="w-4 h-4 text-[var(--accent)]" />
-                Precision & Closure Checks
-              </span>
-              {resultsOpen ? <ChevronUp className="w-4 h-4 text-[var(--text-muted)]" /> : <ChevronDown className="w-4 h-4 text-[var(--text-muted)]" />}
-            </button>
-
-            {resultsOpen && (
-              <div className="p-4 border-t border-[var(--border-color)] space-y-3 bg-[color-mix(in_srgb,var(--bg-secondary)_25%,transparent)]">
-                {!computed.ok ? (
-                  <div className="p-3 bg-red-950/20 border border-red-500/30 rounded-lg text-xs text-red-300 space-y-1">
-                    <div className="font-semibold text-red-400"><AlertTriangle className="w-3.5 h-3.5 inline shrink-0" /> Calculation Errors:</div>
-                    {(computed.errors ?? []).map((e: string, i: number) => (
-                      <div key={`item-${i}`} className="list-item ml-3">{e}</div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {surveyType === 'leveling' && (
-                      <div className="grid grid-cols-2 gap-2 text-xs">
-                        <div className="col-span-2 p-2.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-                          <div className="text-[10px] text-[var(--text-muted)] uppercase font-semibold">Arithmetic Check</div>
-                          <div className={`font-mono text-sm font-bold ${(computed.calc?.arithmeticCheck ?? false) ? 'text-green-400' : 'text-red-400'}`}>
-                            {(computed.calc?.arithmeticCheck ?? false) ? 'PASS' : 'FAIL'}
-                          </div>
-                        </div>
-                        <div className="p-2.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-                          <div className="text-[10px] text-[var(--text-muted)] uppercase font-semibold">Misclosure</div>
-                          <div className="font-mono text-sm text-[var(--text-primary)]">{Number(computed.calc?.misclosure ?? 0).toFixed(4)} m</div>
-                        </div>
-                        <div className="p-2.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-                          <div className="text-[10px] text-[var(--text-muted)] uppercase font-semibold">Allowable</div>
-                          <div className="font-mono text-sm text-[var(--text-primary)]">±{Number(computed.calc?.allowableMisclosure ?? 0).toFixed(4)} m</div>
-                        </div>
-                      </div>
-                    )}
-
-                    {surveyType === 'traverse' && (
-                      <>
-                        {computed.mode === 'open' ? (
-                          <div className="p-3 bg-yellow-950/20 border border-yellow-500/30 rounded-lg text-xs text-yellow-350">
-                            <AlertTriangle className="w-3.5 h-3.5 inline shrink-0" /> Open Traverse: No closing coordinate check. Prohibited for legal land boundary surveys under Reg 67.
-                          </div>
-                        ) : (
-                          <div className="grid grid-cols-2 gap-2 text-xs">
-                            <div className="p-2.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-                              <div className="text-[10px] text-[var(--text-muted)] uppercase font-semibold">Linear Error</div>
-                              <div className="font-mono text-sm text-[var(--text-primary)]">{Number(computed.adjusted?.linearError ?? 0).toFixed(4)} m</div>
-                            </div>
-                            <div className="p-2.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-                              <div className="text-[10px] text-[var(--text-muted)] uppercase font-semibold">Precision Ratio</div>
-                              <div className="font-mono text-sm text-[var(--accent)] font-bold">
-                                1 : {Math.max(1, Math.round(Number(computed.adjusted?.totalDistance ?? 0) / Math.max(1e-12, Number(computed.adjusted?.linearError ?? 0)))).toLocaleString()}
-                              </div>
-                            </div>
-                            <div className="p-2.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-                              <div className="text-[10px] text-[var(--text-muted)] uppercase font-semibold">Closing Error E</div>
-                              <div className="font-mono text-xs text-[var(--text-primary)]">{Number(computed.adjusted?.closingErrorE ?? 0).toFixed(4)} m</div>
-                            </div>
-                            <div className="p-2.5 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-                              <div className="text-[10px] text-[var(--text-muted)] uppercase font-semibold">Closing Error N</div>
-                              <div className="font-mono text-xs text-[var(--text-primary)]">{Number(computed.adjusted?.closingErrorN ?? 0).toFixed(4)} m</div>
-                            </div>
-                          </div>
-                        )}
-                      </>
-                    )}
-
-                    {(surveyType === 'control') && (
-                      <div className="p-3 bg-emerald-950/20 border border-emerald-500/30 rounded-lg text-xs text-emerald-300">
-                         All {rows.length} points calculated successfully via 3D polar computations.
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
-      {/* ─── Floating Action Button (above measurement capture bar) ─── */}
-      <button
-        onClick={() => setShowForm(true)}
-        className="fixed bottom-24 right-5 z-40 grid place-items-center w-14 h-14 rounded-full bg-gradient-to-br from-[var(--accent)] to-[var(--accent-dim)] text-black shadow-2xl shadow-[color-mix(in_srgb,var(--accent)_40%,transparent)] active:scale-95 transition-all"
-        aria-label={`Add ${TYPE_LABELS[surveyType].label} reading`}
-      >
-        <Plus className="w-6 h-6" strokeWidth={2.5} />
-        <span className="sr-only">Add reading</span>
-      </button>
+      {/* Reject-with-reason dialog. The observation is never deleted. */}
+      {rejectTarget && (
+        <div className="fixed inset-0 z-[75] flex items-end bg-black/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Reject observation">
+          <div className="w-full rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4">
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">Reject this observation?</h2>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+              It stays in the book, struck through, is excluded from computation, and the rejection is recorded in the audit trail.
+            </p>
+            <label className="mt-3 block text-xs font-medium text-[var(--text-secondary)]">
+              Reason (required)
+              <textarea
+                value={rejectReason}
+                onChange={(event) => { setRejectReason(event.target.value); setRejectError('') }}
+                rows={2}
+                className="mt-1 block min-h-11 w-full rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 py-2 text-base text-[var(--text-primary)]"
+              />
+            </label>
+            {rejectError && <p role="alert" className="mt-1 text-xs text-red-400">{rejectError}</p>}
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                className="flex-1 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-2.5 text-sm font-semibold text-amber-300"
+                onClick={() => {
+                  const reason = rejectReason.trim()
+                  if (!reason) { setRejectError('Enter the reason for rejecting this observation.'); return }
+                  onRejectRow(rejectTarget, reason)
+                  setRejectTarget(null)
+                  setRejectReason('')
+                }}
+              >
+                Reject observation
+              </button>
+              <button
+                type="button"
+                className="flex-1 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 py-2.5 text-sm font-semibold text-[var(--text-secondary)]"
+                onClick={() => { setRejectTarget(null); setRejectReason(''); setRejectError('') }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showForm && (
         <UniversalMobileObservationForm
+          initialValues={editingValues}
           surveyType={surveyType}
           stationName={stationName}
           lastStation={lastStation}
           online={online}
           unsyncedCount={unsyncedCount}
           onPullInstrumentReading={onPullInstrumentReading}
-          onAdd={(row, photos) => {
-            onAddRow({ ...row, _timestamp: new Date().toISOString() }, photos)
+          onAdd={async (row, photos) => {
+            await onAddRow({ ...row, _timestamp: new Date().toISOString() }, photos)
           }}
-          onClose={() => setShowForm(false)}
+          onClose={() => { setShowForm(false); setEditingRow(undefined) }}
         />
       )}
-    </div>
+    </section>
   )
 }

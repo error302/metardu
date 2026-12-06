@@ -14,7 +14,34 @@ const config: Config = {
   ],
   theme: {
         extend: {
+                // Match inherited text and every font utility, including responsive
+                // variants. The local font stylesheet owns the family stacks.
+                fontFamily: {
+                        sans: ['var(--font-sans)'],
+                        display: ['var(--font-display)'],
+                        serif: ['var(--font-display)'],
+                        mono: ['var(--font-mono)'],
+                },
                 colors: {
+                        surface: {
+                                base: 'var(--surface-base)',
+                                raised: 'var(--surface-raised)',
+                                overlay: 'var(--surface-overlay)',
+                        },
+                        ink: {
+                                DEFAULT: 'var(--ink)',
+                                secondary: 'var(--ink-secondary)',
+                                muted: 'var(--ink-muted)',
+                        },
+                        brand: {
+                                DEFAULT: 'var(--brand)',
+                                hover: 'var(--brand-hover)',
+                                subtle: 'var(--brand-subtle)',
+                        },
+                        survey: {
+                                DEFAULT: 'var(--survey)',
+                                subtle: 'var(--survey-subtle)',
+                        },
                         background: 'hsl(var(--shadcn-background))',
                         foreground: 'hsl(var(--shadcn-foreground))',
                         card: {

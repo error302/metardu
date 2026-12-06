@@ -4,9 +4,18 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { apiHandler } from '@/lib/apiHandler'
 import { db } from '@/lib/db'
-import { checkProjectAccess } from '@/lib/security/projectAccess'
-import { can, effectiveRole, PROJECT_ROLES } from '@/lib/security/projectPermissions'
+import { canAccessProject } from '@/lib/auth/rbac'
+import {
+  canManageMembers,
+  isProjectMemberRole,
+  PROJECT_MEMBER_ROLES,
+} from '@/lib/security/projectPermissions'
 import { appendAuditEntry } from '@/lib/audit/auditLog'
+
+interface ProjectScopeRow {
+  user_id: string
+  organization_id: string | null
+}
 
 interface OwnerRow {
   owner_id: string
@@ -25,40 +34,58 @@ interface MemberRow {
 
 const inviteSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
-  role: z.enum(PROJECT_ROLES),
+  role: z.enum(PROJECT_MEMBER_ROLES),
 })
 
 const roleChangeSchema = z.object({
   userId: z.string().uuid(),
-  role: z.enum(PROJECT_ROLES),
+  role: z.enum(PROJECT_MEMBER_ROLES),
 })
+
+async function loadScope(projectId: string) {
+  const { rows } = await db.query<ProjectScopeRow>(
+    'SELECT user_id, organization_id FROM projects WHERE id = $1 LIMIT 1',
+    [projectId],
+  )
+  return rows[0] ?? null
+}
+
+function manageContext(access: string | null, scope: ProjectScopeRow | null, userId: string) {
+  return {
+    allowed: canManageMembers(access, {
+      isProjectOwner: scope?.user_id === userId,
+      isOrganizationProject: Boolean(scope?.organization_id),
+    }),
+  }
+}
 
 /**
  * GET /api/projects/[id]/members
- * Owner and every invited member may list the project's members. Callers with
- * no access get the same 404 as every other project route (no existence leak).
+ * Any recognized project reader may list members. Callers with no access
+ * are rejected before any membership data is read (same gate as workflow).
  */
 export const GET = apiHandler({ auth: true, rateLimit: { max: 60, windowMs: 60000 } }, async (_req, ctx) => {
   const { id } = ctx.params
 
-  const access = await checkProjectAccess(ctx.userId, id)
-  if (!access.allowed) {
+  const access = await canAccessProject(ctx.userId, id)
+  if (!access) {
     return NextResponse.json({ error: 'Project not found' }, { status: 404 })
   }
+  const scope = await loadScope(id)
 
   const [ownerRes, membersRes] = await Promise.all([
     db.query<OwnerRow>(
-      `SELECT p.user_id AS owner_id, u.name AS owner_name, u.email AS owner_email
-         FROM projects p JOIN users u ON u.id = p.user_id
+      `SELECT p.user_id AS owner_id, u.full_name AS owner_name, u.email AS owner_email
+         FROM projects p LEFT JOIN users u ON u.id = p.user_id
         WHERE p.id = $1`,
-      [id]
+      [id],
     ),
     db.query<MemberRow>(
-      `SELECT pm.id, pm.user_id, pm.role, pm.created_at, u.name, u.email
-         FROM project_members pm JOIN users u ON u.id = pm.user_id
+      `SELECT pm.id, pm.user_id, pm.role, pm.created_at, u.full_name AS name, u.email
+         FROM project_members pm LEFT JOIN users u ON u.id = pm.user_id
         WHERE pm.project_id = $1
         ORDER BY pm.created_at ASC`,
-      [id]
+      [id],
     ),
   ])
 
@@ -75,40 +102,47 @@ export const GET = apiHandler({ auth: true, rateLimit: { max: 60, windowMs: 6000
         role: m.role,
         addedAt: m.created_at,
       })),
-      // The caller's own authority, resolved centrally — the sharing panel
-      // renders its controls from this instead of re-deriving roles.
-      callerRole: effectiveRole(access),
+      // Resolved centrally so the sharing panel renders controls from the
+      // same policy the mutations enforce.
+      callerRole: access,
+      canManage: manageContext(access, scope, ctx.userId).allowed,
     },
   })
 })
 
 /**
  * POST /api/projects/[id]/members — invite a member.
- * Body: { email, role }. Only owner or member admins.
+ * Body: { email, role }. Personal projects: owner only (DB RLS).
+ * Org projects: owner, org_admin, project_manager.
  */
 export const POST = apiHandler({ auth: true, rateLimit: { max: 20, windowMs: 60000 }, schema: inviteSchema }, async (_req, ctx) => {
   const { id } = ctx.params
   const body = ctx.body as z.infer<typeof inviteSchema>
 
-  const access = await checkProjectAccess(ctx.userId, id)
-  const role = effectiveRole(access)
-  if (!access.allowed || !can(role, 'members.manage')) {
-    return NextResponse.json({ error: 'Only the project owner or admins can manage members' }, { status: 403 })
+  const access = await canAccessProject(ctx.userId, id)
+  const scope = access ? await loadScope(id) : null
+  if (!access || !manageContext(access, scope, ctx.userId).allowed) {
+    return NextResponse.json({ error: 'Only the project owner or project managers can manage members' }, { status: 403 })
   }
 
-  // Owner by definition already has full access — a "membership" row for them
-  // would be a shadow duplicate of ownership.
-  const target = await db.query<{ id: string; email: string; name: string | null }>(
-    'SELECT id, email, name FROM users WHERE lower(email) = $1 LIMIT 1',
-    [body.email]
+  const target = await db.query<{ id: string; email: string; full_name: string | null }>(
+    'SELECT id, email, full_name FROM users WHERE lower(email) = $1 LIMIT 1',
+    [body.email],
   )
   if (target.rows.length === 0) {
     return NextResponse.json({ error: 'No METARDU account uses that email yet' }, { status: 404 })
   }
   const user = target.rows[0]
-  const ownerRes = await db.query<{ user_id: string }>('SELECT user_id FROM projects WHERE id = $1', [id])
-  if (ownerRes.rows[0]?.user_id === user.id) {
+  if (scope?.user_id === user.id) {
     return NextResponse.json({ error: 'That account already owns this project' }, { status: 409 })
+  }
+
+  const existing = await db.query<{ id: string }>(
+    'SELECT id FROM project_members WHERE project_id = $1 AND user_id = $2 LIMIT 1',
+    [id, user.id],
+  )
+  if (existing.rows.length > 0) {
+    return NextResponse.json({ error: 'That account is already a member of this project' }, { status: 409 })
   }
 
   const inserted = await db.query<{ id: string }>(
@@ -116,7 +150,7 @@ export const POST = apiHandler({ auth: true, rateLimit: { max: 20, windowMs: 600
      VALUES ($1, $2, $3)
      ON CONFLICT (project_id, user_id) DO NOTHING
      RETURNING id`,
-    [id, user.id, body.role]
+    [id, user.id, body.role],
   )
   if (inserted.rows.length === 0) {
     return NextResponse.json({ error: 'That account is already a member of this project' }, { status: 409 })
@@ -133,7 +167,10 @@ export const POST = apiHandler({ auth: true, rateLimit: { max: 20, windowMs: 600
     payload: { metadata: { memberAction: 'invite', targetUserId: user.id, targetEmail: user.email, role: body.role } },
   }).catch(() => undefined)
 
-  return NextResponse.json({ data: { id: inserted.rows[0].id, userId: user.id, email: user.email, role: body.role } }, { status: 201 })
+  return NextResponse.json(
+    { data: { id: inserted.rows[0].id, userId: user.id, email: user.email, name: user.full_name, role: body.role } },
+    { status: 201 },
+  )
 })
 
 /**
@@ -143,18 +180,21 @@ export const POST = apiHandler({ auth: true, rateLimit: { max: 20, windowMs: 600
 export const PATCH = apiHandler({ auth: true, rateLimit: { max: 20, windowMs: 60000 }, schema: roleChangeSchema }, async (_req, ctx) => {
   const { id } = ctx.params
   const body = ctx.body as z.infer<typeof roleChangeSchema>
+  if (!isProjectMemberRole(body.role)) {
+    return NextResponse.json({ error: 'Unknown member role' }, { status: 400 })
+  }
 
-  const access = await checkProjectAccess(ctx.userId, id)
-  const role = effectiveRole(access)
-  if (!access.allowed || !can(role, 'members.manage')) {
-    return NextResponse.json({ error: 'Only the project owner or admins can manage members' }, { status: 403 })
+  const access = await canAccessProject(ctx.userId, id)
+  const scope = access ? await loadScope(id) : null
+  if (!access || !manageContext(access, scope, ctx.userId).allowed) {
+    return NextResponse.json({ error: 'Only the project owner or project managers can manage members' }, { status: 403 })
   }
 
   const updated = await db.query<{ id: string }>(
     `UPDATE project_members SET role = $3
       WHERE project_id = $1 AND user_id = $2
       RETURNING id`,
-    [id, body.userId, body.role]
+    [id, body.userId, body.role],
   )
   if (updated.rows.length === 0) {
     return NextResponse.json({ error: 'That account is not a member of this project' }, { status: 404 })
@@ -182,17 +222,17 @@ export const DELETE = apiHandler({ auth: true, rateLimit: { max: 20, windowMs: 6
     return NextResponse.json({ error: 'userId query parameter is required' }, { status: 400 })
   }
 
-  const access = await checkProjectAccess(ctx.userId, id)
-  const role = effectiveRole(access)
-  if (!access.allowed || !can(role, 'members.manage')) {
-    return NextResponse.json({ error: 'Only the project owner or admins can manage members' }, { status: 403 })
+  const access = await canAccessProject(ctx.userId, id)
+  const scope = access ? await loadScope(id) : null
+  if (!access || !manageContext(access, scope, ctx.userId).allowed) {
+    return NextResponse.json({ error: 'Only the project owner or project managers can manage members' }, { status: 403 })
   }
 
   const removed = await db.query<{ id: string; user_id: string; role: string }>(
     `DELETE FROM project_members
       WHERE project_id = $1 AND user_id = $2
       RETURNING id, user_id, role`,
-    [id, targetUserId]
+    [id, targetUserId],
   )
   if (removed.rows.length === 0) {
     return NextResponse.json({ error: 'That account is not a member of this project' }, { status: 404 })

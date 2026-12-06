@@ -33,9 +33,27 @@ test.describe('Entry & Navigation', () => {
     expect(response?.status()).not.toBe(404)
   })
 
-  test('can navigate to community page', async ({ page }) => {
-    const response = await page.goto('/community')
-    expect(response?.status()).not.toBe(404)
+  test('public navigation opens Marketplace', async ({ page }) => {
+    test.setTimeout(90_000)
+    await page.goto('/demo')
+    const marketplace = page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('link', { name: 'Marketplace' })
+    await expect(marketplace).toBeVisible()
+    await marketplace.click()
+    await expect(page).toHaveURL(/\/marketplace(?:\?|$)/, { timeout: 45_000 })
+  })
+
+  test('tablet public menu keeps Marketplace available', async ({ page }) => {
+    test.setTimeout(90_000)
+    await page.setViewportSize({ width: 1000, height: 768 })
+    await page.goto('/demo')
+    const navigation = page.getByRole('navigation', { name: 'Primary navigation' })
+    const menu = navigation.getByRole('button', { name: 'Open menu' })
+    await expect(menu).toBeVisible()
+    await menu.click()
+    const marketplace = navigation.getByRole('link', { name: 'Marketplace' })
+    await expect(marketplace).toBeVisible()
+    await marketplace.click()
+    await expect(page).toHaveURL(/\/marketplace(?:\?|$)/, { timeout: 45_000 })
   })
 
   test('can navigate to pricing page', async ({ page }) => {
@@ -138,7 +156,7 @@ test.describe('404 Page & SEO', () => {
   test('homepage has description meta', async ({ page }) => {
     await page.goto('/')
     const description = page.locator('meta[name="description"]')
-    await expect(description).toHaveAttribute('content', /surveying/i)
+    await expect(description).toHaveAttribute('content', /survey project workspace/i)
   })
 
   test('homepage has theme-color meta', async ({ page }) => {

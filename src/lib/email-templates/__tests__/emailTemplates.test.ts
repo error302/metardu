@@ -13,13 +13,20 @@
  */
 
 import { describe, expect, it } from '@jest/globals'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import {
   EMAIL_TEMPLATES,
   passwordResetEmail,
+  passwordChangedEmail,
   paymentFailedEmail,
   paymentReceiptEmail,
   projectSharedEmail,
   securityAlertEmail,
+  emailVerificationEmail,
+  organizationInviteEmail,
+  paymentReviewReceivedEmail,
+  planReminderEmail,
   trialEndingEmail,
   trialExpiringEmail,
   weeklyDigestEmail,
@@ -34,6 +41,13 @@ const PAYLOAD = '"><script>alert(1)</script><img src=x onerror=alert(2)>'
  * formatter's catch-and-return-raw fallback path (which must still be escaped
  * by the caller). Carries the payload so any leak is caught.
  */
+describe('branded email logo asset', () => {
+  it('ships a PNG at the public path used by the email shell', () => {
+    const logo = readFileSync(resolve(process.cwd(), 'public/metardu-email-mark.png'))
+    expect(Array.from(logo.subarray(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10])
+  })
+})
+
 const BAD_DATE = PAYLOAD
 const TO = 'recipient@example.com'
 
@@ -41,6 +55,7 @@ interface RenderedEmail {
   subject: string
   html: string
   text: string
+  headers?: Record<string, string>
 }
 
 /**
@@ -55,6 +70,7 @@ const RENDERERS: Record<EmailTemplateName, () => RenderedEmail> = {
     trialExpiringEmail.render({ to: TO, name: PAYLOAD, trialEndsAt: BAD_DATE, planPriceNote: PAYLOAD }),
   passwordReset: () =>
     passwordResetEmail.render({ to: TO, name: PAYLOAD, resetToken: PAYLOAD, expiresAt: BAD_DATE }),
+  passwordChanged: () => passwordChangedEmail.render({ to: TO, name: PAYLOAD }),
   paymentReceipt: () =>
     paymentReceiptEmail.render({
       to: TO,
@@ -110,9 +126,56 @@ const RENDERERS: Record<EmailTemplateName, () => RenderedEmail> = {
         { name: PAYLOAD, status: 'active', newObservations: 5, projectUrl: PAYLOAD },
       ],
     }),
+  emailVerification: () =>
+    emailVerificationEmail.render({
+      to: TO,
+      name: PAYLOAD,
+      verifyUrl: 'https://metardu.space/email/verify?token=test-token',
+    }),
+  organizationInvite: () =>
+    organizationInviteEmail.render({
+      to: TO,
+      organizationName: PAYLOAD,
+      role: PAYLOAD,
+      inviteUrl: 'https://metardu.space/organization/invitations/accept#token=test-token',
+    }),
+  paymentReviewReceived: () =>
+    paymentReviewReceivedEmail.render({
+      to: TO,
+      name: PAYLOAD,
+      planName: PAYLOAD,
+      amount: 500,
+      seatCount: 2,
+      transactionId: PAYLOAD,
+      tillNumber: PAYLOAD,
+      submittedAt: BAD_DATE,
+    }),
+  planReminder: () => planReminderEmail.render({
+    to: TO,
+    name: PAYLOAD,
+    unsubscribeUrl: 'https://metardu.space/api/email/marketing-unsubscribe?token=signed-token',
+  }),
 }
 
 const TEMPLATE_NAMES = Object.keys(RENDERERS) as EmailTemplateName[]
+
+describe('payment failure messaging', () => {
+  it('explains possible access interruption without claiming every provider pauses immediately', () => {
+    const rendered = paymentFailedEmail.render({
+      to: TO,
+      name: 'METARDU Member',
+      planName: 'Team',
+      amount: 35,
+      currency: 'USD',
+      failureReason: 'PayPal reported a failed subscription payment.',
+    })
+
+    expect(rendered.html).toContain('Paid feature access follows your subscription status and current billing period')
+    expect(rendered.text).toContain('Paid feature access follows your subscription status and current billing period')
+    expect(rendered.html).not.toContain('Your subscription is paused')
+    expect(rendered.text).not.toContain('Your subscription is paused')
+  })
+})
 
 const VOID_ELEMENTS = new Set([
   'area',
@@ -181,6 +244,21 @@ describe('email template registry', () => {
       expect(validateHtml(html)).toEqual([])
     })
 
+    it(`${name} has the branded, accessible email shell`, () => {
+      const { html } = RENDERERS[name]()
+      expect(html).toContain('<html lang="en" dir="ltr">')
+      expect(html).toContain('alt="" role="presentation"')
+      expect(html).toContain('src="cid:metardu-email-mark"')
+      expect(html).toContain('href="https://metardu.space/docs/privacy"')
+      expect(html).not.toContain('data:image/png;base64')
+      expect(html.match(/<h1\b/g)).toHaveLength(1)
+      if (name === 'weeklyDigest') {
+        expect(html).toContain('Manage notifications')
+      } else {
+        expect(html).not.toContain('Manage notifications')
+      }
+    })
+
     it(`${name} escapes user-supplied HTML`, () => {
       const { html } = RENDERERS[name]()
       // The raw payload must never survive into the HTML output (note: `=` is
@@ -197,6 +275,7 @@ describe('email template registry', () => {
       expect(doc.querySelectorAll('script').length).toBe(0)
       expect(doc.querySelectorAll('[onerror]').length).toBe(0)
       expect(doc.querySelectorAll('img[src="x"]').length).toBe(0)
+      expect(doc.querySelectorAll('p table').length).toBe(0)
     })
   }
 })

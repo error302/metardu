@@ -1,66 +1,81 @@
-import { can, effectiveRole, isProjectRole, PROJECT_ROLES } from '../projectPermissions'
+import {
+  canAdvanceWorkflow,
+  canManageMembers,
+  canReadProject,
+  isProjectMemberRole,
+  PROJECT_MEMBER_ROLES,
+} from '../projectPermissions'
 
 describe('projectPermissions', () => {
-  describe('isProjectRole', () => {
-    it.each(PROJECT_ROLES)('accepts the defined role %s', (role) => {
-      expect(isProjectRole(role)).toBe(true)
+  describe('isProjectMemberRole', () => {
+    it.each(PROJECT_MEMBER_ROLES)('accepts grantable member role %s', (role) => {
+      expect(isProjectMemberRole(role)).toBe(true)
     })
 
-    it.each(['', 'Owner', 'OWNER', 'super_admin', 'user', 'viewer ', null, undefined, 42])(
-      'rejects %p',
+    it.each(['owner', 'org_admin', 'super_admin', 'editor', 'admin', '', 'VIEWER', null, undefined, 3])(
+      'rejects %p (not grantable to a project member)',
       (role) => {
-        expect(isProjectRole(role)).toBe(false)
+        expect(isProjectMemberRole(role)).toBe(false)
       },
     )
   })
 
-  describe('can(role, action) — table driven', () => {
-    const actions = [
-      'project.read',
-      'project.write',
-      'workflow.advance',
-      'observation.capture',
-      'members.manage',
-    ] as const
-
-    // The expected matrix: rows = roles in rank order, columns = actions.
-    const matrix: Record<string, Record<string, boolean>> = {
-      viewer: { 'project.read': true, 'project.write': false, 'workflow.advance': false, 'observation.capture': false, 'members.manage': false },
-      editor: { 'project.read': true, 'project.write': true, 'workflow.advance': true, 'observation.capture': false, 'members.manage': false },
-      surveyor: { 'project.read': true, 'project.write': true, 'workflow.advance': true, 'observation.capture': true, 'members.manage': false },
-      admin: { 'project.read': true, 'project.write': true, 'workflow.advance': true, 'observation.capture': true, 'members.manage': true },
-    }
-
-    it.each(PROJECT_ROLES)('grants exactly the matrix row for %s', (role) => {
-      for (const action of actions) {
-        expect(can(role, action)).toBe(matrix[role][action])
-      }
-    })
-
-    it.each(['', 'owner', 'super_admin', 'user', null, undefined, 7])(
-      'fails closed for unknown role %p on every action',
+  describe('canReadProject', () => {
+    it.each(['owner', 'super_admin', 'org_admin', 'project_manager', 'surveyor', 'viewer'])(
+      'allows recognized access role %s',
       (role) => {
-        for (const action of actions) {
-          expect(can(role, action)).toBe(false)
-        }
+        expect(canReadProject(role)).toBe(true)
       },
     )
+
+    it.each([null, undefined, '', 'editor', 'admin', 'user'])('fails closed for %p', (role) => {
+      expect(canReadProject(role)).toBe(false)
+    })
   })
 
-  describe('effectiveRole', () => {
-    it('owners hold full authority regardless of any stale membership row', () => {
-      expect(effectiveRole({ isOwner: true, memberRole: null })).toBe('admin')
-      expect(effectiveRole({ isOwner: true, memberRole: 'viewer' })).toBe('admin')
+  describe('canAdvanceWorkflow', () => {
+    it.each(['owner', 'super_admin', 'org_admin', 'project_manager', 'surveyor'])(
+      'allows editing role %s',
+      (role) => {
+        expect(canAdvanceWorkflow(role)).toBe(true)
+      },
+    )
+
+    it('blocks viewers and unknown roles', () => {
+      expect(canAdvanceWorkflow('viewer')).toBe(false)
+      expect(canAdvanceWorkflow(null)).toBe(false)
+      expect(canAdvanceWorkflow('editor')).toBe(false)
+    })
+  })
+
+  describe('canManageMembers', () => {
+    const personal = { isProjectOwner: false, isOrganizationProject: false }
+    const personalOwner = { isProjectOwner: true, isOrganizationProject: false }
+    const org = { isProjectOwner: false, isOrganizationProject: true }
+
+    it('personal projects: only the owner manages members (matches DB RLS)', () => {
+      expect(canManageMembers('owner', personalOwner)).toBe(true)
+      expect(canManageMembers('project_manager', personal)).toBe(false)
+      expect(canManageMembers('surveyor', personal)).toBe(false)
+      expect(canManageMembers('viewer', personal)).toBe(false)
     })
 
-    it.each(PROJECT_ROLES)('members contribute exactly their granted role (%s)', (role) => {
-      expect(effectiveRole({ isOwner: false, memberRole: role })).toBe(role)
+    it('org projects: current org_admin, project_manager and super_admin roles manage', () => {
+      expect(canManageMembers('org_admin', { isProjectOwner: true, isOrganizationProject: true })).toBe(true)
+      expect(canManageMembers('org_admin', org)).toBe(true)
+      expect(canManageMembers('project_manager', org)).toBe(true)
+      expect(canManageMembers('super_admin', org)).toBe(true)
+      expect(canManageMembers('surveyor', org)).toBe(false)
+      expect(canManageMembers('viewer', org)).toBe(false)
+      expect(canManageMembers(null, org)).toBe(false)
     })
 
-    it('fails closed on garbage or missing member roles', () => {
-      expect(effectiveRole({ isOwner: false, memberRole: null })).toBeNull()
-      expect(effectiveRole({ isOwner: false, memberRole: 'owner' })).toBeNull()
-      expect(effectiveRole({ isOwner: false, memberRole: 'DROP TABLE' })).toBeNull()
+    it('a demoted firm creator does not retain member management through projects.user_id', () => {
+      const originalCreator = { isProjectOwner: true, isOrganizationProject: true }
+      expect(canManageMembers('surveyor', originalCreator)).toBe(false)
+      expect(canManageMembers('viewer', originalCreator)).toBe(false)
+      expect(canManageMembers(null, originalCreator)).toBe(false)
+      expect(canManageMembers('org_admin', originalCreator)).toBe(true)
     })
   })
 })

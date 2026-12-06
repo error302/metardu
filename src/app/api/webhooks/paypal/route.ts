@@ -9,20 +9,26 @@ export const dynamic = 'force-dynamic'
  * To activate:
  * 1. Go to PayPal Developer → My Apps & Sandboxes → Webhooks
  * 2. Add this URL: https://metardu.space/api/webhooks/paypal
- * 3. Subscribe to: CHECKOUT.ORDER.APPROVED, PAYMENT.CAPTURE.COMPLETED,
- *    BILLING.SUBSCRIPTION.ACTIVATED, BILLING.SUBSCRIPTION.CANCELLED
+ * 3. Subscribe to the handled events, including PAYMENT.SALE.COMPLETED,
+ *    BILLING.SUBSCRIPTION.ACTIVATED, BILLING.SUBSCRIPTION.CANCELLED,
+ *    BILLING.SUBSCRIPTION.EXPIRED, BILLING.SUBSCRIPTION.SUSPENDED, and
+ *    BILLING.SUBSCRIPTION.PAYMENT.FAILED
  * 4. Set PAYPAL_WEBHOOK_ID in your .env
  */
 
 import { NextRequest, NextResponse } from 'next/server'
 import { getPayPalService } from '@/lib/payments/paypal'
 import { sendTemplatedEmail } from '@/lib/email-templates'
-import { db } from '@/lib/db'
+import { db, setCurrentRlsServiceRole, setCurrentUserId, setRlsContext } from '@/lib/db'
 import { createVerify, createPublicKey } from 'crypto'
 import { crc32 } from 'zlib'
 import { logger } from '@/lib/logger'
+import { getPlan } from '@/lib/subscription/catalog'
+import { seatCountFromPaymentMetadata } from '@/lib/subscription/seatSelection'
 
 interface PayPalWebhookEvent {
+  id?: string
+  create_time?: string
   event_type: string
   resource?: {
     id?: string
@@ -31,6 +37,13 @@ interface PayPalWebhookEvent {
       related_ids?: { order_id?: string }
     }
     amount?: { value?: string; currency_code?: string }
+    create_time?: string
+    billing_info?: {
+      last_failed_payment?: {
+        amount?: { value?: string; currency_code?: string }
+        time?: string
+      }
+    }
   }
 }
 
@@ -48,10 +61,31 @@ interface PaymentHistoryRow {
   user_id: string
   plan_id: string
   status?: string
+  currency?: string | null
+  metadata?: unknown
 }
 
 interface UserSubscriptionRow {
   id: string
+}
+
+interface PayPalSubscriptionPaymentRow {
+  user_id: string
+  plan_id: string | null
+  amount: number | string | null
+  currency: string | null
+  current_period_start: string | Date | null
+  current_period_end: string | Date | null
+}
+
+async function establishPaymentOwnerContext(providerKey: string): Promise<string | null> {
+  const ownerResult = await db.query<{ user_id: string | null }>(
+    'SELECT public.metardu_payment_owner_for_provider_key($1) AS user_id',
+    [providerKey],
+  )
+  const userId = ownerResult.rows[0]?.user_id ?? null
+  if (userId) setCurrentUserId(String(userId))
+  return userId
 }
 
 // ── Payment email helpers (fire-and-forget — webhooks must respond fast) ──
@@ -82,6 +116,8 @@ const HANDLED_EVENTS = new Set([
   'PAYMENT.CAPTURE.COMPLETED',
   'PAYMENT.CAPTURE.DENIED',
   'PAYMENT.CAPTURE.REFUNDED',
+  'PAYMENT.SALE.COMPLETED',
+  'BILLING.SUBSCRIPTION.PAYMENT.FAILED',
   'BILLING.SUBSCRIPTION.ACTIVATED',
   'BILLING.SUBSCRIPTION.CANCELLED',
   'BILLING.SUBSCRIPTION.EXPIRED',
@@ -189,6 +225,7 @@ export async function POST(request: NextRequest) {
     if (!HANDLED_EVENTS.has(eventType)) {
       return NextResponse.json({ received: true })
     }
+    setCurrentRlsServiceRole('payment_provider')
 
     // ─── Handle CHECKOUT.ORDER.APPROVED ──────────────────────────────
     // SECURITY/FIX (audit H-02, 2026-08-30): this handler used to look up
@@ -224,6 +261,7 @@ export async function POST(request: NextRequest) {
           // Unknown order (not created by our checkout) or already credited.
           return NextResponse.json({ received: true })
         }
+        setCurrentUserId(String(intent.user_id))
 
         const capture = await paypal.captureOrder(orderId)
         const captureStatus = capture.status?.toLowerCase()
@@ -239,14 +277,15 @@ export async function POST(request: NextRequest) {
         ) {
           const client = await db.getClient()
           try {
-            await client.query('BEGIN')
-            const completeRes = await client.query(
+            await client.query<never>('BEGIN')
+            await setRlsContext(client)
+            const completeRes = await client.query<never>(
               `UPDATE payment_intents SET status = 'completed', updated_at = NOW()
                 WHERE id = $1 AND status <> 'completed'`,
               [intent.id]
             )
             if ((completeRes.rowCount ?? 0) > 0) {
-              await client.query(
+              await client.query<never>(
                 `INSERT INTO payment_history
                    (user_id, amount, currency, payment_method, provider, provider_id,
                     status, transaction_id, metadata)
@@ -270,7 +309,7 @@ export async function POST(request: NextRequest) {
               const periodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
 
               if (existing.length > 0) {
-                await client.query(
+                await client.query<never>(
                   `UPDATE user_subscriptions
                       SET plan_id = $1, status = 'active', payment_method = 'paypal', currency = $2,
                           current_period_start = $3, current_period_end = $4
@@ -278,7 +317,7 @@ export async function POST(request: NextRequest) {
                   [intent.plan_id, intent.currency, now, periodEnd, existing[0].id]
                 )
               } else {
-                await client.query(
+                await client.query<never>(
                   `INSERT INTO user_subscriptions
                      (user_id, plan_id, status, payment_method, currency, current_period_start, current_period_end)
                    VALUES ($1, $2, 'active', 'paypal', $3, $4, $5)`,
@@ -286,9 +325,9 @@ export async function POST(request: NextRequest) {
                 )
               }
             }
-            await client.query('COMMIT')
+            await client.query<never>('COMMIT')
           } catch (txErr) {
-            await client.query('ROLLBACK').catch(() => {})
+            await client.query<never>('ROLLBACK').catch(() => {})
             logger.error('[PayPal Webhook] Credit transaction failed:', { error: txErr })
           } finally {
             client.release()
@@ -319,32 +358,35 @@ export async function POST(request: NextRequest) {
       const orderId = event.resource?.supplementary_data?.related_ids?.order_id
 
       if (orderId) {
+        await establishPaymentOwnerContext(orderId)
         const { rows: payRows } = await db.query<PaymentHistoryRow>(
           'SELECT id, user_id, plan_id, status FROM payment_history WHERE transaction_id = $1 LIMIT 1',
           [orderId]
         )
 
-        if (payRows.length > 0 && payRows[0].status !== 'completed') {
-          await db.query<never>(
-            `UPDATE payment_history SET status = 'completed', transaction_id = $1 WHERE id = $2`,
-            [captureId, payRows[0].id]
-          )
-        }
+        if (payRows.length > 0) {
+          if (payRows[0].status !== 'completed') {
+            await db.query<never>(
+              `UPDATE payment_history SET status = 'completed', transaction_id = $1 WHERE id = $2`,
+              [captureId, payRows[0].id]
+            )
+          }
 
-        // Receipt email (fire-and-forget)
-        const paidUser = await lookupUser(payRows[0].user_id).catch(() => undefined)
-        if (paidUser?.email) {
-          const amount = event.resource?.amount
-          notify('receipt', sendTemplatedEmail('paymentReceipt', {
-            to: paidUser.email,
-            name: paidUser.full_name,
-            planName: planDisplayName(payRows[0].plan_id),
-            amount: Number(amount?.value ?? 0),
-            currency: (amount?.currency_code || 'USD').toUpperCase(),
-            paidAt: new Date().toISOString(),
-            transactionId: captureId || 'N/A',
-            paymentMethod: 'PayPal',
-          }))
+          // Receipt email (fire-and-forget)
+          const paidUser = await lookupUser(payRows[0].user_id).catch(() => undefined)
+          if (paidUser?.email) {
+            const amount = event.resource?.amount
+            notify('receipt', sendTemplatedEmail('paymentReceipt', {
+              to: paidUser.email,
+              name: paidUser.full_name,
+              planName: planDisplayName(payRows[0].plan_id),
+              amount: Number(amount?.value ?? 0),
+              currency: (amount?.currency_code || 'USD').toUpperCase(),
+              paidAt: new Date().toISOString(),
+              transactionId: captureId || 'N/A',
+              paymentMethod: 'PayPal',
+            }))
+          }
         }
       }
     }
@@ -354,6 +396,7 @@ export async function POST(request: NextRequest) {
       const orderId = event.resource?.supplementary_data?.related_ids?.order_id
 
       if (orderId) {
+        await establishPaymentOwnerContext(orderId)
         const { rows: payRows } = await db.query<PaymentHistoryRow>(
           'SELECT id, user_id FROM payment_history WHERE transaction_id = $1 LIMIT 1',
           [orderId]
@@ -386,6 +429,7 @@ export async function POST(request: NextRequest) {
       const orderId = event.resource?.supplementary_data?.related_ids?.order_id
 
       if (orderId) {
+        await establishPaymentOwnerContext(orderId)
         const { rows: payRows } = await db.query<PaymentHistoryRow>(
           'SELECT id, user_id FROM payment_history WHERE transaction_id = $1 LIMIT 1',
           [orderId]
@@ -404,6 +448,7 @@ export async function POST(request: NextRequest) {
     if (['BILLING.SUBSCRIPTION.CANCELLED', 'BILLING.SUBSCRIPTION.EXPIRED', 'BILLING.SUBSCRIPTION.SUSPENDED'].includes(eventType)) {
       const subscriptionId = event.resource?.id
       if (subscriptionId) {
+        await establishPaymentOwnerContext(subscriptionId)
         // Look up user by PayPal subscription ID stored in payment_history
         const { rows: payRows } = await db.query<Pick<PaymentHistoryRow, 'user_id'>>(
           `SELECT ph.user_id FROM payment_history ph WHERE ph.transaction_id = $1 LIMIT 1`,
@@ -427,12 +472,16 @@ export async function POST(request: NextRequest) {
     if (eventType === 'BILLING.SUBSCRIPTION.ACTIVATED') {
       const subscriptionId = event.resource?.id
       if (subscriptionId) {
+        await establishPaymentOwnerContext(subscriptionId)
         const { rows: payRows } = await db.query<PaymentHistoryRow>(
-          'SELECT id, user_id, plan_id FROM payment_history WHERE transaction_id = $1 LIMIT 1',
+          'SELECT id, user_id, plan_id, currency, metadata FROM payment_history WHERE transaction_id = $1 LIMIT 1',
           [subscriptionId]
         )
         if (payRows.length > 0) {
           const pay = payRows[0]
+          const plan = getPlan(pay.plan_id)
+          const seatCount = seatCountFromPaymentMetadata(pay.plan_id, pay.metadata)
+          const extraSeats = plan?.isPerSeat ? Math.max(0, seatCount - plan.includedSeats) : 0
           await db.query<never>(
             `UPDATE payment_history SET status = 'completed' WHERE id = $1`,
             [pay.id]
@@ -447,16 +496,17 @@ export async function POST(request: NextRequest) {
             await db.query<never>(
               `UPDATE user_subscriptions
                SET plan_id = $1, status = 'active', payment_method = 'paypal',
-                   current_period_start = $2, current_period_end = $3
-               WHERE id = $4`,
-              [pay.plan_id, now, periodEnd, existing[0].id]
+                   currency = $4, current_period_start = $2, current_period_end = $3,
+                   seat_count = $5
+               WHERE id = $6`,
+              [pay.plan_id, now, periodEnd, pay.currency || 'USD', extraSeats, existing[0].id]
             )
           } else {
             await db.query<never>(
               `INSERT INTO user_subscriptions
-               (user_id, plan_id, status, payment_method, currency, current_period_start, current_period_end)
-               VALUES ($1, $2, 'active', 'paypal', 'USD', $3, $4)`,
-              [pay.user_id, pay.plan_id, now, periodEnd]
+               (user_id, plan_id, status, payment_method, currency, current_period_start, current_period_end, seat_count)
+               VALUES ($1, $2, 'active', 'paypal', $3, $4, $5, $6)`,
+              [pay.user_id, pay.plan_id, pay.currency || 'USD', now, periodEnd, extraSeats]
             )
           }
         } else {
@@ -465,24 +515,173 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // ─── Handle PAYMENT.SALE.COMPLETED (recurring renewal charge) ─────
-    // Fired on every successful auto-charge. Extend the subscription period.
+    // ─── Handle PAYMENT.SALE.COMPLETED (recurring subscription payment) ─
+    // Record by sale ID before changing access. PayPal retries webhook delivery,
+    // so the provider_id uniqueness constraint makes period changes idempotent.
     if (eventType === 'PAYMENT.SALE.COMPLETED') {
       const subscriptionId = event.resource?.billing_agreement_id
-      if (subscriptionId) {
-        const { rows: payRows } = await db.query<Pick<PaymentHistoryRow, 'user_id'>>(
-          `SELECT ph.user_id FROM payment_history ph WHERE ph.transaction_id = $1 LIMIT 1`,
-          [subscriptionId]
-        )
-        if (payRows.length > 0) {
-          await db.query<never>(
-            `UPDATE user_subscriptions
-             SET status = 'active',
-                 current_period_start = NOW(),
-                 current_period_end = NOW() + INTERVAL '30 days'
-             WHERE user_id = $1`,
-            [payRows[0].user_id]
-          )
+      const saleId = event.resource?.id
+      if (!subscriptionId || !saleId || !event.id) {
+        logger.warn('[PayPal Webhook] Subscription sale is missing its subscription, sale, or event ID')
+        return NextResponse.json({ error: 'Incomplete subscription payment event' }, { status: 400 })
+      }
+
+      const userId = await establishPaymentOwnerContext(subscriptionId)
+      const { rows: payRows } = await db.query<PayPalSubscriptionPaymentRow>(
+        `SELECT ph.user_id, ph.plan_id, ph.amount, ph.currency,
+                us.current_period_start, us.current_period_end
+           FROM payment_history ph
+           LEFT JOIN user_subscriptions us ON us.user_id = ph.user_id
+          WHERE ph.transaction_id = $1 AND ph.payment_method = 'paypal'
+          ORDER BY ph.created_at DESC LIMIT 1`,
+        [subscriptionId]
+      )
+      const payment = payRows[0]
+      if (!userId || !payment || payment.user_id !== userId) {
+        logger.warn(`[PayPal Webhook] No owned subscription payment found for sale ${saleId}`)
+        return NextResponse.json({ received: true })
+      }
+
+      const reportedAmount = Number(event.resource?.amount?.value)
+      const amount = Number.isFinite(reportedAmount) && reportedAmount > 0
+        ? reportedAmount
+        : Number(payment.amount)
+      const currency = (event.resource?.amount?.currency_code || payment.currency || 'USD').toUpperCase()
+      if (!Number.isFinite(amount) || amount <= 0) {
+        logger.error(`[PayPal Webhook] Sale ${saleId} has no valid amount to record`)
+        return NextResponse.json({ error: 'Invalid subscription payment amount' }, { status: 422 })
+      }
+
+      // Activation already grants the first billing period. A sale completed
+      // within 24 hours of that period's start is its initial charge; recording
+      // it must not grant a second month. Later sales renew from the later of
+      // the current period end and receipt time, preserving any prepaid time.
+      const paymentTime = Date.parse(event.resource?.create_time || event.create_time || '')
+      const periodStart = payment.current_period_start
+        ? Date.parse(String(payment.current_period_start))
+        : Number.NaN
+      const isInitialCharge = Number.isFinite(paymentTime) && Number.isFinite(periodStart)
+        && paymentTime >= periodStart - 24 * 60 * 60 * 1000
+        && paymentTime <= periodStart + 24 * 60 * 60 * 1000
+      const planId = payment.plan_id || 'pro'
+      const paidAt = Number.isFinite(paymentTime) ? new Date(paymentTime).toISOString() : new Date().toISOString()
+
+      // The insert and entitlement extension share one statement/transaction.
+      // A replay either inserts nothing or applies no second period extension.
+      const { rows: recorded } = await db.query<{ user_id: string; period_extended: boolean }>(
+        `WITH recorded AS (
+           INSERT INTO payment_history
+             (user_id, amount, currency, payment_method, provider, provider_id,
+              status, transaction_id, plan_id, metadata)
+           VALUES ($1, $2, $3, 'paypal', 'paypal', $4, 'completed', $5, $6, $7::jsonb)
+           ON CONFLICT (provider_id) DO NOTHING
+           RETURNING user_id
+         ), extended AS (
+           UPDATE user_subscriptions us
+              SET status = 'active',
+                  current_period_start = GREATEST(COALESCE(us.current_period_end, NOW()), NOW()),
+                  current_period_end = GREATEST(COALESCE(us.current_period_end, NOW()), NOW()) + INTERVAL '30 days'
+             FROM recorded r
+            WHERE us.user_id = r.user_id AND $8::boolean
+           RETURNING us.user_id
+         )
+         SELECT r.user_id, EXISTS (SELECT 1 FROM extended) AS period_extended
+           FROM recorded r`,
+        [
+          userId,
+          amount,
+          currency,
+          `paypal-sale:${saleId}`,
+          saleId,
+          planId,
+          JSON.stringify({ subscriptionId, eventId: event.id, source: 'subscription_webhook' }),
+          !isInitialCharge,
+        ]
+      )
+
+      // No returned row means PayPal redelivered an already-recorded sale.
+      if (recorded.length > 0) {
+        const paidUser = await lookupUser(userId).catch(() => undefined)
+        if (paidUser?.email) {
+          notify('renewal-receipt', sendTemplatedEmail('paymentReceipt', {
+            to: paidUser.email,
+            name: paidUser.full_name,
+            planName: planDisplayName(planId),
+            amount,
+            currency,
+            paidAt,
+            transactionId: saleId,
+            paymentMethod: 'PayPal',
+          }))
+        }
+      }
+    }
+
+    // ─── Handle BILLING.SUBSCRIPTION.PAYMENT.FAILED ───────────────────
+    // PayPal may retry failed charges. Keep the current entitlement period
+    // intact; the existing SUSPENDED/EXPIRED events close access when PayPal
+    // actually changes the subscription state.
+    if (eventType === 'BILLING.SUBSCRIPTION.PAYMENT.FAILED') {
+      const subscriptionId = event.resource?.billing_agreement_id || event.resource?.id
+      if (!subscriptionId || !event.id) {
+        logger.warn('[PayPal Webhook] Failed subscription payment is missing its subscription or event ID')
+        return NextResponse.json({ error: 'Incomplete subscription failure event' }, { status: 400 })
+      }
+
+      const userId = await establishPaymentOwnerContext(subscriptionId)
+      const { rows: payRows } = await db.query<PayPalSubscriptionPaymentRow>(
+        `SELECT ph.user_id, ph.plan_id, ph.amount, ph.currency,
+                us.current_period_start, us.current_period_end
+           FROM payment_history ph
+           LEFT JOIN user_subscriptions us ON us.user_id = ph.user_id
+          WHERE ph.transaction_id = $1 AND ph.payment_method = 'paypal'
+          ORDER BY ph.created_at DESC LIMIT 1`,
+        [subscriptionId]
+      )
+      const payment = payRows[0]
+      if (!userId || !payment || payment.user_id !== userId) {
+        logger.warn(`[PayPal Webhook] No owned subscription payment found for failed event ${event.id}`)
+        return NextResponse.json({ received: true })
+      }
+
+      const failedPayment = event.resource?.billing_info?.last_failed_payment?.amount
+        || event.resource?.amount
+      const reportedAmount = Number(failedPayment?.value)
+      const amount = Number.isFinite(reportedAmount) && reportedAmount > 0
+        ? reportedAmount
+        : Number(payment.amount)
+      const currency = (failedPayment?.currency_code || payment.currency || 'USD').toUpperCase()
+      const planId = payment.plan_id || 'pro'
+      const { rows: recorded } = await db.query<{ id: string }>(
+        `INSERT INTO payment_history
+           (user_id, amount, currency, payment_method, provider, provider_id,
+            status, transaction_id, plan_id, metadata)
+         VALUES ($1, $2, $3, 'paypal', 'paypal', $4, 'failed', $5, $6, $7::jsonb)
+         ON CONFLICT (provider_id) DO NOTHING
+         RETURNING id`,
+        [
+          userId,
+          Number.isFinite(amount) && amount > 0 ? amount : null,
+          currency,
+          `paypal-failure:${event.id}`,
+          event.id,
+          planId,
+          JSON.stringify({ subscriptionId, eventId: event.id, source: 'subscription_webhook' }),
+        ]
+      )
+
+      // A duplicate webhook is acknowledged without sending the same notice twice.
+      if (recorded.length > 0) {
+        const failedUser = await lookupUser(userId).catch(() => undefined)
+        if (failedUser?.email) {
+          notify('subscription-payment-failed', sendTemplatedEmail('paymentFailed', {
+            to: failedUser.email,
+            name: failedUser.full_name,
+            planName: planDisplayName(planId),
+            amount: Number.isFinite(amount) && amount > 0 ? amount : 0,
+            currency,
+            failureReason: 'PayPal reported a failed subscription payment. PayPal may retry it; review your billing settings if you need to update your payment method.',
+          }))
         }
       }
     }

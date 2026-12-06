@@ -1,11 +1,15 @@
 'use client';
 
-import { useState, useCallback, useId } from 'react'
+import { useState, useCallback, useId, useMemo } from 'react'
 import { Download } from 'lucide-react'
 import { printBeaconCertificate } from '@/lib/print/beaconCertificate'
 import type { BeaconEntry, BeaconCondition, MonumentType } from '@/lib/print/beaconCertificate'
 import { PrintMetaPanel, defaultPrintMeta } from '@/components/shared/PrintMetaPanel'
 import type { PrintMeta } from '@/components/shared/PrintMetaPanel'
+import { CrsPicker } from '@/components/spatial/CrsPicker'
+import { resolvePrintableCrs } from '@/lib/spatial/projectReferenceSystem'
+import { useCountry, ALL_COUNTRIES } from '@/lib/country'
+import type { SurveyingCountry } from '@/lib/country'
 import { downloadCSV, toCSV } from '@/lib/export/helpers'
 
 // ── Constants ──────────────────────────────────────────────────────────────
@@ -25,6 +29,7 @@ const MONUMENT_TYPES: MonumentType[] = [
 ]
 
 const CONDITIONS: { value: BeaconCondition; label: string; color: string }[] = [
+  { value: 'UNRECORDED', label: 'Not recorded', color: 'text-gray-400' },
   { value: 'SET',       label: 'SET',       color: 'text-emerald-400' },
   { value: 'FOUND',     label: 'FOUND',     color: 'text-blue-400'    },
   { value: 'DISTURBED', label: 'DISTURBED', color: 'text-amber-400'   },
@@ -33,6 +38,7 @@ const CONDITIONS: { value: BeaconCondition; label: string; color: string }[] = [
 ]
 
 const CONDITION_BADGE: Record<BeaconCondition, string> = {
+  UNRECORDED: 'bg-gray-800 text-gray-400 border-gray-600',
   SET:       'bg-emerald-900/40 text-emerald-300 border-emerald-700',
   FOUND:     'bg-blue-900/40 text-blue-300 border-blue-700',
   DISTURBED: 'bg-amber-900/40 text-amber-300 border-amber-700',
@@ -48,7 +54,7 @@ function makeBeacon(): BeaconEntry {
     id:               String(_nextId++),
     name:             '',
     monumentType:     'Iron Pin',
-    condition:        'SET',
+    condition:        'UNRECORDED',
     easting:          '',
     northing:         '',
     elevation:        '',
@@ -61,8 +67,11 @@ function makeBeacon(): BeaconEntry {
 
 export default function BeaconCertificateBuilder() {
   const uid = useId()
-  const [beacons, setBeacons]       = useState<BeaconEntry[]>([makeBeacon(), makeBeacon(), makeBeacon()])
+  const { country, setCountry, getBeacon } = useCountry()
+  const [beacons, setBeacons]       = useState<BeaconEntry[]>(() => [makeBeacon()])
   const [expandedId, setExpandedId] = useState<string | null>(beacons[0]?.id ?? null)
+  const [crsCode, setCrsCode]       = useState('')
+  const [verticalDatum, setVerticalDatum] = useState('')
   const [printMeta, setPrintMeta]   = useState<PrintMeta>(defaultPrintMeta)
   const [location, setLocation]     = useState({
     parcelRef:   '',
@@ -94,17 +103,34 @@ export default function BeaconCertificateBuilder() {
 
   // ── Print ──────────────────────────────────────────────────────────────
 
+  const completed = beacons.filter(beacon => beacon.name.trim() && beacon.easting.trim() && beacon.northing.trim()
+    && Number.isFinite(Number(beacon.easting)) && Number.isFinite(Number(beacon.northing))
+    && (!beacon.elevation.trim() || Number.isFinite(Number(beacon.elevation))))
+  const hasIncomplete = beacons.some(beacon => [beacon.name, beacon.easting, beacon.northing, beacon.elevation, beacon.description, beacon.adjacentFeatures].some(value => value.trim()) && !completed.includes(beacon))
+
+  // The printable coordinate reference comes from the CRS registry, never from
+  // typed text — an unregistered or unusable CRS blocks the export outright.
+  const reference = useMemo(() => resolvePrintableCrs(crsCode), [crsCode])
+  const jurisdictionRegulation = getBeacon().regulation
+
+  const canExport = Boolean(reference.ok && completed.length && !hasIncomplete)
   const handlePrint = () => {
-    printBeaconCertificate({ meta: printMeta, location, beacons })
+    if (!canExport || !reference.ok) return
+    printBeaconCertificate({
+      meta: printMeta,
+      location,
+      horizontalCrs: reference.crs.code,
+      verticalDatum: verticalDatum.trim(),
+      jurisdictionRegulation,
+      beacons: completed,
+    })
   }
 
-  // ── Stats ──────────────────────────────────────────────────────────────
-
   const stats = {
-    set:       beacons.filter(b => b.condition === 'SET').length,
-    found:     beacons.filter(b => b.condition === 'FOUND').length,
-    disturbed: beacons.filter(b => b.condition === 'DISTURBED').length,
-    destroyed: beacons.filter(b => b.condition === 'DESTROYED').length,
+    set: completed.filter(b => b.condition === 'SET').length,
+    found: completed.filter(b => b.condition === 'FOUND').length,
+    disturbed: completed.filter(b => b.condition === 'DISTURBED').length,
+    destroyed: completed.filter(b => b.condition === 'DESTROYED').length,
   }
 
   // ── Render ─────────────────────────────────────────────────────────────
@@ -116,7 +142,7 @@ export default function BeaconCertificateBuilder() {
       <div className="card">
         <div className="card-header">
           <span className="label">Location Particulars</span>
-          <span className="text-xs text-[var(--text-muted)] ml-2">Survey Regulations 1994, Reg. 20</span>
+
         </div>
         <div className="p-4 grid grid-cols-2 md:grid-cols-3 gap-3">
           {([
@@ -365,7 +391,7 @@ export default function BeaconCertificateBuilder() {
           <span className="label">Print Certificate</span>
         </div>
         <div className="p-4 space-y-4">
-          <PrintMetaPanel meta={printMeta} onChange={setPrintMeta} />
+          <PrintMetaPanel meta={printMeta} onChange={setPrintMeta} description="Project, surveyor and instrument details for the draft" />
 
           {/* Preview of what's included */}
           <div className="p-4 bg-[color-mix(in_srgb,var(--bg-tertiary)_50%,transparent)] rounded border border-[var(--border-color)] text-xs space-y-1.5">
@@ -376,36 +402,89 @@ export default function BeaconCertificateBuilder() {
               <p> Beacon summary (set / found / disturbed / destroyed counts)</p>
               <p> Full beacon description table — coordinates to 3dp, monument type, condition</p>
               <p> Description and adjacent features for each beacon</p>
-              <p> 6 standard notes (coordinate system, datum, definitions)</p>
-              <p> Surveyor&apos;s Certificate — Survey Regulations 1994, Regulation 3(2)</p>
+              <p> 6 notes (coordinate reference, vertical datum, definitions, jurisdictional rule)</p>
+              <p> Draft watermark (not certified) with reviewer and signature placeholders</p>
             </div>
-            <p className="text-[var(--text-muted)] font-mono mt-2">
-              Coordinate system: UTM Arc 1960 / Zone 37S (SRID 21037)
-            </p>
           </div>
+
+          {/* Reference system — selected from the registry, never typed */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="md:col-span-2">
+              <CrsPicker
+                id={`${uid}-crs`}
+                label="Coordinate reference"
+                value={crsCode}
+                onChange={setCrsCode}
+                required
+                hint="The grid the easting and northing on this certificate were observed in. METARDU never assumes a datum."
+              />
+              {reference.ok ? (
+                <p data-testid="beacon-crs-print-label" className="mt-1 text-xs text-[var(--text-secondary)]">
+                  Will print: {reference.crs.label}
+                </p>
+              ) : (
+                <p role="alert" className="mt-1 text-xs text-amber-300">{reference.message}</p>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor={`${uid}-vertical-datum`} className="block text-xs text-[var(--text-muted)] mb-1">
+                Vertical datum / height reference
+              </label>
+              <input id={`${uid}-vertical-datum`}
+                className="input w-full"
+                value={verticalDatum}
+                onChange={event => setVerticalDatum(event.target.value)}
+                placeholder="e.g. Orthometric — local benchmark BM 12"
+              />
+              <p className="mt-1 text-xs text-[var(--text-muted)]">
+                Left blank, the certificate records the reduced levels as NOT DECLARED — no vertical datum is assumed.
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor={`${uid}-jurisdiction`} className="block text-xs text-[var(--text-muted)] mb-1">
+                Jurisdiction
+              </label>
+              <select id={`${uid}-jurisdiction`}
+                className="input w-full"
+                value={country}
+                onChange={event => setCountry(event.target.value as SurveyingCountry)}
+              >
+                {ALL_COUNTRIES.map(option => (
+                  <option key={option.id} value={option.id}>{option.name}</option>
+                ))}
+              </select>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">
+                The beacon rule printed on the certificate comes from the configured standard for this jurisdiction.
+              </p>
+            </div>
+          </div>
+
+          {!canExport && <p className="text-xs text-[var(--text-secondary)]">Select the coordinate reference and complete each started beacon record before exporting.</p>}
 
           <div className="flex items-center gap-3">
             <button
               onClick={handlePrint}
-              disabled={beacons.length === 0}
+              disabled={!canExport}
               className="flex-1 py-3 bg-[var(--accent)] hover:bg-[var(--accent-dim)] disabled:opacity-40 disabled:cursor-not-allowed text-black font-bold rounded text-sm transition-colors"
             >
-              Print Beacon Certificate — {beacons.length} beacon{beacons.length !== 1 ? 's' : ''}
+              Print draft certificate
             </button>
             <button
               onClick={() => {
-                if (beacons.length === 0) return
+                if (!canExport || !reference.ok) return
                 const csv = toCSV(
-                  ['No', 'Beacon ID', 'Monument Type', 'Condition', 'Easting (m)', 'Northing (m)', 'RL (m)', 'Description', 'Adjacent Features'],
-                  beacons.map((b, i) => [
+                  ['No', 'Beacon ID', 'Monument Type', 'Condition', 'Easting (m)', 'Northing (m)', 'RL (m)', 'Description', 'Adjacent Features', 'Coordinate reference'],
+                  completed.map((b, i) => [
                     String(i + 1), b.name, b.monumentType, b.condition,
                     b.easting, b.northing, b.elevation,
-                    b.description, b.adjacentFeatures,
+                    b.description, b.adjacentFeatures, reference.crs.label,
                   ]),
                 )
                 downloadCSV(csv, 'beacon-certificate-data')
               }}
-              disabled={beacons.length === 0}
+              disabled={!canExport}
               className="py-3 px-4 border border-[var(--border-color)] hover:bg-[var(--bg-tertiary)] disabled:opacity-40 disabled:cursor-not-allowed text-[var(--text-primary)] rounded text-sm transition-colors inline-flex items-center gap-2"
             >
               <Download className="w-4 h-4" /> CSV

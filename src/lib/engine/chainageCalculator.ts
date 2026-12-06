@@ -16,6 +16,8 @@
 
 import type { LineString } from 'ol/geom'
 import type { Coordinate } from 'ol/coordinate'
+import { formatChainageLabel } from '@/lib/formatChainage'
+import { assertSurveyCrs } from '@/lib/spatial/projectCrs'
 
 export interface ChainageResult {
   /** Chainage in meters from start of alignment (e.g., 14420 = KM 14+420) */
@@ -39,12 +41,15 @@ export interface ChainageResult {
  *
  * @param centerline - OpenLayers LineString geometry of the road centerline
  * @param position - Current rover position [easting, northing] in map projection
+ * @param crs - The project coordinate reference system (MUST be a project CRS)
  * @returns Chainage result with station, offset, side, and bearing
  */
 export function calculateChainage(
   centerline: LineString,
   position: Coordinate,
+  crs: string,
 ): ChainageResult | null {
+  assertSurveyCrs(crs)
   const coords = centerline.getCoordinates()
   if (coords.length < 2) return null
 
@@ -144,9 +149,7 @@ export function calculateChainage(
  *       1234.56 → "KM 1+234.56"
  */
 export function formatChainage(chainageM: number): string {
-  const km = Math.floor(chainageM / 1000)
-  const m = chainageM % 1000
-  return `KM ${km}+${m.toFixed(m < 100 ? 1 : 0).padStart(m < 100 ? 5 : 4, '0')}`
+  return formatChainageLabel(chainageM, Math.abs(chainageM) % 1000 < 100 ? 1 : 0, 'KM ')
 }
 
 /**
