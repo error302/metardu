@@ -185,7 +185,7 @@
     "@types/eslint": "8.56.12",
     "@types/jest": "^30.0.0",
     "@types/jszip": "^3.4.0",
-    "@types/node": "^20.10.0",
+    "@types/node": "^26.6.11",
     "@types/nodemailer": "^8.0.0",
     "@types/papaparse": "^5.3.14",
     "@types/pdfkit": "^0.17.6",
