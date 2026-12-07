@@ -76,6 +76,35 @@ current vertical slice, not completion of the master directive.
 - (none for Phase 0 — integration is pushed and promoted; see the verified
   section.)
 
+## Secret-scan remediation receipt (2026-12-08)
+
+- GitGuardian reported one "Generic CLI Secret" incident attributed to commit
+  `38c0091` (2026-10-15). Source investigation found the actual value: a UUID
+  test fixture `e9d3d732-9925-4dc8-9343-58a871cf3296` used as an opaque MBTiles
+  session key in `src/lib/field/__tests__/mbtiles.test.ts`, introduced in
+  `daa272b0` (2026-10-12) and already replaced in current code by a labelled
+  synthetic value. It is a random UUID with no provider context in a file whose
+  comment forbids live keys; nothing real to revoke. The flagged commit itself
+  is the cleanup commit that removed the vendored artifacts; `gitleaks git` on
+  that commit's patch alone reports zero findings.
+- Hardening delivered alongside: gitleaks v8.30.1 installed locally (user
+  PATH), so the pre-push hook's secret scan is now active instead of skipped.
+  The vendored `.gitleaks.toml` was migrated from the deprecated top-level
+  `[allowlist]` to `[[allowlists]]` (required by gitleaks ≥8.30, still
+  compatible with the CI-pinned v8.24.3), and the `metardu-obvious-placeholders`
+  allowlist gained `regexTarget = "secret"` so its documented placeholder
+  patterns actually compare against captured values.
+- The fixture value was changed to `placeholder-key` (asserted nowhere; the
+  focused suite passes 2/2). A full-range gitleaks scan of the promoted history
+  (`8fcdb723..cf5bdfe7`, 405 commits) reports exactly one finding: the
+  historical UUID above, already absent from HEAD. CI's documented rotation
+  debt (a real Postgres password in history at `8c433880`, see
+  `.github/workflows/gitleaks.yml`) remains an owner action.
+- Owner action remaining: mark the GitGuardian incident resolved as a false
+  positive (synthetic UUID fixture; reference `daa272b0` → replaced in current
+  code). History rewriting was not performed: a force-push of main conflicts
+  with the promotion rules, and a synthetic UUID does not warrant it.
+
 ## Verified Phase 0 promotion receipt (2026-12-07)
 
 - The broad-merge lint-gate correction was committed as `cf5bdfe7`. For more

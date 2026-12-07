@@ -13,7 +13,7 @@
 
 title = "gitleaks config"
 
-[allowlist]
+[[allowlists]]
 description = "global allow lists"
 regexes = [
     '''(?i)^true|false|null$''',
@@ -3175,6 +3175,10 @@ paths = [
 [[allowlists]]
 id = "metardu-obvious-placeholders"
 description = "Self-evidently-fake placeholder values — safe to honor in ANY file because they cannot be valid credentials"
+# Compare the placeholder patterns against the captured secret value, not the
+# whole match (gitleaks defaults regexTarget to "match", which would never
+# fire for `key: 'test-only-invalid-api-key'`-style assignments).
+regexTarget = "secret"
 regexes = [
   '(?i)^(your|my|replace[_-]?me|example|dummy|fake|test|placeholder|sample|xxx+)[-_a-z0-9]*$',
   '(?i)^(your|my|example|dummy|fake|placeholder)[-_a-z0-9]+(key|token|secret|password|passphrase|pwd|host)$',
