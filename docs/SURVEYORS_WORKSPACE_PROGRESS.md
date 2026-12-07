@@ -11,7 +11,9 @@ current vertical slice, not completion of the master directive.
   - `origin/main` baseline `8fcdb723302d090e560802c58a97e9e2b65f6d6a`;
   - local `main` baseline `7d6c9066aa1991e473d480b8b6cede1da7df24e1`
     (origin/main plus nine unpushed deployment corrections);
-  - integration merge commit pending at this checkpoint.
+  - integration merge `e53cde95714006edc750a7ae80e46548f31439cc`
+    (parents `7d6c9066…` and `d4f76fce…`); a broad-merge lint-gate correction
+    is pending as a separate commit.
 - Branch / PR: `integrate/production-main-2026-12-06`; PR not yet created.
 - Date: 2026-12-07.
 - Active milestone and ticket IDs:
@@ -69,7 +71,16 @@ current vertical slice, not completion of the master directive.
 
 ## Implemented but unverified
 
-- The complete integration merge is staged but not committed or pushed.
+- Integration merge `e53cde95…` is committed locally. The first push was
+  blocked because the changed-file ESLint gate exhausted the default Node heap
+  on 2,604 changed TypeScript files. A simple in-process batch still exceeded
+  its 40-minute window and changed-only worker batches remained pathological.
+  For more than 500 changed product files, the gate now runs the complete
+  proven repository lint gate instead; focused pushes retain bounded changed-
+  file batches. This covers more files, not fewer. The complete repository
+  gate then finished cleanly again: 3,591 files, 0 errors, 0 warnings, and 0
+  a11y findings. The subsequent push uses the same two-hour ceiling. No gate
+  was bypassed.
 - Full Jest completed with 8,226 passed, 2 failed, and 11 skipped tests across
   876 suites. Both failures were members API contracts that contradicted the
   merged 404/non-member and current-role rules. The fixtures/assertions were
