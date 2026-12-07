@@ -12,9 +12,11 @@ current vertical slice, not completion of the master directive.
   - local `main` baseline `7d6c9066aa1991e473d480b8b6cede1da7df24e1`
     (origin/main plus nine unpushed deployment corrections);
   - integration merge `e53cde95714006edc750a7ae80e46548f31439cc`
-    (parents `7d6c9066…` and `d4f76fce…`); a broad-merge lint-gate correction
-    is pending as a separate commit.
-- Branch / PR: `integrate/production-main-2026-12-06`; PR not yet created.
+    (parents `7d6c9066…` and `d4f76fce…`); broad-merge lint-gate correction
+    `cf5bdfe736dce9bf96d08bd1130565d4e85010a8` on top.
+- Branch / PR: `integrate/production-main-2026-12-06` is pushed to origin and
+  has been fast-forward-promoted into `origin/main`
+  (`8fcdb723302d090e560802c58a97e9e2b65f6d6a` → `cf5bdfe7…`, no force-push).
 - Date: 2026-12-07.
 - Active milestone and ticket IDs:
   - Phase 0 repository and evidence baseline;
@@ -71,16 +73,29 @@ current vertical slice, not completion of the master directive.
 
 ## Implemented but unverified
 
-- Integration merge `e53cde95…` is committed locally. The first push was
-  blocked because the changed-file ESLint gate exhausted the default Node heap
-  on 2,604 changed TypeScript files. A simple in-process batch still exceeded
-  its 40-minute window and changed-only worker batches remained pathological.
-  For more than 500 changed product files, the gate now runs the complete
-  proven repository lint gate instead; focused pushes retain bounded changed-
-  file batches. This covers more files, not fewer. The complete repository
-  gate then finished cleanly again: 3,591 files, 0 errors, 0 warnings, and 0
-  a11y findings. The subsequent push uses the same two-hour ceiling. No gate
-  was bypassed.
+- (none for Phase 0 — integration is pushed and promoted; see the verified
+  section.)
+
+## Verified Phase 0 promotion receipt (2026-12-07)
+
+- The broad-merge lint-gate correction was committed as `cf5bdfe7`. For more
+  than 500 changed product files the gate now runs the complete proven
+  repository lint gate; focused pushes retain bounded changed-file batches.
+  This covers more files, not fewer. No gate was bypassed.
+- `git push -u origin integrate/production-main-2026-12-06` passed the full
+  pre-push hook (security + schema gates, app/tests type checks, api-row
+  sweep over 254 changed routes, full repository lint 3,591 files 0 errors
+  0 warnings, related Jest batches all green, e.g. the 180-suite batch with
+  1,645 tests) and the branch landed on origin.
+- `git push origin HEAD:main` fast-forwarded `origin/main`
+  `8fcdb723302d090e560802c58a97e9e2b65f6d6a` → `cf5bdfe736dce9bf96d08bd1130565d4e85010a8`
+  with the same full hook receipt (`pre-push: all local gates passed ✓`).
+  The first main-push attempt hit a three-hour tool ceiling without landing
+  while a development preview compiled routes concurrently; it was rerun
+  with streaming logs and no concurrent dev server and completed cleanly.
+  Nothing was skipped, forced, or bypassed.
+- `origin/main` now contains the complete production release history plus the
+  reviewed main-side improvements. Phase 0 is complete on the mainline.
 - Full Jest completed with 8,226 passed, 2 failed, and 11 skipped tests across
   876 suites. Both failures were members API contracts that contradicted the
   merged 404/non-member and current-role rules. The fixtures/assertions were
@@ -104,8 +119,8 @@ current vertical slice, not completion of the master directive.
 
 - The first integrated lint run found two errors in main-side scripts and ten
   unreachable-code warnings from retired helpers. The useful deployment script
-  was corrected and the seven obsolete helpers were not carried forward. A
-  clean full lint receipt is still required.
+  was corrected and the seven obsolete helpers were not carried forward; the
+  clean full-lint receipt has since been obtained (0 errors, 0 warnings).
 - The literal workflow route test initially failed 403 vs the intentionally
   merged 404 for non-members. Its contract and a POST 404 regression test were
   updated; the focused suite then passed. This was an intentional authorization
@@ -159,19 +174,17 @@ current vertical slice, not completion of the master directive.
 
 ## Next highest-priority unfinished ticket
 
-Complete Phase 0 mainline integration, then implement the approved Phase 1
-workflow-evidence slice from the integrated mainline. After that slice, resume
-the master directive's Phase 1 MAP-01–04 and remaining SW-001–008 audit order;
-do not execute every phase simultaneously or claim the core program complete.
+Phase 0 is complete on `origin/main`. Implement the approved Phase 1
+workflow-evidence slice from the integrated mainline (branch
+`feature/workflow-evidence-2026-12-07`), then resume the master directive's
+Phase 1 MAP-01–04 and remaining SW-001–008 audit order; do not execute every
+phase simultaneously or claim the core program complete.
 
 ## Exact first action for next agent
 
-1. Inspect `git status`, current branch, and the two background verification
-   receipts; preserve `docs/ZAI_METARDU_COMPLETION_HANDOFF.md`.
-2. Rerun `npm run lint` with a sufficient timeout and record full Jest's exact
-   result. Fix regressions without weakening assertions or lint baselines.
-3. Commit the integration, push the focused branch, and promote it into
-   `origin/main` through the repository's normal GitHub path without
-   force-pushing.
-4. Branch the approved workflow-evidence implementation from integrated main,
-   write its failing tests first, and continue from the design contract.
+1. Inspect `git status`, current branch, and the promotion receipt above;
+   preserve `docs/ZAI_METARDU_COMPLETION_HANDOFF.md`.
+2. Branch `feature/workflow-evidence-2026-12-07` from integrated main
+   (`cf5bdfe7…`), write the failing tests first per
+   `docs/superpowers/plans/2026-12-07-workflow-evidence-implementation.md`,
+   and continue from the design contract.
