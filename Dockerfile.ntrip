@@ -9,7 +9,7 @@
 # the `ws` package (already a project dependency) and ntrip-proxy.js.
 # Keeps a tiny footprint by copying only what's needed.
 
-FROM node:20-alpine
+FROM node:25-alpine
 
 LABEL org.opencontainers.image.title="metardu-ntrip"
 LABEL org.opencontainers.image.description="METARDU NTRIP WebSocket Proxy — bridges browser WebSockets to NTRIP caster TCP"
