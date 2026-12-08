@@ -3284,10 +3284,29 @@ test('R11-3 the promotion path records the measured migration-128 schema facts',
   assert.match(body, /receipt\.migration128 = schema/)
 })
 
-test('R11-4 the promotion path records the unchanged 133-row ledger', () => {
+test('R11-4 the promotion path records the measured ledger transition, not an unchanged-ledger claim', () => {
   const body = extractNamedFunctionBody(promoterSource(), 'async function promote(')
   assert.match(body, /assertWorkingTreeMigrationAfter\s*\(/)
-  assert.match(body, /ledgerUnchanged:\s*true/)
+  assert.doesNotMatch(
+    body,
+    /ledgerUnchanged:\s*true/,
+    'The receipt must not claim the ledger was unchanged on a migration-bearing promotion.',
+  )
+  assert.match(
+    body,
+    /ledgerTransitioned:\s*migrationAfter\.pendingCount === 0/,
+    'The receipt must record the measured ledger transition.',
+  )
+  assert.match(
+    body,
+    /historicalLedgerRowsUnchanged:\s*migrationAfter\.historicalChecksumsPreserved === true/,
+    'The receipt must record the measured historical checksum preservation.',
+  )
+  assert.doesNotMatch(
+    body,
+    /no-pending ledger/,
+    'The receipt phase must not describe a migration-bearing promotion as having no pending migration.',
+  )
   assert.match(body, /migrationCount: afterLedger\.length/)
 })
 

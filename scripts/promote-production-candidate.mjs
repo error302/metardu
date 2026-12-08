@@ -1292,17 +1292,20 @@ async function promote(root, sourceSha256) {
     const schema = await withAdmin(preflight.containers, migration128SchemaEvidence)
     assertMigration128SchemaContract(schema)
     receipt.migration128 = schema
-    // No migration runs, so the live customer data is untouched by this
-    // promotion; the rehearsal proof is the evidence that the restored
-    // archive matches the live customer tables.
+    // The candidate migration may rewrite the ledger itself, so the receipt
+    // reports the verified ledger transition and the untouched historical
+    // checksums instead of claiming that the ledger did not change. The
+    // rehearsal proof is the evidence that the customer tables outside the
+    // reviewed repair are preserved.
     receipt.customerPreservation = {
-      ledgerUnchanged: true,
+      ledgerTransitioned: migrationAfter.pendingCount === 0,
+      historicalLedgerRowsUnchanged: migrationAfter.historicalChecksumsPreserved === true,
       schemaEvidenceVerified: true,
       rowPayloadLogged: false,
       identityPayloadLogged: false,
     }
     receipt.runtimeRole = await assertRestrictedRuntimeRole(preflight.liveEnvironment)
-    phase(receipt, 'no-pending ledger, migration-128 schema, runtime role and RLS evidence gates passed')
+    phase(receipt, 'pending-migration ledger transition, migration-128 schema, runtime role and RLS evidence gates passed')
     savePromotionReceipt(receiptPath, receipt)
 
     assertCandidateTagBinding({
