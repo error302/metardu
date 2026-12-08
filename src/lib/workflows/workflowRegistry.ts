@@ -115,9 +115,13 @@ export function isStepUnlocked(maxUnlocked: number, stepIndex: number): boolean 
 
 export function nextStepIndex(surveyType: SurveyType, currentIndex: number): number | null {
   const steps = WORKFLOWS[surveyType]?.steps ?? [];
-  const last = steps[steps.length - 1];
-  if (currentIndex >= last.index) return null;
-  return currentIndex + 1;
+  // Navigation follows the registered order, not index arithmetic: workflows
+  // whose sequence jumps 4 → 6 must reach Submission without inventing a
+  // step 5, and a stored sentinel 5 still lands on the next registered step.
+  const next = steps
+    .filter((s) => s.index > currentIndex)
+    .sort((a, b) => a.index - b.index)[0];
+  return next?.index ?? null;
 }
 
 export { WORKFLOWS };
