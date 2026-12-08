@@ -6,7 +6,6 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import type { StageReference } from '@/lib/workspaces/stageReference';
 import { useSession } from 'next-auth/react';
-import { createClient } from '@/lib/api-client/client';
 import { SurveyType } from '@/types/project';
 import { SurveyWorkflow } from '@/types/workflow';
 import { nextStepIndex } from '@/lib/workflows/workflowRegistry';
@@ -16,7 +15,8 @@ import {
   type ProjectWorkflowData,
 } from '@/lib/workflows/projectWorkflowEngine';
 import WorkflowStepper from '@/components/workspace/WorkflowStepper';
-import WorkflowStepPanel from '@/components/workspace/WorkflowStepPanel';
+import WorkflowStepPanel, { type WorkflowAdvanceRequest, type WorkflowAdvanceResult } from '@/components/workspace/WorkflowStepPanel';
+import type { QualityEvidence, WorkflowReviewOutcome } from '@/lib/workflows/projectWorkflowEvidence';
 import EnhancedSplitLayout from '@/components/workspace/EnhancedSplitLayout';
 import WorkspaceMap from '@/components/workspace/WorkspaceMap';
 import ComputationLog from '@/components/workspace/ComputationLog';
@@ -84,9 +84,48 @@ function readWorkflowData(payload: unknown): ProjectWorkflowData | null {
   return isWorkflowData(payload.projectData) ? payload.projectData : null;
 }
 
+function readQualityEvidence(payload: unknown): QualityEvidence | null {
+  if (!payload || typeof payload !== 'object' || !('quality' in payload)) return null;
+  const quality = (payload as Record<string, unknown>).quality;
+  if (!quality || typeof quality !== 'object') return null;
+  const kind = (quality as Record<string, unknown>).kind;
+  return kind === 'quality_check' || kind === 'cadastral_computation' || kind === 'unknown'
+    ? quality as QualityEvidence
+    : null;
+}
+
+function readReviewOutcome(payload: unknown): WorkflowReviewOutcome | null {
+  if (!payload || typeof payload !== 'object' || !('reviewOutcome' in payload)) return null;
+  const outcome = (payload as Record<string, unknown>).reviewOutcome;
+  if (!outcome || typeof outcome !== 'object') return null;
+  const value = outcome as Record<string, unknown>;
+  return typeof value.id === 'string' && (value.outcome === 'passed' || value.outcome === 'failed_acknowledged')
+    ? outcome as WorkflowReviewOutcome
+    : null;
+}
+
+function readAdvanceResponse(payload: unknown): { newStep: number; maxUnlocked: number } | null {
+  if (!payload || typeof payload !== 'object' || !('data' in payload)) return null;
+  const data = (payload as Record<string, unknown>).data;
+  if (!data || typeof data !== 'object') return null;
+  const record = data as Record<string, unknown>;
+  const status = record.status as Record<string, unknown> | null;
+  return typeof record.newStep === 'number' && status && typeof status.maxUnlocked === 'number'
+    ? { newStep: record.newStep, maxUnlocked: status.maxUnlocked }
+    : null;
+}
+
+function readAdvanceError(payload: unknown): { error?: string; blockers?: string[] } {
+  if (!payload || typeof payload !== 'object') return {};
+  const record = payload as Record<string, unknown>;
+  return {
+    error: typeof record.error === 'string' ? record.error : undefined,
+    blockers: Array.isArray(record.blockers) ? record.blockers.filter((item): item is string => typeof item === 'string') : undefined,
+  };
+}
+
 export default function ProjectWorkspaceClient({ project, workflow, boundaryData, reference }: Props) {
   const router = useRouter();
-  const dbClient = createClient();
   const { data: session } = useSession();
 
   const [currentStep, setCurrentStep] = useState(project.workflowStep);
@@ -96,6 +135,8 @@ export default function ProjectWorkspaceClient({ project, workflow, boundaryData
 
   // Workflow state machine data (fetched from API)
   const [workflowData, setWorkflowData] = useState<ProjectWorkflowData | null>(null);
+  const [workflowQuality, setWorkflowQuality] = useState<QualityEvidence | null>(null);
+  const [workflowReviewOutcome, setWorkflowReviewOutcome] = useState<WorkflowReviewOutcome | null>(null);
   const [, setWorkflowLoading] = useState(true);
 
   // Quality gate state
@@ -136,11 +177,17 @@ export default function ProjectWorkspaceClient({ project, workflow, boundaryData
         if (res.ok) {
           const json: unknown = await res.json();
           const projectData = readWorkflowData(json);
-          if (!cancelled && projectData) setWorkflowData({...projectData,currentStep,maxUnlocked});
+          if (!cancelled && projectData) {
+            setWorkflowData({...projectData,currentStep,maxUnlocked});
+            setWorkflowQuality(readQualityEvidence(json));
+            setWorkflowReviewOutcome(readReviewOutcome(json));
+          }
         }
       } catch {
         // API may not be available in all environments — use local fallback
         if (!cancelled) {
+          setWorkflowQuality(null);
+          setWorkflowReviewOutcome(null);
           setWorkflowData({
             id: project.id,
             name: project.name,
@@ -172,49 +219,73 @@ export default function ProjectWorkspaceClient({ project, workflow, boundaryData
     return getWorkflowStatus(workflowData);
   }, [workflowData]);
 
+  // Forward movement always goes through the gated workflow POST. The route
+  // rechecks evidence and records any review outcome transactionally; the
+  // workspace never writes workflow_step directly.
+  const advanceWorkflowViaRoute = useCallback(async (request: WorkflowAdvanceRequest = {}): Promise<WorkflowAdvanceResult> => {
+    if (!await flushFieldBook(project.id)) {
+      return { ok: false, error: 'Save the field book before advancing the workflow.' };
+    }
+    setSaving(true);
+    try {
+      const response = await fetch(`/api/project/${project.id}/workflow`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+        cache: 'no-store',
+      });
+      const payload: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        const failure = readAdvanceError(payload);
+        return { ok: false, error: failure.error || 'Cannot advance workflow', blockers: failure.blockers };
+      }
+      const advanced = readAdvanceResponse(payload);
+      if (!advanced) return { ok: false, error: 'Workflow service returned an unexpected response.' };
+      setCurrentStep(advanced.newStep);
+      setMaxUnlocked(advanced.maxUnlocked);
+      setQualityGateTarget(null);
+      router.push(`/project/${project.id}/workspace?step=${advanced.newStep}`);
+      router.refresh();
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Could not reach the workflow service. Your entered text has been kept.' };
+    } finally {
+      setSaving(false);
+    }
+  }, [project.id, router]);
+
   const handleStepChange = useCallback(async (newStep: number) => {
-    // Check if the target step is unlocked
     const steps = getWorkflowSteps(project.surveyType);
     const targetStepDef = steps.find((s) => s.index === newStep);
-
     if (!targetStepDef) return;
-    if(!await flushFieldBook(project.id)) return;
 
-    const response = await fetch(`/api/project/${project.id}/workflow`,{cache:'no-store'});
-    if (!response.ok) { setQualityGateTarget(targetStepDef.id); return; }
-    const json: unknown = await response.json();
-    const projectData = readWorkflowData(json);
-    if (!projectData) { setQualityGateTarget(targetStepDef.id); return; }
-    const fresh: ProjectWorkflowData = {...projectData,currentStep,maxUnlocked};
-    setWorkflowData(fresh);
-    if(targetStepDef.entryConditions.some(condition=>condition.severity==='critical' && !condition.check(fresh))) {
-      setQualityGateTarget(targetStepDef.id); return;
+    // Backward or same-step navigation is view-only: it writes nothing and
+    // cannot manufacture completion or a review outcome.
+    if (newStep <= currentStep) {
+      setCurrentStep(newStep);
+      router.push(`/project/${project.id}/workspace?step=${newStep}`);
+      return;
     }
 
-    setSaving(true);
-    const newMax = Math.max(maxUnlocked, newStep);
-
-    const {error:saveError} = await dbClient
-      .from('projects')
-      .update({
-        workflow_step: newStep,
-        workflow_max_unlocked: newMax,
-      })
-      .eq('id', project.id);
-
-    if(saveError) {setSaving(false); return;}
-    setCurrentStep(newStep);
-    setMaxUnlocked(newMax);
-    setSaving(false);
-    router.push(`/project/${project.id}/workspace?step=${newStep}`);
-    router.refresh();
-  }, [currentStep, router, project.id, maxUnlocked, dbClient, project.surveyType]);
+    // Forward movement advances exactly one registered step through the
+    // gated route. Larger jumps are refused here rather than written around
+    // the evidence gate.
+    const next = nextStepIndex(project.surveyType, currentStep);
+    if (next === null || newStep !== next) {
+      setQualityGateTarget(targetStepDef.id);
+      return;
+    }
+    const result = await advanceWorkflowViaRoute({});
+    if (!result.ok) setQualityGateTarget(targetStepDef.id);
+  }, [advanceWorkflowViaRoute, currentStep, project.id, project.surveyType, router]);
 
   const handleContinue = async () => {
     const next = nextStepIndex(project.surveyType, currentStep);
     if (next === null) return;
 
-    await handleStepChange(next);
+    const targetStepDef = getWorkflowSteps(project.surveyType).find((s) => s.index === next);
+    const result = await advanceWorkflowViaRoute({});
+    if (!result.ok && targetStepDef) setQualityGateTarget(targetStepDef.id);
   };
 
   const handleQualityGateProceed = useCallback(() => {
@@ -359,10 +430,13 @@ export default function ProjectWorkspaceClient({ project, workflow, boundaryData
                 surveyType={project.surveyType}
                 stepIndex={currentStep}
                 projectName={project.name}
+                quality={workflowQuality}
+                reviewOutcome={workflowReviewOutcome}
+                onAdvance={advanceWorkflowViaRoute}
               />
             )}
 
-            {!isLastStep && nextStepDef && (
+            {!isLastStep && nextStepDef && currentStep !== 4 && (
               <div className="mt-6 flex justify-end">
                 <button
                   onClick={handleContinue}
@@ -385,12 +459,7 @@ export default function ProjectWorkspaceClient({ project, workflow, boundaryData
                   </svg>
                   Field Collection
                 </button>
-                <button
-                  onClick={() => router.push(`/project/${project.id}/submission`)}
-                  className="px-5 py-2 bg-[var(--accent)] text-black text-sm font-medium rounded hover:bg-[var(--accent-dim)] transition-colors"
-                >
-                  Go to Submission →
-                </button>
+
               </div>
             )}
           </div>

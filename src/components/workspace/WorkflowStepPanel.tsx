@@ -14,9 +14,11 @@ import dynamic from 'next/dynamic';
 
 import { useRouter } from 'next/navigation';
 
-import { FileText, Map, Download, Loader2, Sparkles } from 'lucide-react';
+import { FileText, Map, Download, Loader2, Sparkles, CircleAlert, CircleCheck } from 'lucide-react';
 
 import { useState } from 'react';
+
+import type { QualityEvidence, WorkflowReviewOutcome } from '@/lib/workflows/projectWorkflowEvidence';
 
 import { apiPost, ApiError } from '@/lib/api/client';
 
@@ -46,6 +48,17 @@ const GenerateReportModal = dynamic(() => import('./GenerateReportModal'), { ssr
 
 const CadastralComputeIntegration = dynamic(() => import('./CadastralComputeIntegration'), { ssr: false });
 
+export interface WorkflowAdvanceRequest {
+  acknowledgeTolerance?: boolean;
+  acknowledgementReason?: string;
+}
+
+export interface WorkflowAdvanceResult {
+  ok: boolean;
+  error?: string;
+  blockers?: string[];
+}
+
 interface Props {
 
   projectId: string;
@@ -56,11 +69,17 @@ interface Props {
 
   projectName: string;
 
+  quality?: QualityEvidence | null;
+
+  reviewOutcome?: WorkflowReviewOutcome | null;
+
+  onAdvance?: (request: WorkflowAdvanceRequest) => Promise<WorkflowAdvanceResult>;
+
 }
 
 
 
-export default function WorkflowStepPanel({ projectId, surveyType, stepIndex }: Props) {
+export default function WorkflowStepPanel({ projectId, surveyType, stepIndex, quality = null, reviewOutcome = null, onAdvance }: Props) {
 
   if (stepIndex === 5) return <section className="space-y-4 rounded border p-5">
 
@@ -88,7 +107,7 @@ export default function WorkflowStepPanel({ projectId, surveyType, stepIndex }: 
 
         {stepIndex === 3 && <ComputeStepPanel surveyType={surveyType} projectId={projectId} />}
 
-      {stepIndex === 4 && <ReviewStepPanel surveyType={surveyType} projectId={projectId} />}
+      {stepIndex === 4 && <ReviewStepPanel surveyType={surveyType} projectId={projectId} quality={quality} reviewOutcome={reviewOutcome} onAdvance={onAdvance} />}
 
     </div>
 
@@ -290,13 +309,42 @@ function ComputeStepPanel({ surveyType, projectId }: { surveyType: SurveyType; p
 
 
 
-function ReviewStepPanel({ surveyType, projectId }: { surveyType: SurveyType; projectId: string }) {
+function ReviewStepPanel({ surveyType, projectId, quality, reviewOutcome, onAdvance }: { surveyType: SurveyType; projectId: string; quality: QualityEvidence | null; reviewOutcome: WorkflowReviewOutcome | null; onAdvance?: Props['onAdvance'] }) {
 
   const router = useRouter();
 
   const [loading, setLoading] = useState<string | null>(null);
 
   const [isAiModalOpen, setIsAiModalOpen] = useState(false);
+
+  const [acknowledgementReason, setAcknowledgementReason] = useState('');
+  const [advancing, setAdvancing] = useState(false);
+  const [advanceError, setAdvanceError] = useState<string | null>(null);
+
+  const qualityDecision = quality?.kind === 'quality_check'
+    ? quality.status === 'pass' ? 'passed' : quality.status === 'fail' ? 'failed' : 'unknown'
+    : quality?.kind === 'cadastral_computation'
+      ? quality.cadastralPasses === true ? 'passed' : quality.cadastralPasses === false ? 'failed' : 'unknown'
+      : 'unknown';
+  const alreadyAcknowledged = reviewOutcome?.outcome === 'failed_acknowledged';
+
+  const continueFromReview = async (request: WorkflowAdvanceRequest) => {
+    if (!onAdvance || advancing) return;
+    setAdvancing(true);
+    setAdvanceError(null);
+    try {
+      const result = await onAdvance(request);
+      if (!result.ok) {
+        // Keep the acknowledgement text in place so the surveyor can correct
+        // it and retry without retyping.
+        setAdvanceError(result.error || result.blockers?.join(' ') || 'The workflow could not be advanced. Try again.');
+      }
+    } catch {
+      setAdvanceError('The workflow could not be advanced. Try again.');
+    } finally {
+      setAdvancing(false);
+    }
+  };
 
 
 
@@ -430,7 +478,93 @@ function ReviewStepPanel({ surveyType, projectId }: { surveyType: SurveyType; pr
 
       <p className="text-sm text-[var(--text-muted)] mb-5">Review computation results before generating submission documents.</p>
 
-      
+      <div className="mb-5 rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4">
+        {qualityDecision === 'passed' && (
+          <div className="flex flex-col gap-3">
+            <p className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
+              <CircleCheck className="h-5 w-5 shrink-0 text-[var(--success)]" aria-hidden="true" />
+              Tolerance check passed.
+            </p>
+            <div>
+              <button
+                type="button"
+                onClick={() => void continueFromReview({})}
+                disabled={!onAdvance || advancing}
+                className="btn btn-primary inline-flex min-h-11 items-center gap-2 px-4 py-2 text-sm font-medium disabled:opacity-50"
+              >
+                {advancing ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+                Continue
+              </button>
+            </div>
+          </div>
+        )}
+
+        {qualityDecision === 'failed' && alreadyAcknowledged && (
+          <div className="flex flex-col gap-3">
+            <p className="text-sm font-medium text-[var(--text-primary)]">Failed tolerance acknowledged for the current evidence.</p>
+            <p className="text-sm text-[var(--text-secondary)]">The source check remains failed; the acknowledgement is recorded separately.</p>
+            <div>
+              <button
+                type="button"
+                onClick={() => void continueFromReview({})}
+                disabled={!onAdvance || advancing}
+                className="btn btn-primary inline-flex min-h-11 items-center gap-2 px-4 py-2 text-sm font-medium disabled:opacity-50"
+              >
+                {advancing ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+                Continue
+              </button>
+            </div>
+          </div>
+        )}
+
+        {qualityDecision === 'failed' && !alreadyAcknowledged && (
+          <div className="flex flex-col gap-3">
+            <p className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
+              <CircleAlert className="h-5 w-5 shrink-0 text-[var(--warning)]" aria-hidden="true" />
+              Tolerance check failed.
+            </p>
+            <p className="text-sm text-[var(--text-secondary)]">
+              You can record why you are proceeding. Acknowledgement does not change the failed source result.
+            </p>
+            <label htmlFor={`review-acknowledgement-${projectId}`} className="text-sm font-medium text-[var(--text-primary)]">
+              Acknowledgement reason
+            </label>
+            <textarea
+              id={`review-acknowledgement-${projectId}`}
+              value={acknowledgementReason}
+              onChange={(event) => setAcknowledgementReason(event.target.value)}
+              rows={3}
+              className="w-full rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] px-3 py-2 text-sm text-[var(--text-primary)]"
+              placeholder="Explain the failed tolerance and the basis for proceeding"
+            />
+            <div>
+              <button
+                type="button"
+                onClick={() => void continueFromReview({ acknowledgeTolerance: true, acknowledgementReason: acknowledgementReason.trim() })}
+                disabled={!onAdvance || advancing || acknowledgementReason.trim() === ''}
+                className="btn btn-primary inline-flex min-h-11 items-center gap-2 px-4 py-2 text-sm font-medium disabled:opacity-50"
+              >
+                {advancing ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+                Acknowledge failed tolerance and continue
+              </button>
+            </div>
+          </div>
+        )}
+
+        {qualityDecision === 'unknown' && (
+          <p className="flex items-start gap-2 text-sm text-[var(--text-secondary)]">
+            <CircleAlert className="mt-0.5 h-5 w-5 shrink-0 text-[var(--warning)]" aria-hidden="true" />
+            <span>
+              Tolerance evidence is unavailable or unresolved. Run the computation and refresh the evidence before continuing; unresolved evidence cannot be acknowledged.
+            </span>
+          </p>
+        )}
+
+        {advanceError && (
+          <p role="alert" className="mt-3 text-sm font-medium text-[var(--error)]">{advanceError}</p>
+        )}
+      </div>
+
 
       <div className="flex flex-wrap gap-3">
 
