@@ -105,6 +105,36 @@ current vertical slice, not completion of the master directive.
   code). History rewriting was not performed: a force-push of main conflicts
   with the promotion rules, and a synthetic UUID does not warrant it.
 
+## Workflow-evidence implementation — tasks 1–3 verified (2026-12-08)
+
+Branch `feature/workflow-evidence-2026-12-07`; plan at
+`docs/superpowers/plans/2026-12-07-workflow-evidence-implementation.md`.
+
+- Task 1 — registry navigation follows the registered step order
+  (`nextStepIndex`), so the five workflows registered 1,2,3,4,6 no longer
+  produce a nonexistent step 5 and final steps return null. New registry
+  integrity suite failed first, then passed. `npx jest src/lib/workflows`:
+  3 suites, 15 tests green.
+- Task 2 — the engine's `advanceWorkflow` and `canAdvance` resolve the next
+  step through the survey type's registered order (canonical-ladder fallback
+  only for types unknown to the registry), so the workflow POST stops storing
+  the sentinel 5. Route-related suites: 7 suites, 40 tests green.
+- Task 3 — migration `129_project_workflow_review_outcomes.sql`: append-only,
+  RLS-guarded review outcomes (passed / failed_acknowledged with a required
+  reason, sha-256 evidence fingerprint, attributed reviewer, no mutation
+  trigger) plus the scoped one-shot repair mapping stored sentinel 5 → 6 for
+  the five 4→6 workflows, clamping max unlocked into the coherent 1..6 range,
+  and leaving cadastral/topographic step 5 and unknown types untouched.
+  Verified by `scripts/verify-workflow-migration-129.mjs` on a fresh disposable
+  loopback database: 134 migrations applied through the restricted runtime
+  login (ledger verified), the repair replayed onto legacy fixtures with zero
+  row changes, and the native suite
+  `tests/workflow-review-outcomes.migration.native.test.ts` passed
+  (append-only rejection, reviewer attribution, reason CHECK, viewer
+  read-only, outsider denial). The disposable database and role were dropped.
+  Repeatability was exercised by the earlier failed diagnostic runs of the
+  same runner. eslint clean on both new files; app and tests type checks pass.
+
 ## Verified Phase 0 promotion receipt (2026-12-07)
 
 - The broad-merge lint-gate correction was committed as `cf5bdfe7`. For more
