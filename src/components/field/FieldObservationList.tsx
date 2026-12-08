@@ -65,6 +65,20 @@ export const FieldObservationList = memo(function FieldObservationList({
   )
 })
 
+/** The observation's capture source, kept distinct from the coordinates themselves. */
+function ObservationSource({ measurement }: { measurement: FieldMeasurement }) {
+  const manualSource =
+    measurement.instrumentType === null &&
+    /(?:^|;\s*)INSTRUMENT_SOURCE=manual(?:;|$)/.test(measurement.notes ?? '')
+  if (measurement.instrumentType === 'total_station') return <p>Source: total station</p>
+  if (measurement.instrumentType === 'gnss_rover' || measurement.instrumentType === 'gnss_static') {
+    return <p>Source: GNSS receiver</p>
+  }
+  if (measurement.instrumentType === 'level') return <p>Source: level</p>
+  if (manualSource) return <p>Source: manual entry (keyed coordinates)</p>
+  return <p>Instrument type unrecorded</p>
+}
+
 function ObservationRow({
   measurement,
   onSupersede,
@@ -163,7 +177,8 @@ function ObservationRow({
               {featureDefinition ? ` · ${featureDefinition.label} → layer ${featureDefinition.layer}` : ' · code not in the survey table'}
             </p>
           )}
-          {measurement.instrumentType === null && <p>Instrument type unrecorded</p>}
+          <p aria-live="polite">{measurement.synced ? 'Synced to the office' : 'Saved on this device — sync pending'}</p>
+          <ObservationSource measurement={measurement} />
         </div>
 
         {/* Measurement details */}

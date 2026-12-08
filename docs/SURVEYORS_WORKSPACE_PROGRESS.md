@@ -181,6 +181,36 @@ Branch `feature/workflow-evidence-2026-12-07`; plan at
   type checks pass; `npm run docker:verify` passes read-only with production
   unchanged. Full repository lint then passed cleanly: 3,605 files, 0 ESLint
   errors, 0 warnings, and 0 a11y findings.
+## Mobile Collect flow fix (2026-12-08, branch `fix/field-collect-flow-2026-12-08`)
+
+- Reproduced Map → Collect at 360 × 780 on the isolated loopback preview with a
+  synthetic project before editing: the bar showed a red error-styled
+  "Disconnected" chip before any attempt, Connect Instrument was reachable only
+  after Confirm Setup, every crew was forced through the total-station setup
+  form, and a failed attempt produced red "No fix"/"NOT USABLE"/"Error" states
+  with no retry affordance.
+- Fix (no redesign, existing navigation and visual language): the connection
+  bar now keeps instrument state separate from internet/sync state with
+  neutral "No instrument connected", "Connecting…", "Connected · device", and
+  an actionable "Connection failed — Retry"; the measurement source (total
+  station, GNSS rover, manual entry) is chosen before any form; Connect
+  instrument is available on the first screens via the existing connection
+  panel; GNSS mode shows receiver, pole height, fix quality and HDOP and
+  records ANTENNA_HEIGHT with captures; import of controller files is stated
+  as not available in this release instead of a dead button; the points card
+  names the capture source and distinguishes "Saved on this device — sync
+  pending" from "Synced to the office"; Change source avoids a one-way trap.
+- Live re-verification at 360 × 780 on the owned 127.0.0.1 preview: connect
+  before setup, failed connection with retry, GNSS and manual entry without an
+  instrument, manual capture persisted with the new labels. IH/TH inputs fit
+  side-by-side at 360 px. Synthetic data only; no real survey records touched.
+- Verification: `npx tsc --noEmit` clean; focused Jest suites 23/23 (177
+  tests) passing; eslint clean on the three changed files; pre-push hook with
+  the now-active gitleaks scan.
+- Still requiring real hardware/network: Web Serial/BLE connection to actual
+  instruments, RTK fix behavior, offline (airplane-mode) save and later sync,
+  and the real import-controller-file implementation (stated unavailable).
+  Browser/synthetic proof is not field proof.
 
 ## Verified Phase 0 promotion receipt (2026-12-07)
 

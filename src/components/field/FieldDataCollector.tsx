@@ -26,7 +26,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import Link from 'next/link'
 import { useSession } from 'next-auth/react'
-import { Settings, Target, List, Cloud, ChevronRight, X, Volume2, VolumeX, Check } from 'lucide-react'
+import { Settings, Target, List, Cloud, ChevronRight, X, Volume2, VolumeX, Check, Crosshair, Satellite, Keyboard } from 'lucide-react'
 import { FieldConnectionBar } from './FieldConnectionBar'
 import { FieldMeasureButton } from './FieldMeasureButton'
 import { ManualPointEntry } from './ManualPointEntry'
@@ -79,6 +79,10 @@ export function FieldDataCollector({
   const [showSetup, setShowSetup] = useState(!sessionState.setup)
   const [activePanel, setActivePanel] = useState<Panel>('measure')
   const [showInstrumentPanel, setShowInstrumentPanel] = useState(false)
+  // The measurement source is chosen before any form is shown. Road surveys
+  // keep their own plan-driven flow; everything else picks explicitly.
+  const [measurementSource, setMeasurementSource] = useState<'total-station' | 'gnss' | 'manual' | null>(roadSurvey ? 'total-station' : null)
+  const [gnssPoleHeight, setGnssPoleHeight] = useState('')
   const [activeFeatureCode, setActiveFeatureCode] = useState<string>('')
   const [roadFieldPlan, setRoadFieldPlan] = useState<RoadFieldPlan | null>(null)
   const [roadPlanLoading, setRoadPlanLoading] = useState(roadSurvey)
@@ -304,13 +308,16 @@ export function FieldDataCollector({
     return startFieldAutoDelivery(session)
   }, [sessionState.isOnline, session])
 
-  const handleCapture = useCallback(async (pointId: string, code?: string, manual?: { easting: number; northing: number; elevation?: number }): Promise<boolean> => {
+  const handleCapture = useCallback(async (pointId: string, code?: string, manual?: { easting: number; northing: number; elevation?: number }, extraNotes?: string): Promise<boolean> => {
     if (sessionState.measurements.some(measurement => measurement.pointId === pointId)) return false
-    const captureNotes = roadSurvey
+    const baseCaptureNotes = roadSurvey
       ? `ROAD_CODE=${code ?? 'UNCODED'}; CHAINAGE_M=${activeRoadStation ?? 'UNSET'}`
       // `CODE=` (not bare text) so the office can read the code back and send
       // the point to its CAD layer without guessing.
       : appendFieldPointCode(undefined, code)
+    // Session-level capture context (e.g. the GNSS pole height) rides the same
+    // machine-readable notes channel as the source and QC tokens.
+    const captureNotes = [baseCaptureNotes || undefined, extraNotes?.trim() || undefined].filter(Boolean).join('; ')
     let notes: string
     let captureReading: FieldInstrumentReading | undefined
     if (manual) {
@@ -457,6 +464,81 @@ export function FieldDataCollector({
   }, [actorId, session])
 
   // ─── Setup Screen ────────────────────────────────────────────────────────
+  // ─── Measurement Source Chooser ──────────────────────────────────────────
+  // The source is chosen before any form: a GNSS crew must not face a
+  // total-station backsight form, and keyed entry needs no instrument at all.
+  if (!roadSurvey && measurementSource === null) {
+    return (
+      <div className="min-h-screen bg-[var(--bg-primary)] flex flex-col">
+        <FieldConnectionBar
+          isOnline={sessionState.isOnline}
+          isSyncing={sessionState.isSyncing}
+          pendingSyncCount={sessionState.pendingSyncCount}
+          onSyncClick={handleSync}
+          onConnectClick={() => setShowInstrumentPanel(true)}
+        />
+        <div className="flex-1 overflow-y-auto p-4 max-w-2xl mx-auto w-full">
+          <h1 className="text-xl font-semibold text-[var(--text-primary)]">Choose the measurement source</h1>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            Pick how this session captures points. The active project and anything you enter stay in place during connection attempts.
+          </p>
+          <div className="mt-4 grid gap-3" role="group" aria-label="Measurement source">
+            <button
+              type="button"
+              onClick={() => { setMeasurementSource('total-station'); setShowSetup(true) }}
+              className="flex min-h-14 items-center gap-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] px-4 py-3 text-left transition-colors hover:border-[var(--accent)]"
+            >
+              <Crosshair className="h-5 w-5 shrink-0 text-[var(--accent)]" aria-hidden />
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-[var(--text-primary)]">Total station</span>
+                <span className="block text-xs text-[var(--text-secondary)]">Station setup with backsight, prism and instrument heights</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setMeasurementSource('gnss'); setShowSetup(false) }}
+              className="flex min-h-14 items-center gap-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] px-4 py-3 text-left transition-colors hover:border-[var(--accent)]"
+            >
+              <Satellite className="h-5 w-5 shrink-0 text-[var(--accent)]" aria-hidden />
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-[var(--text-primary)]">GNSS rover</span>
+                <span className="block text-xs text-[var(--text-secondary)]">Receiver fix, pole height, and reported accuracy — no backsight form</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setMeasurementSource('manual'); setShowSetup(false) }}
+              className="flex min-h-14 items-center gap-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] px-4 py-3 text-left transition-colors hover:border-[var(--accent)]"
+            >
+              <Keyboard className="h-5 w-5 shrink-0 text-[var(--accent)]" aria-hidden />
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-[var(--text-primary)]">Manual entry</span>
+                <span className="block text-xs text-[var(--text-secondary)]">Keyed coordinates — no instrument needed</span>
+              </span>
+            </button>
+            <div
+              role="note"
+              className="flex items-start gap-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-tertiary)] px-4 py-3 opacity-75"
+            >
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-[var(--text-secondary)]">Import controller file</span>
+                <span className="block text-xs text-[var(--text-muted)]">Not available in this release — raw controller files are imported from the office project page.</span>
+              </span>
+            </div>
+          </div>
+        </div>
+        {showInstrumentPanel && (
+          <InstrumentConnectionModal
+            onClose={() => setShowInstrumentPanel(false)}
+            importMode={roadSurvey ? 'latest' : 'all'}
+            onImportPoints={handleImportPoints}
+          />
+        )}
+      </div>
+    )
+  }
+
+  // ─── Setup Screen ────────────────────────────────────────────────────────
   if (showSetup) {
     return (
       <div className="min-h-screen bg-[var(--bg-primary)] flex flex-col">
@@ -465,17 +547,46 @@ export function FieldDataCollector({
           isSyncing={sessionState.isSyncing}
           pendingSyncCount={sessionState.pendingSyncCount}
           onSyncClick={handleSync}
+          onConnectClick={() => setShowInstrumentPanel(true)}
         />
         <div className="flex-1 overflow-y-auto p-4 max-w-2xl mx-auto w-full">
           <div className="mb-3 flex items-center justify-between gap-3">
             {projectName && <p className="break-words text-sm font-semibold">{projectName}</p>}
-            {sessionState.setup && <button type="button" onClick={() => setShowSetup(false)} className="min-h-11 shrink-0 text-sm font-semibold text-[var(--accent)]">Back to collection</button>}
+            <span className="flex shrink-0 items-center gap-3">
+              {!roadSurvey && (
+                <button
+                  type="button"
+                  onClick={() => { setMeasurementSource(null); setShowSetup(false) }}
+                  className="min-h-11 text-sm font-semibold text-[var(--accent)]"
+                >
+                  Change source
+                </button>
+              )}
+              {sessionState.setup && <button type="button" onClick={() => setShowSetup(false)} className="min-h-11 text-sm font-semibold text-[var(--accent)]">Back to collection</button>}
+            </span>
           </div>
+          {/* Connect first: an instrument can be joined before any station
+              form is filled, reusing the existing connection panel. */}
+          <button
+            type="button"
+            onClick={() => setShowInstrumentPanel(true)}
+            className="mb-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] px-4 text-sm font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--accent)]"
+          >
+            <Crosshair className="h-4 w-4 text-[var(--accent)]" aria-hidden />
+            Connect instrument
+          </button>
           <FieldStationSetup
             onComplete={handleSetupComplete}
             initialSetup={sessionState.setup}
           />
         </div>
+        {showInstrumentPanel && (
+          <InstrumentConnectionModal
+            onClose={() => setShowInstrumentPanel(false)}
+            importMode={roadSurvey ? 'latest' : 'all'}
+            onImportPoints={handleImportPoints}
+          />
+        )}
       </div>
     )
   }
@@ -489,9 +600,11 @@ export function FieldDataCollector({
         isSyncing={sessionState.isSyncing}
         pendingSyncCount={sessionState.pendingSyncCount}
         onSyncClick={handleSync}
+        onConnectClick={() => setShowInstrumentPanel(true)}
       />
 
-      {/* Station Info Bar */}
+      {/* Station Info Bar — total station; GNSS and manual have their own bars */}
+      {(measurementSource === 'total-station' || roadSurvey) && (
       <div className={`flex items-center gap-2 px-4 py-2 border-b ${isSunlightMode ? 'bg-yellow-300 text-black border-black border-b-2 font-black' : 'bg-[var(--bg-secondary)] border-[var(--border-color)]'}`}>
         <div className="min-w-0 flex-1">
           {projectName && <p className="truncate text-sm font-semibold" title={projectName}>{projectName}</p>}
@@ -524,6 +637,34 @@ export function FieldDataCollector({
           <Settings className="w-4 h-4" aria-hidden /> Setup
         </button>
       </div>
+      )}
+
+      {/* GNSS receiver bar — receiver, pole height, fix quality, accuracy */}
+      {measurementSource === 'gnss' && (
+        <GnssSessionBar
+          poleHeight={gnssPoleHeight}
+          onPoleHeightChange={setGnssPoleHeight}
+          onConnect={() => setShowInstrumentPanel(true)}
+          onChangeSource={() => setMeasurementSource(null)}
+        />
+      )}
+
+      {/* Manual entry bar — keyed coordinates with no instrument */}
+      {measurementSource === 'manual' && (
+        <div className="flex items-center gap-2 border-b border-[var(--border-color)] bg-[var(--bg-secondary)] px-4 py-2">
+          <div className="min-w-0 flex-1">
+            {projectName && <p className="truncate text-sm font-semibold" title={projectName}>{projectName}</p>}
+            <span className="text-sm text-[var(--text-secondary)]">Manual entry — keyed coordinates, no instrument</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMeasurementSource(null)}
+            className="min-h-11 shrink-0 px-2 text-xs font-semibold text-[var(--accent)]"
+          >
+            Change source
+          </button>
+        </div>
+      )}
 
       {roadSurvey && (
         <div className="border-b border-[var(--border-color)] bg-[var(--bg-secondary)] px-4 py-3">
@@ -682,9 +823,18 @@ export function FieldDataCollector({
               </div>
             )}
             <FieldMeasureButton
-              onCapture={(pointId) => handleCapture(pointId, activeFeatureCode || undefined)}
+              onCapture={(pointId) => handleCapture(
+                pointId,
+                activeFeatureCode || undefined,
+                undefined,
+                // The pole height is part of the GNSS observation record.
+                measurementSource === 'gnss' && gnssPoleHeight.trim() !== ''
+                  ? `ANTENNA_HEIGHT=${gnssPoleHeight.trim()}m`
+                  : undefined,
+              )}
               disabled={isLoadingMeasurements || measurementsLoadFailed || (roadSurvey && (!roadFieldPlan || roadPlanLoading || !roadProjectCrsCode || activeRoadStation === null || !activeFeatureCode || (roadPlanSource === 'offline_cache' && !offlinePlanAcknowledged)))}
-              stationSetup={!!sessionState.setup}
+              // GNSS capture needs a receiver fix, not a station orientation.
+              stationSetup={measurementSource === 'gnss' ? true : !!sessionState.setup}
               pointIdPrefix={pointIdPrefix}
               nextPointNumber={nextPointNumber}
               featureCode={activeFeatureCode}
@@ -806,31 +956,128 @@ export function FieldDataCollector({
 
       {/* Instrument Connection Modal */}
       {showInstrumentPanel && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center">
-          <div className="bg-[var(--bg-primary)] w-full sm:max-w-2xl sm:rounded-xl rounded-t-xl max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between p-4 border-b border-[var(--border-color)]">
-              <h3 className="font-semibold text-[var(--text-primary)]">Connect Instrument</h3>
-              <button
-                onClick={() => setShowInstrumentPanel(false)}
-                className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="p-4">
-              <InstrumentConnectionPanel
-                importMode={roadSurvey ? 'latest' : 'all'}
-                onImportPoints={handleImportPoints}
-              />
-            </div>
-          </div>
-        </div>
+        <InstrumentConnectionModal
+          onClose={() => setShowInstrumentPanel(false)}
+          importMode={roadSurvey ? 'latest' : 'all'}
+          onImportPoints={handleImportPoints}
+        />
       )}
     </div>
   )
 }
 
 // ─── Sub-components ─────────────────────────────────────────────────────────
+
+/** The existing connection panel, presented consistently from every screen. */
+function InstrumentConnectionModal({
+  onClose,
+  importMode,
+  onImportPoints,
+}: {
+  onClose: () => void
+  importMode: 'latest' | 'all'
+  onImportPoints: (points: FieldInstrumentReading[]) => void | Promise<void>
+}) {
+  if (typeof window === 'undefined') return null
+  return (
+    <div className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center">
+      <div className="bg-[var(--bg-primary)] w-full sm:max-w-2xl sm:rounded-xl rounded-t-xl max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between p-4 border-b border-[var(--border-color)]">
+          <h3 className="font-semibold text-[var(--text-primary)]">Connect Instrument</h3>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close connection panel"
+            className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+          >
+            <X className="w-5 h-5" aria-hidden />
+          </button>
+        </div>
+        <div className="p-4">
+          <InstrumentConnectionPanel importMode={importMode} onImportPoints={onImportPoints} />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** GNSS session bar: receiver identity, pole height, and the fix the
+    receiver itself reports. Keyed from the shared instrument store — the
+    same source the connection panel and capture pipeline use. */
+function GnssSessionBar({
+  poleHeight,
+  onPoleHeightChange,
+  onConnect,
+  onChangeSource,
+}: {
+  poleHeight: string
+  onPoleHeightChange: (value: string) => void
+  onConnect: () => void
+  onChangeSource: () => void
+}) {
+  const { status, device, instrumentInfo, latestPoint } = useInstrumentStore()
+  const isConnected = status === 'connected' || status === 'streaming'
+  const receiverName = device?.name || instrumentInfo?.model || null
+  const fixLabel = ({ 1: 'Single', 2: 'DGPS', 4: 'RTK Fixed', 5: 'RTK Float' } as Record<number, string>)[latestPoint?.quality ?? -1]
+  const poleHeightValue = Number.parseFloat(poleHeight)
+
+  return (
+    <div className="border-b border-[var(--border-color)] bg-[var(--bg-secondary)] px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Satellite className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden />
+        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--text-primary)]">
+          {isConnected ? receiverName || 'GNSS receiver connected' : 'No receiver connected'}
+        </span>
+        {!isConnected && (
+          <button
+            type="button"
+            onClick={onConnect}
+            className="min-h-11 shrink-0 rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--accent)]"
+          >
+            Connect receiver
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onChangeSource}
+          className="min-h-11 shrink-0 px-2 text-xs font-semibold text-[var(--accent)]"
+        >
+          Change source
+        </button>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-secondary)]">
+        <span aria-live="polite">
+          {isConnected
+            ? latestPoint?.source === 'nmea'
+              ? `Fix: ${fixLabel ?? (latestPoint?.quality != null ? `code ${latestPoint.quality}` : 'waiting for readings')}`
+              : 'No receiver reading yet'
+            : 'Connect a receiver to capture GNSS points'}
+        </span>
+        {isConnected && latestPoint?.hdop != null && <span className="font-mono">HDOP {latestPoint.hdop.toFixed(1)}</span>}
+        {isConnected && latestPoint?.satellites != null && <span className="font-mono">SAT {latestPoint.satellites}</span>}
+      </div>
+      <label htmlFor="gnss-pole-height" className="mt-3 flex min-h-11 items-center gap-3 text-sm text-[var(--text-secondary)]">
+        <span className="shrink-0 font-medium">Pole height (m)</span>
+        <input
+          id="gnss-pole-height"
+          type="number"
+          inputMode="decimal"
+          step="0.01"
+          min="0"
+          value={poleHeight}
+          onChange={event => onPoleHeightChange(event.target.value)}
+          placeholder="e.g. 2.00"
+          className="min-h-11 w-28 rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] px-3 py-2 text-sm font-mono text-[var(--text-primary)]"
+        />
+        <span className="min-w-0 text-xs text-[var(--text-muted)]">
+          {poleHeight.trim() !== '' && Number.isFinite(poleHeightValue)
+            ? 'Recorded with every captured point as ANTENNA_HEIGHT.'
+            : 'Left blank until you enter it — blank is recorded as absent, never as zero.'}
+        </span>
+      </label>
+    </div>
+  )
+}
 
 function NavButton({
   active,
@@ -1092,5 +1339,4 @@ function SyncPanel({
   )
 }
 
-// Need to import Crosshair here for the NavButton
-import { Crosshair } from 'lucide-react'
+// Crosshair is imported with the other lucide icons at the top of the file.
