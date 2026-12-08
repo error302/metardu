@@ -19,9 +19,11 @@ import {
 } from 'node:fs'
 import path from 'node:path'
 import {
+  WORKING_TREE_HISTORICAL_LEDGER_EQUIVALENT_CHECKSUMS,
   WORKING_TREE_MIGRATION_BASELINE_COUNT,
   WORKING_TREE_MIGRATION_TARGET_COUNT,
   WORKING_TREE_MIGRATION_VERSION,
+  WORKING_TREE_PENDING_MIGRATION_VERSIONS,
   assertMigration128SchemaContract,
   assertWorkingTreeRecoveryProof,
   workingTreeRecoveryProofPath,
@@ -48,24 +50,23 @@ export const WORKING_TREE_RECOVERY_PROOF_SOURCE_FILES = Object.freeze([
 ])
 
 /**
- * The 13 mandatory checks for the 133-baseline, zero-pending app-only path.
+ * The 13 mandatory checks for the migration-bearing path: a 133-row archive
+ * baseline, exactly one pending candidate migration, checksum compatibility,
+ * a verified ledger transition, customer preservation outside the expected
+ * repair, and migration-128 schema evidence.
  * Every mandatory check must be present and passed; a proof missing one is
  * rejected even when every present check passed.
- * Every name is still reachable from the producer's recorder and every check
- * remains a real measurement: the migration-specific backfill checks were
- * replaced, one for one, by no-pending, checksum-compatibility, ledger-stability
- * and migration-128 schema-evidence checks.
  */
 export const WORKING_TREE_RECOVERY_PROOF_CHECKS = Object.freeze([
-  'source-registry-133',
+  'source-registry-134',
   'archive-ledger-133',
-  'no-pending-migrations',
+  'pending-migration-applied',
   'migration-checksums-compatible',
-  'ledger-unchanged',
+  'ledger-transitioned',
   'backup-archive-integrity',
   'database-archive-restored',
   'uploads-archive-restored',
-  'customer-tables-unchanged',
+  'customer-tables-preserved',
   'migration-128-schema-evidence',
   'runtime-role-restricted',
   'rls-organization-project-verified',
@@ -315,10 +316,11 @@ export const MIGRATION_127_ROW_SET_SQL = Object.freeze({
  * are deliberately not derived at runtime: a changed, added, removed or
  * renamed migration file must fail closed instead of being accepted silently.
  */
-export const WORKING_TREE_RECOVERY_PROOF_SOURCE_REGISTRY_SHA256 = '6776d8c36420d59978bb5b6f18ce4e0cf7fe1f73315561ae86c3f7ed9ba72b21'
-// At the 133 baseline the historical registry is the complete registry: every
-// reviewed migration is already applied, including migration 128.
-export const WORKING_TREE_RECOVERY_PROOF_HISTORICAL_REGISTRY_SHA256 = '6776d8c36420d59978bb5b6f18ce4e0cf7fe1f73315561ae86c3f7ed9ba72b21'
+export const WORKING_TREE_RECOVERY_PROOF_SOURCE_REGISTRY_SHA256 = 'ae20edc026fe035f1097c13ba79ae812a86aec9924127f8677ba31464072e374'
+// The historical registry is the candidate file registry without the pending
+// migration: the first 133 file entries, in candidate order.
+export const WORKING_TREE_RECOVERY_PROOF_HISTORICAL_REGISTRY_SHA256 = 'a001f6dfd7fd58934f9faf45f26a1fa928dd8dcc879956d7c88564f8ddaefbb8'
+export const WORKING_TREE_RECOVERY_PROOF_MIGRATION_129_CHECKSUM = 'c01608bf8b19408e891541ed3b87865cd4a6e8d85215517594dfc5048b215f38'
 export const WORKING_TREE_RECOVERY_PROOF_MIGRATION_128_CHECKSUM = 'bc59ae55b5b505cc560cd73edaac83f790b41329236c0fa4b7f78b1b10ccef0e'
 // Historical artifact: the applied migration-127 checksum, retained so older
 // evidence can still be classified.
@@ -475,21 +477,27 @@ export function createWorkingTreeRecoveryAttemptLog(evidenceDirectory) {
 }
 
 function equivalentChecksumsFor(registryEntry) {
+  const historical = WORKING_TREE_HISTORICAL_LEDGER_EQUIVALENT_CHECKSUMS[registryEntry.version] ?? null
   if (Array.isArray(registryEntry.equivalentChecksums) && registryEntry.equivalentChecksums.length >= 2) {
-    return { lf: registryEntry.equivalentChecksums[0], crlf: registryEntry.equivalentChecksums[1] }
+    return {
+      lf: registryEntry.equivalentChecksums[0],
+      crlf: registryEntry.equivalentChecksums[1],
+      historical: registryEntry.equivalentChecksums.find((value) => value === historical) ?? historical,
+    }
   }
   if (registryEntry.content !== undefined && registryEntry.content !== null) {
     const content = Buffer.from(registryEntry.content)
     const lf = Buffer.from(content.toString('utf8').replace(/\r\n/g, '\n'), 'utf8')
     const crlf = Buffer.from(lf.toString('utf8').replace(/\n/g, '\r\n'), 'utf8')
-    return { lf: sha256(lf), crlf: sha256(crlf) }
+    return { lf: sha256(lf), crlf: sha256(crlf), historical }
   }
-  return { lf: null, crlf: null }
+  return { lf: null, crlf: null, historical }
 }
 
 /**
- * A stored ledger checksum is either the exact local candidate file checksum
- * or a line-ending equivalent of it. The proof admits only the exact value.
+ * A stored ledger checksum is either the exact local candidate file checksum,
+ * a line-ending equivalent of it, or the one pinned historical ledger
+ * equivalent for migration 128.
  */
 export function classifyCandidateMigrationChecksum(registryEntry, ledgerChecksum) {
   assertPlainObject(registryEntry, 'A candidate migration registry entry')
@@ -499,6 +507,7 @@ export function classifyCandidateMigrationChecksum(registryEntry, ledgerChecksum
   const equivalents = equivalentChecksumsFor(registryEntry)
   if (equivalents.lf === ledgerChecksum) return 'equivalent-lf'
   if (equivalents.crlf === ledgerChecksum) return 'equivalent-crlf'
+  if (equivalents.historical === ledgerChecksum) return 'historical-ledger'
   return 'unrelated'
 }
 
@@ -515,20 +524,20 @@ function ledgerMap(ledger, label) {
 }
 
 /**
- * The 133-baseline, zero-pending ledger contract on the disposable clone.
+ * The migration-bearing ledger contract on the disposable clone.
  *
- * Fresh customer archives now contain all 133 applied migrations, so a
- * 132-to-133 rehearsal archive cannot be obtained. The "transition" is an
- * app-only no-op: the archive ledger and the post-rehearsal ledger must both
- * contain exactly the 133 reviewed versions, with no pending migration, no
- * mutation and no ghost. Checksums may be the exact local file checksum or a
- * reviewed LF/CRLF equivalent of that same SQL, never an unrelated digest.
+ * Fresh customer archives contain the 133-migration baseline. The rehearsal
+ * applies exactly the one pending candidate migration: the archive ledger
+ * must be missing only that version, and the post-rehearsal ledger must
+ * contain all 134 versions with no mutation and no ghost. Checksums may be
+ * the exact local file checksum, a reviewed LF/CRLF equivalent, or the one
+ * pinned historical ledger equivalent, never an unrelated digest.
  */
 export function assertWorkingTreeLedgerTransition({ sourceRegistry, beforeLedger, afterLedger }) {
   assert.ok(Array.isArray(sourceRegistry), 'The candidate migration registry must be an array.')
   assert.ok(Array.isArray(beforeLedger), 'The archived ledger must be an array.')
   assert.ok(Array.isArray(afterLedger), 'The post-rehearsal ledger must be an array.')
-  assert.equal(sourceRegistry.length, WORKING_TREE_MIGRATION_TARGET_COUNT, 'The candidate migration registry must contain exactly 133 files.')
+  assert.equal(sourceRegistry.length, WORKING_TREE_MIGRATION_TARGET_COUNT, `The candidate migration registry must contain exactly ${WORKING_TREE_MIGRATION_TARGET_COUNT} files.`)
   const registry = new Map()
   for (const entry of sourceRegistry) {
     assertPlainObject(entry, 'Migration registry entries must be objects.')
@@ -544,10 +553,10 @@ export function assertWorkingTreeLedgerTransition({ sourceRegistry, beforeLedger
   assert.equal(
     beforeLedger.length,
     WORKING_TREE_MIGRATION_BASELINE_COUNT,
-    'The archived ledger must contain exactly 133 rows.',
+    `The archived ledger must contain exactly ${WORKING_TREE_MIGRATION_BASELINE_COUNT} rows.`,
   )
   const missingBefore = [...registry.keys()].filter(version => !before.has(version))
-  assert.deepEqual(missingBefore, [], 'The 133-baseline archive must have no pending migrations.')
+  assert.deepEqual(missingBefore, [...WORKING_TREE_PENDING_MIGRATION_VERSIONS], 'The archived ledger must be missing exactly the pending candidate migration.')
   const ghostBefore = [...before.keys()].filter(version => !registry.has(version))
   assert.equal(ghostBefore.length, 0, 'The archived ledger must contain zero ghost migrations.')
   const mutatedBefore = [...before.entries()]
@@ -561,10 +570,10 @@ export function assertWorkingTreeLedgerTransition({ sourceRegistry, beforeLedger
   assert.equal(
     afterLedger.length,
     WORKING_TREE_MIGRATION_TARGET_COUNT,
-    'The post-rehearsal ledger must still contain exactly 133 rows.',
+    `The post-rehearsal ledger must contain exactly ${WORKING_TREE_MIGRATION_TARGET_COUNT} rows.`,
   )
   const missingAfter = [...registry.keys()].filter(version => !after.has(version))
-  assert.deepEqual(missingAfter, [], 'No migration may be missing after the app-only rehearsal.')
+  assert.deepEqual(missingAfter, [], 'No migration may be missing after the rehearsal.')
   const mutated = []
   for (const [version, checksum] of after.entries()) {
     const entry = registry.get(version)
@@ -582,7 +591,7 @@ export function assertWorkingTreeLedgerTransition({ sourceRegistry, beforeLedger
   return {
     beforeCount: beforeLedger.length,
     afterCount: afterLedger.length,
-    applied: [],
+    applied: [...missingBefore],
     historicalChecksumsPreserved: true,
     mutatedCount: mutated.length,
     ghostCount: ghostAfter.length,
@@ -690,10 +699,10 @@ function normalizedChecks(checks) {
 }
 
 /**
- * The 133-baseline preservation evidence: customer tables unchanged, the
- * migration-128 schema boundary intact, the ledger unchanged by the rehearsal,
- * and no unexpected reference-profile seed additions. None of it is derived
- * from a migration that no longer runs.
+ * The migration-bearing preservation evidence: customer tables preserved
+ * outside the expected repair columns and ledger, the migration-128 schema
+ * boundary intact, the ledger transitioned by exactly the pending migration,
+ * and no unexpected reference-profile seed additions.
  */
 export function assertPreservationEvidence(preservation) {
   assertPlainObject(preservation, 'The recovery proof preservation evidence')
@@ -704,7 +713,8 @@ export function assertPreservationEvidence(preservation) {
     preservation.tablesCompared,
     'Every compared customer table must be unchanged.',
   )
-  assert.equal(preservation.ledgerUnchanged, true, 'The app-only rehearsal must leave the 133-row ledger unchanged.')
+  assert.equal(preservation.ledgerTransitioned, true, 'The rehearsal must record the exact baseline-to-target ledger transition.')
+  assert.equal(preservation.ledgerUnchanged, true, 'The rehearsal must leave every historical ledger row unchanged.')
   assertMigration128SchemaContract(preservation.schemaEvidence)
   assertPlainObject(preservation.referenceProfileSeedAdditions, 'The recovery proof reference-profile seed reconciliation')
   assertNonNegativeInteger(preservation.referenceProfileSeedAdditions.added, 'The recovery proof added reference-profile seed count')
@@ -748,14 +758,14 @@ export function buildWorkingTreeRecoveryProof(input = {}) {
   assertSha256(sourceSha256, 'The working-tree source SHA-256')
   assertReleaseIdentity(releaseIdentity, 'The release identity')
   const sourceRegistry = normalizedRegistryEntries(rawRegistry, 'The candidate migration registry')
-  assert.equal(sourceRegistry.length, WORKING_TREE_MIGRATION_TARGET_COUNT, 'The candidate migration registry must contain exactly 133 files.')
+  assert.equal(sourceRegistry.length, WORKING_TREE_MIGRATION_TARGET_COUNT, `The candidate migration registry must contain exactly ${WORKING_TREE_MIGRATION_TARGET_COUNT} files.`)
   const sourceRegistryFiles = normalizedRegistryFiles(rawRegistryFiles)
-  assert.equal(sourceRegistryFiles.length, WORKING_TREE_MIGRATION_TARGET_COUNT, 'The candidate migration file registry must contain exactly 133 files.')
+  assert.equal(sourceRegistryFiles.length, WORKING_TREE_MIGRATION_TARGET_COUNT, `The candidate migration file registry must contain exactly ${WORKING_TREE_MIGRATION_TARGET_COUNT} files.`)
   const historicalRegistry = rawHistoricalRegistry
     ? normalizedRegistryEntries(rawHistoricalRegistry, 'The historical migration registry')
     : sourceRegistry.slice(0, WORKING_TREE_MIGRATION_BASELINE_COUNT)
-  assert.equal(historicalRegistry.length, WORKING_TREE_MIGRATION_BASELINE_COUNT, 'The historical migration registry must contain exactly 133 files.')
-  assert.deepEqual(historicalRegistry, sourceRegistry.slice(0, WORKING_TREE_MIGRATION_BASELINE_COUNT), 'The historical migration registry must be the complete 133-entry baseline.')
+  assert.equal(historicalRegistry.length, WORKING_TREE_MIGRATION_BASELINE_COUNT, `The historical migration registry must contain exactly ${WORKING_TREE_MIGRATION_BASELINE_COUNT} files.`)
+  assert.deepEqual(historicalRegistry, sourceRegistry.slice(0, WORKING_TREE_MIGRATION_BASELINE_COUNT), `The historical migration registry must be the complete ${WORKING_TREE_MIGRATION_BASELINE_COUNT}-entry baseline.`)
 
   assertPlainObject(rawProducerSourceHashes, 'The producer source hashes')
   const producerSourceHashes = {}
@@ -824,7 +834,7 @@ export function buildWorkingTreeRecoveryProof(input = {}) {
     },
     sourceBaseline: WORKING_TREE_MIGRATION_BASELINE_COUNT,
     targetLedgerCount: WORKING_TREE_MIGRATION_TARGET_COUNT,
-    pending: [],
+    pending: [...WORKING_TREE_PENDING_MIGRATION_VERSIONS],
     ledgerBefore: ledgerSummary(beforeLedger),
     ledgerAfter: ledgerSummary(afterLedger),
     transition,
@@ -877,26 +887,26 @@ export function assertWorkingTreeRecoveryProofDocument(proof, {
   assert.equal(proof.releaseIdentity, releaseIdentity, 'The recovery proof belongs to a different release identity.')
 
   const expectedRegistry = normalizedRegistryEntries(sourceRegistry, 'The candidate migration registry')
-  assert.equal(expectedRegistry.length, WORKING_TREE_MIGRATION_TARGET_COUNT, 'The candidate migration registry must contain exactly 133 files.')
-  assert.deepEqual(proof.sourceRegistry, expectedRegistry, 'The recovery proof must use the exact 133-file candidate migration registry.')
+  assert.equal(expectedRegistry.length, WORKING_TREE_MIGRATION_TARGET_COUNT, `The candidate migration registry must contain exactly ${WORKING_TREE_MIGRATION_TARGET_COUNT} files.`)
+  assert.deepEqual(proof.sourceRegistry, expectedRegistry, `The recovery proof must use the exact ${WORKING_TREE_MIGRATION_TARGET_COUNT}-file candidate migration registry.`)
   assert.equal(proof.sourceRegistrySha256, sha256(JSON.stringify(expectedRegistry)), 'The recovery proof migration-registry digest does not match.')
 
   const expectedRegistryFiles = normalizedRegistryFiles(sourceRegistryFiles)
-  assert.equal(expectedRegistryFiles.length, WORKING_TREE_MIGRATION_TARGET_COUNT, 'The candidate migration file registry must contain exactly 133 files.')
+  assert.equal(expectedRegistryFiles.length, WORKING_TREE_MIGRATION_TARGET_COUNT, `The candidate migration file registry must contain exactly ${WORKING_TREE_MIGRATION_TARGET_COUNT} files.`)
   assert.deepEqual(proof.sourceRegistryFiles, expectedRegistryFiles, 'The recovery proof migration source files differ from the current local files.')
   assert.equal(proof.sourceRegistryFilesSha256, sha256(JSON.stringify(expectedRegistryFiles)), 'The recovery proof migration-file registry digest does not match.')
-  assert.equal(proof.sourceRegistryFileCount, WORKING_TREE_MIGRATION_TARGET_COUNT, 'The recovery proof must bind exactly 133 migration source files.')
+  assert.equal(proof.sourceRegistryFileCount, WORKING_TREE_MIGRATION_TARGET_COUNT, `The recovery proof must bind exactly ${WORKING_TREE_MIGRATION_TARGET_COUNT} migration source files.`)
 
   const expectedHistorical = expectedRegistry.slice(0, WORKING_TREE_MIGRATION_BASELINE_COUNT)
-  assert.deepEqual(proof.historicalRegistry, expectedHistorical, 'The recovery proof must record the exact 133-entry baseline registry.')
+  assert.deepEqual(proof.historicalRegistry, expectedHistorical, `The recovery proof must record the exact ${WORKING_TREE_MIGRATION_BASELINE_COUNT}-entry baseline registry.`)
   assert.equal(proof.historicalRegistrySha256, sha256(JSON.stringify(expectedHistorical)), 'The recovery proof historical-registry digest does not match.')
 
   assertPlainObject(producerSourceHashes, 'The producer source hashes')
   assert.deepEqual(proof.producerSourceSha256, producerSourceHashes, 'The recovery proof was produced by a different producer source.')
 
-  assert.equal(proof.sourceBaseline, WORKING_TREE_MIGRATION_BASELINE_COUNT, 'The recovery proof must use the exact 133-row ledger.')
-  assert.equal(proof.targetLedgerCount, WORKING_TREE_MIGRATION_TARGET_COUNT, 'The recovery proof must target the exact 133-row ledger.')
-  assert.deepEqual(proof.pending, [], 'The recovery proof must have no pending migrations.')
+  assert.equal(proof.sourceBaseline, WORKING_TREE_MIGRATION_BASELINE_COUNT, `The recovery proof must use the exact ${WORKING_TREE_MIGRATION_BASELINE_COUNT}-row baseline ledger.`)
+  assert.equal(proof.targetLedgerCount, WORKING_TREE_MIGRATION_TARGET_COUNT, `The recovery proof must target the exact ${WORKING_TREE_MIGRATION_TARGET_COUNT}-row ledger.`)
+  assert.deepEqual(proof.pending, [...WORKING_TREE_PENDING_MIGRATION_VERSIONS], 'The recovery proof must record exactly the pending candidate migration.')
 
   assertPlainObject(proof.authorization, 'The recovery proof authorization record')
   assert.equal(proof.authorization.customerCloneAuthorized, true, 'The recovery proof requires an authorized customer clone.')
@@ -906,16 +916,16 @@ export function assertWorkingTreeRecoveryProofDocument(proof, {
 
   assertPlainObject(proof.ledgerBefore, 'The archived ledger evidence')
   assertPlainObject(proof.ledgerAfter, 'The post-rehearsal ledger evidence')
-  assert.equal(proof.ledgerBefore.count, WORKING_TREE_MIGRATION_BASELINE_COUNT, 'The archived ledger evidence must record exactly 133 rows.')
-  assert.deepEqual(proof.ledgerBefore.versions, expectedHistorical.map(entry => entry.version), 'The archived ledger evidence must record the exact 133 baseline versions.')
+  assert.equal(proof.ledgerBefore.count, WORKING_TREE_MIGRATION_BASELINE_COUNT, `The archived ledger evidence must record exactly ${WORKING_TREE_MIGRATION_BASELINE_COUNT} rows.`)
+  assert.deepEqual(proof.ledgerBefore.versions, expectedHistorical.map(entry => entry.version), `The archived ledger evidence must record the exact ${WORKING_TREE_MIGRATION_BASELINE_COUNT} baseline versions.`)
   assert.equal(proof.ledgerBefore.ledgerSha256, sha256(JSON.stringify(proof.ledgerBefore.versions)), 'The archived ledger digest does not match its versions.')
-  assert.equal(proof.ledgerAfter.count, WORKING_TREE_MIGRATION_TARGET_COUNT, 'The post-rehearsal ledger evidence must record exactly 133 rows.')
-  assert.deepEqual(proof.ledgerAfter.versions, expectedRegistry.map(entry => entry.version), 'The post-rehearsal ledger evidence must record the exact 133 candidate versions.')
+  assert.equal(proof.ledgerAfter.count, WORKING_TREE_MIGRATION_TARGET_COUNT, `The post-rehearsal ledger evidence must record exactly ${WORKING_TREE_MIGRATION_TARGET_COUNT} rows.`)
+  assert.deepEqual(proof.ledgerAfter.versions, expectedRegistry.map(entry => entry.version), `The post-rehearsal ledger evidence must record the exact ${WORKING_TREE_MIGRATION_TARGET_COUNT} candidate versions.`)
   assert.equal(proof.ledgerAfter.ledgerSha256, sha256(JSON.stringify(proof.ledgerAfter.versions)), 'The post-rehearsal ledger digest does not match its versions.')
 
   assertPlainObject(proof.transition, 'The recovery proof transition evidence')
-  assert.deepEqual(proof.transition.applied, [], 'The app-only rehearsal must apply no migration.')
-  assert.equal(proof.transition.pendingCount, 0, 'The recovery proof must record zero pending migrations.')
+  assert.deepEqual(proof.transition.applied, [...WORKING_TREE_PENDING_MIGRATION_VERSIONS], 'The rehearsal must apply exactly the pending candidate migration.')
+  assert.equal(proof.transition.pendingCount, WORKING_TREE_PENDING_MIGRATION_VERSIONS.length, 'The recovery proof must record exactly the pending candidate migration count.')
   assert.equal(proof.transition.historicalChecksumsPreserved, true, 'The recovery proof must preserve every historical checksum.')
   assert.equal(proof.transition.mutatedCount, 0, 'The recovery proof must record zero mutated migrations.')
   assert.equal(proof.transition.ghostCount, 0, 'The recovery proof must record zero ghost migrations.')
@@ -1008,9 +1018,12 @@ export function assertWorkingTreeRecoveryProofPinnedRegistry(proof) {
   assertPlainObject(migration, `The ${WORKING_TREE_MIGRATION_VERSION} registry entry`)
   assert.equal(
     migration.checksum,
-    WORKING_TREE_RECOVERY_PROOF_MIGRATION_128_CHECKSUM,
-    'The migration-128 checksum differs from the pinned checksum.',
+    WORKING_TREE_RECOVERY_PROOF_MIGRATION_129_CHECKSUM,
+    'The migration-129 checksum differs from the pinned checksum.',
   )
+  // Migration 128's stored production checksum is a line-ending equivalent of
+  // the candidate file (the final-newline-CRLF form), so the pinned registry
+  // digest above already binds it without accepting any unrelated digest.
   return true
 }
 

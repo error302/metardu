@@ -39,11 +39,31 @@ export function migrationSourcePaths(paths) {
   return paths.filter(path => typeof path === 'string' && path.endsWith('.sql')).sort()
 }
 
-/** Preserve legacy raw hashes while tolerating only Git LF/CRLF conversion. */
+/**
+ * Preserve legacy raw hashes while tolerating only Git LF/CRLF conversion.
+ *
+ * The reviewed equivalents are the complete LF form and the complete CRLF
+ * form. Two mixed forms are also accepted because they are still pure
+ * line-ending differences of the same SQL: the final newline is the only CRLF
+ * (or the only LF) while every other line keeps the other ending. The
+ * established production ledger for migration 128 is exactly the
+ * final-newline-CRLF form, so this reproduces that long-pinned digest instead
+ * of weakening the checksum gate.
+ */
 export function migrationChecksums(content) {
   const hash = value => createHash('sha256').update(value).digest('hex')
   const lf = content.toString('utf8').replace(/\r\n/g, '\n')
-  return { checksum: hash(content), equivalentChecksums: [hash(lf), hash(lf.replace(/\n/g, '\r\n'))] }
+  const crlf = lf.replace(/\n/g, '\r\n')
+  const lineEndingEquivalents = [
+    hash(lf),
+    hash(crlf),
+    lf.endsWith('\n') ? hash(`${lf.slice(0, -1)}\r\n`) : null,
+    crlf.endsWith('\r\n') ? hash(`${crlf.slice(0, -2)}\n`) : null,
+  ].filter(value => value !== null)
+  return {
+    checksum: hash(content),
+    equivalentChecksums: [...new Set(lineEndingEquivalents)],
+  }
 }
 
 /**

@@ -49,6 +49,8 @@ import {
   writeWorkingTreeRecoveryProofAtomic,
 } from './working-tree-recovery-proof.mjs'
 import {
+  WORKING_TREE_MIGRATION_TARGET_COUNT,
+  WORKING_TREE_PENDING_MIGRATION_VERSIONS,
   assertMigration128SchemaContract,
   computeWorkingTreeSourceHash,
   workingTreeEvidenceDirectory,
@@ -143,15 +145,15 @@ export function sanitizedRecoveryEnvironment(base) {
  * and the recorder fails closed for every other name.
  */
 export const PRODUCER_RECOVERY_CHECK_NAMES = Object.freeze([
-  'source-registry-133',
+  'source-registry-134',
   'archive-ledger-133',
-  'no-pending-migrations',
+  'pending-migration-applied',
   'migration-checksums-compatible',
-  'ledger-unchanged',
+  'ledger-transitioned',
   'backup-archive-integrity',
   'database-archive-restored',
   'uploads-archive-restored',
-  'customer-tables-unchanged',
+  'customer-tables-preserved',
   'migration-128-schema-evidence',
   'runtime-role-restricted',
   'rls-organization-project-verified',
@@ -567,8 +569,9 @@ export async function prepareRecoveryProof({ root, sourceSha256 }) {
     path: file.path,
     checksum: file.checksum,
   }))
-  // At the 133 baseline every reviewed migration is already applied, so the
-  // historical registry is the complete registry; there is no pending migration.
+  // The archived customer ledger is the 133-row baseline: every reviewed
+  // migration up to 128 is already applied and exactly one candidate
+  // migration (129) is pending.
   const historicalRegistry = sourceRegistry.slice(0, 133)
   assertWorkingTreeRecoveryProofPinnedRegistry({
     sourceRegistry,
@@ -686,6 +689,126 @@ async function snapshot(client, catalog, columnsByTable, originalToleranceIds = 
     await client.query('ROLLBACK')
     throw error
   }
+}
+
+/**
+ * Migration 129 repairs legacy workflow steps in public.projects. These are
+ * the only columns it may write, and the only rows it may touch are those
+ * matching the two reviewed predicates. Everything else must stay identical.
+ */
+export const PROJECT_WORKFLOW_REPAIR_MUTABLE_COLUMNS = Object.freeze([
+  'workflow_step',
+  'workflow_max_unlocked',
+  'updated_at',
+])
+export const PROJECT_STEP_REPAIR_PREDICATE = "survey_type IN ('engineering','construction','geodetic','drone','deformation') AND workflow_step = 5"
+export const PROJECT_UNLOCKED_REPAIR_PREDICATE = 'COALESCE(workflow_max_unlocked,-1) > 6 OR COALESCE(workflow_max_unlocked,-1) < COALESCE(workflow_step,1)'
+
+const MIGRATION_129_SCHEMA_EVIDENCE_SQL = `SELECT
+  to_regclass('public.project_workflow_review_outcomes') IS NOT NULL AS "tableExists",
+  COALESCE((SELECT c.relrowsecurity FROM pg_class c WHERE c.oid='public.project_workflow_review_outcomes'::regclass),FALSE) AS "rlsEnabled",
+  (SELECT count(*)::integer FROM public.project_workflow_review_outcomes) AS "rowCount",
+  EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='public.project_workflow_review_outcomes'::regclass AND tgname='workflow_review_outcome_immutable' AND NOT tgisinternal) AS "appendOnlyTrigger",
+  to_regprocedure('public.workflow_review_project_access(uuid,boolean)') IS NOT NULL AS "accessFunction",
+  to_regprocedure('public.reject_workflow_review_outcome_mutation()') IS NOT NULL AS "mutationFunction"`
+
+export async function migration129SchemaEvidence(client) {
+  const evidence = (await client.query(MIGRATION_129_SCHEMA_EVIDENCE_SQL)).rows[0]
+  return {
+    tableExists: evidence.tableExists === true,
+    rlsEnabled: evidence.rlsEnabled === true,
+    rowCount: evidence.rowCount,
+    appendOnlyTrigger: evidence.appendOnlyTrigger === true,
+    accessFunction: evidence.accessFunction === true,
+    mutationFunction: evidence.mutationFunction === true,
+  }
+}
+
+export function assertMigration129SchemaContract(evidence) {
+  assert.equal(evidence?.tableExists, true, 'Migration 129 must create the workflow review outcome table.')
+  assert.equal(evidence?.rlsEnabled, true, 'Migration 129 must enable row level security on the new table.')
+  assert.equal(evidence?.rowCount, 0, 'Migration 129 only creates the evidence table; it must not seed review outcomes.')
+  assert.equal(evidence?.appendOnlyTrigger, true, 'Migration 129 must install the append-only trigger.')
+  assert.equal(evidence?.accessFunction, true, 'Migration 129 must install the project access function.')
+  assert.equal(evidence?.mutationFunction, true, 'Migration 129 must install the mutation-rejection function.')
+  return true
+}
+
+function projectPayloadExpression(columns) {
+  const keys = columns.map(quotedLiteral).join(',')
+  return `(SELECT jsonb_object_agg(j.key,CASE WHEN jsonb_typeof(j.value)='number'
+    THEN to_jsonb(trim_scale((j.value #>> '{}')::numeric)) ELSE j.value END ORDER BY j.key)
+    FROM jsonb_each(to_jsonb(t)) j WHERE j.key=ANY(ARRAY[${keys}]))`
+}
+
+async function projectFingerprint(client, columns, idSelection = null) {
+  const payload = projectPayloadExpression(columns)
+  const filter = idSelection ? `WHERE ${idSelection.sql}` : ''
+  const query = `SELECT count(*)::integer AS rows,
+    md5(COALESCE(string_agg(md5(payload::text),'' ORDER BY md5(payload::text)),'')) AS fingerprint
+    FROM (SELECT ${payload} AS payload FROM public.projects t ${filter}) rows`
+  return (await client.query(query, idSelection?.values ?? [])).rows[0]
+}
+
+/**
+ * The preservation baseline/after pair for the migration-129 workflow repair.
+ * The stable fingerprint excludes the three reviewed mutable columns, so it
+ * proves no other column changed on any project. The untouched fingerprint
+ * covers every column for the rows outside the repaired set, so it proves no
+ * unrelated project row changed at all.
+ */
+export async function projectRepairEvidence(client, columns) {
+  const stableColumns = columns.filter(column => !PROJECT_WORKFLOW_REPAIR_MUTABLE_COLUMNS.includes(column))
+  const stepTargets = (await client.query(
+    `SELECT id::text AS id FROM public.projects t WHERE ${PROJECT_STEP_REPAIR_PREDICATE} ORDER BY id::text`,
+  )).rows.map(row => row.id)
+  const repairTargets = (await client.query(
+    `SELECT id::text AS id FROM public.projects t WHERE (${PROJECT_STEP_REPAIR_PREDICATE}) OR (${PROJECT_UNLOCKED_REPAIR_PREDICATE}) ORDER BY id::text`,
+  )).rows.map(row => row.id)
+  const all = await projectFingerprint(client, columns)
+  const stable = await projectFingerprint(client, stableColumns)
+  const untouched = await projectFingerprint(client, columns, { sql: 'NOT(id::text=ANY($1::text[]))', values: [repairTargets] })
+  const identity = (await client.query(
+    'SELECT md5(COALESCE(string_agg(id::text,\'\' ORDER BY id::text),\'\')) AS digest FROM public.projects',
+  )).rows[0].digest
+  return {
+    rowCount: all.rows,
+    identityDigest: identity,
+    fullFingerprint: all.fingerprint,
+    stableFingerprint: stable.fingerprint,
+    untouchedFingerprint: untouched.fingerprint,
+    untouchedRowCount: untouched.rows,
+    stepTargetCount: stepTargets.length,
+    repairTargetCount: repairTargets.length,
+    stepTargetIds: stepTargets,
+    repairTargetIds: repairTargets,
+  }
+}
+
+/**
+ * After the migration: the repaired rows must no longer match either legacy
+ * predicate, every step-repair target must sit on the registered step 6, and
+ * no project may keep an unlocked value outside the registered 1..6 range or
+ * below its current step.
+ */
+export async function assertProjectRepairApplied(client, before) {
+  const residual = (await client.query(
+    `SELECT count(*)::integer AS count FROM public.projects t WHERE (${PROJECT_STEP_REPAIR_PREDICATE}) OR (${PROJECT_UNLOCKED_REPAIR_PREDICATE})`,
+  )).rows[0].count
+  assert.equal(residual, 0, 'The workflow step repair left a project row matching a repaired legacy predicate.')
+  const strayStep = (await client.query(
+    `SELECT count(*)::integer AS count FROM public.projects t WHERE id::text=ANY($1::text[]) AND workflow_step IS DISTINCT FROM 6`,
+    [before.stepTargetIds],
+  )).rows[0].count
+  assert.equal(strayStep, 0, 'A repaired project did not land on the registered submission step.')
+  const strayUnlocked = (await client.query(
+    `SELECT count(*)::integer AS count FROM public.projects t WHERE id::text=ANY($1::text[])
+      AND workflow_max_unlocked IS NOT NULL
+      AND (workflow_max_unlocked < 1 OR workflow_max_unlocked > 6 OR workflow_max_unlocked < COALESCE(workflow_step,1))`,
+    [before.repairTargetIds],
+  )).rows[0].count
+  assert.equal(strayUnlocked, 0, 'A repaired project kept an incoherent unlocked step.')
+  return true
 }
 
 /**
@@ -1035,7 +1158,7 @@ export async function executeRecoveryProof({ root, sourceSha256, prepared, execu
     assert.equal(adminAddress.port, '55433')
     const container = JSON.parse(docker(['inspect', prepared.service.container]))[0]
     assertRehearsalServiceIdentity(prepared.service, container)
-    checked('source-registry-133')
+    checked('source-registry-134')
 
     /*
      * The precondition phase. Both gates run before the disposable clone
@@ -1206,7 +1329,7 @@ export async function executeRecoveryProof({ root, sourceSha256, prepared, execu
     assert.equal(beforeLedger.length, 133, 'The restored clone ledger must contain exactly 133 rows.')
     const registryByVersion = new Map(prepared.sourceFiles.map(entry => [entry.version, entry]))
     const missingBefore = prepared.sourceRegistry.filter(entry => !beforeLedger.some(row => row.version === entry.version)).map(entry => entry.version)
-    assert.deepEqual(missingBefore, [], 'The restored clone must have no pending migrations.')
+    assert.deepEqual(missingBefore, [...WORKING_TREE_PENDING_MIGRATION_VERSIONS], 'The restored clone must be missing exactly the pending candidate migration.')
     // A stored checksum is compatible when it equals the exact local candidate
     // file checksum or a reviewed LF/CRLF equivalent of that same SQL. An
     // unrelated digest is rejected, so applied migration hashes are preserved.
@@ -1218,11 +1341,26 @@ export async function executeRecoveryProof({ root, sourceSha256, prepared, execu
     const ghostBefore = beforeLedger.filter(row => !registryByVersion.has(row.version)).map(row => row.version)
     assert.deepEqual(ghostBefore, [], 'The restored clone ledger contains ghost migrations.')
     checked('archive-ledger-133')
-    checked('no-pending-migrations')
     checked('migration-checksums-compatible')
 
     authorize('provision-runtime-role')
     state.phase = 'schema-verification'
+    // The workflow-repair baseline is captured while the clone is still on the
+    // archived 133-migration schema, immediately before the real migration
+    // service runs.
+    const projectColumns = columnsByTable.get('projects')
+    assert.ok(Array.isArray(projectColumns) && projectColumns.length > 0, 'The restored clone must expose the projects table.')
+    state.projectRepairBefore = await projectRepairEvidence(state.clone, projectColumns)
+    state.originalToleranceIds = (await state.clone.query(
+      'SELECT id::text AS id FROM public.tolerance_profiles ORDER BY id::text',
+    )).rows.map(row => row.id)
+    assert.equal(
+      state.projectRepairBefore.repairTargetCount,
+      (await state.clone.query(
+        `SELECT count(*)::integer AS count FROM public.projects t WHERE (${PROJECT_STEP_REPAIR_PREDICATE}) OR (${PROJECT_UNLOCKED_REPAIR_PREDICATE})`,
+      )).rows[0].count,
+      'The workflow repair baseline must count every project row it is allowed to touch.',
+    )
     const runtimePassword = randomBytes(32).toString('hex')
     ownRecoveryRole(state.roleOwnership, state.roleOwnership.runtimeRole)
     const childEnv = {
@@ -1247,8 +1385,10 @@ export async function executeRecoveryProof({ root, sourceSha256, prepared, execu
       beforeLedger,
       afterLedger,
     })
-    assert.deepEqual(afterLedger, beforeLedger, 'The app-only rehearsal must not change the migration ledger.')
-    checked('ledger-unchanged')
+    assert.deepEqual(state.transition.applied, [...WORKING_TREE_PENDING_MIGRATION_VERSIONS], 'The rehearsal must apply exactly the pending candidate migration.')
+    assert.equal(afterLedger.length, WORKING_TREE_MIGRATION_TARGET_COUNT, 'The migrated clone ledger must reach the candidate target count.')
+    checked('pending-migration-applied')
+    checked('ledger-transitioned')
 
     authorize('verify-customer-preservation')
     state.phase = 'preservation'
@@ -1257,19 +1397,39 @@ export async function executeRecoveryProof({ root, sourceSha256, prepared, execu
     assertMigration128SchemaContract(schemaEvidence)
     checked('migration-128-schema-evidence')
 
-    // No migration runs on the app-only path, so every public table must be
-    // byte-for-byte unchanged after the runtime-role provisioning as well as
-    // immediately after the restore.
-    const customerFingerprintAfter = await snapshot(state.clone, catalog, columnsByTable)
-    const customerDifferences = restored
-      .filter((table, index) => JSON.stringify(table) !== JSON.stringify(customerFingerprintAfter[index]))
-      .map(table => table.name)
-    assert.equal(customerDifferences.length, 0, 'A customer table changed during the app-only rehearsal.')
-    // No migration runs, so the current reference-profile rows are the
-    // original set: zero additions are expected.
-    state.originalToleranceIds = (await state.clone.query(
-      'SELECT id::text AS id FROM public.tolerance_profiles ORDER BY id::text',
-    )).rows.map(row => row.id)
+    // Migration 129 is additive plus the reviewed workflow repair. Every
+    // pre-existing table outside public.projects must be byte-for-byte
+    // unchanged, the new evidence table must be created empty and immutable,
+    // and public.projects may differ only inside the reviewed repair.
+    const migratedTables = restored.filter(table => table.name !== 'projects').map(table => table.name)
+    const migratedCatalog = catalog.filter(table => table.name !== 'projects')
+    const customerFingerprintAfter = await snapshot(state.clone, migratedCatalog, columnsByTable)
+    const migratedByName = new Map(customerFingerprintAfter.map(table => [table.name, table]))
+    const customerDifferences = migratedTables.filter(name => (
+      JSON.stringify(restored.find(table => table.name === name)) !== JSON.stringify(migratedByName.get(name))
+    ))
+    assert.deepEqual(customerDifferences, [], 'A customer table outside the reviewed workflow repair changed during the rehearsal.')
+    state.customerTablesCompared = migratedTables.length
+
+    const projectAfter = await projectRepairEvidence(state.clone, projectColumns)
+    assert.equal(projectAfter.rowCount, state.projectRepairBefore.rowCount, 'The migration changed the projects row count.')
+    assert.equal(projectAfter.identityDigest, state.projectRepairBefore.identityDigest, 'The migration changed the projects identity set.')
+    assert.equal(projectAfter.stableFingerprint, state.projectRepairBefore.stableFingerprint, 'A project column outside the reviewed workflow repair changed.')
+    assert.equal(projectAfter.untouchedRowCount, state.projectRepairBefore.untouchedRowCount, 'The migration touched the row count of projects outside the reviewed repair.')
+    assert.equal(projectAfter.untouchedFingerprint, state.projectRepairBefore.untouchedFingerprint, 'The migration changed a project row outside the reviewed repair.')
+    await assertProjectRepairApplied(state.clone, state.projectRepairBefore)
+    state.projectRepairAfter = {
+      repairedRows: state.projectRepairBefore.repairTargetCount,
+      stepRepairedRows: state.projectRepairBefore.stepTargetCount,
+      untouchedRowsPreserved: projectAfter.untouchedRowCount,
+      mutableColumns: [...PROJECT_WORKFLOW_REPAIR_MUTABLE_COLUMNS],
+    }
+
+    const migration129 = await migration129SchemaEvidence(state.clone)
+    state.migration129Schema = migration129
+    assertMigration129SchemaContract(migration129)
+    // The migration adds no reference profiles, so the original row set
+    // captured before the migration is the complete expected set.
     const newToleranceRows = (await state.clone.query(
       'SELECT count(*)::integer AS count FROM public.tolerance_profiles WHERE NOT(id::text=ANY($1::text[]))',
       [state.originalToleranceIds],
@@ -1284,7 +1444,7 @@ export async function executeRecoveryProof({ root, sourceSha256, prepared, execu
       'Unexpected reference-profile seed rows were added during the rehearsal.',
     )
     state.referenceProfileSeedAdditions = { added: newToleranceRows, expected: expectedAddedReferenceProfiles }
-    checked('customer-tables-unchanged')
+    checked('customer-tables-preserved')
 
     const runtimeAddress = new URL(cloneAddress)
     runtimeAddress.username = state.roleOwnership.runtimeRole
@@ -1478,8 +1638,9 @@ export async function executeRecoveryProof({ root, sourceSha256, prepared, execu
       productionReadOnlySnapshot: true,
     },
     preservation: {
-      tablesCompared: state.customerTableCount,
-      tablesUnchanged: state.customerTableCount,
+      tablesCompared: state.customerTablesCompared,
+      tablesUnchanged: state.customerTablesCompared,
+      ledgerTransitioned: true,
       ledgerUnchanged: true,
       schemaEvidence: {
         schemaExists: state.migration128Schema.schemaExists,
@@ -1491,6 +1652,8 @@ export async function executeRecoveryProof({ root, sourceSha256, prepared, execu
         publicExecute: state.migration128Schema.publicExecute,
       },
       referenceProfileSeedAdditions: state.referenceProfileSeedAdditions,
+      expectedRepair: state.projectRepairAfter,
+      migration129Schema: state.migration129Schema,
     },
     runtimeRole: state.runtimeRole,
     rls: { organizationProjectChecksPassed: true },
