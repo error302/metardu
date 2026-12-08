@@ -268,6 +268,57 @@ application container, no blanket Docker cleanup.
   instrument connects (manual point entry + explicit options banner), and the
   last project + workflow are offered back on the next visit.
 
+## Promotion record — 2026-12-08 (workflow evidence: durable review outcomes, registered workflow steps)
+
+Promoted with the source-bound working-tree path; no worktree, no duplicate
+application container, no blanket Docker cleanup. This is the first
+migration-bearing promotion in this project.
+
+- Source: working-tree source hash
+  `794aaf9d33249525eb33ff9968527f6c919abbbe6310023b79765a1e50439482`
+  (commits `5caf4669` workflow-evidence completion receipts, `db9e39b5`
+  migration-bearing 133→134 release path, `598de730` ledger-excluding
+  preservation comparison), release identity
+  `db3133837c81e56091d84826353ac8f7de6e9bce`. Fast-forwarded into
+  `origin/main` (`cf5bdfe7…` → `598de730…`) with the full pre-push hook.
+- Image: `sha256:4829d36b463b71af577620a962ff1303ed00b87cfa34f253471b3036de59fc96`
+  (`metardu-metardu-app:candidate` = `:latest`, now the running application).
+- Rollback: `metardu-metardu-app:rollback-current` =
+  `sha256:823f94d345d6a6e98bd09b7bfe624fe77e796e21eb4f76e9b29cb780e834ee00`
+  (the release that was live before this promotion, `f821d000…`).
+- Pre-promotion checkpoint: `db_20261208_183947.sql.gz` and
+  `uploads_20261208_183947.tar.gz` in the existing backup volume; digests
+  recorded in the recovery authorization (`pairId 6552dfc4…`). The promotion
+  itself took a second checkpoint (`db_20261208_185349.sql.gz`,
+  `uploads_20261208_185349.tar.gz`) before swapping the container.
+- Recovery gate: the named pair restored into the disposable rehearsal clone
+  inside the isolated rehearsal service; 13/13 mandatory checks passed
+  (133-row archived ledger → exactly one applied pending migration → 134-row
+  ledger, historical checksums preserved, every customer table preserved
+  outside the reviewed workflow repair, restricted runtime role, organization
+  and project RLS verified, cleanup complete); the live database was never
+  written.
+- Migration: `129_project_workflow_review_outcomes.sql` applied by the
+  candidate's migration service (exit 0); 134/134 ledger, 0 pending, 0 mutated,
+  0 ghost. The new append-only, RLS-guarded review-outcome table holds 0 rows;
+  the one-shot workflow-step repair left the single production project
+  (`topographic`, step 1) untouched, as the contract requires.
+- Verification: `docker:verify` passed before the promotion, after the
+  PostgreSQL port-forward repair, and after the promotion (all required
+  services healthy, exactly one application container); public health reports
+  release `db313383…`; the retired route answers 404.
+- Operational note: the Windows Docker port forward for the production
+  PostgreSQL container stopped forwarding while the container itself stayed
+  healthy in-network. The container was restarted to re-register the published
+  port; `docker:verify` passed again before the preflight ran. No data was
+  touched and no other container was stopped.
+- Still open: the field/operator acceptance items (device map draw,
+  fullscreen, checkout, manual point entry, real NTRIP correction, real
+  client-package email, plan-sheet PDF paper check, real serial/BLE instrument
+  connection, RTK fix behaviour, airplane-mode offline save/sync, real
+  controller-file import), the GitGuardian false-positive marking, and the
+  documented Postgres password rotation debt.
+
 ## P10 — One honest path from project to points to deliverables (audit done, design pending approval)
 
 Goal: a surveyor creates a project and sees exactly one way to get points in —

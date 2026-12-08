@@ -17,8 +17,9 @@ current vertical slice, not completion of the master directive.
 - Branch / PR: `integrate/production-main-2026-12-06` is pushed to origin and
   has been fast-forward-promoted into `origin/main`
   (`8fcdb723302d090e560802c58a97e9e2b65f6d6a` → `cf5bdfe7…`, no force-push).
-  The workflow-evidence implementation is on
-  `feature/workflow-evidence-2026-12-07`, not yet promoted.
+  The workflow-evidence implementation branch
+  `feature/workflow-evidence-2026-12-07` is now also fast-forward-promoted into
+  `origin/main` (`cf5bdfe7…` → `598de730…`) and live in production.
 - Date: 2026-12-08.
 - Active milestone and ticket IDs:
   - Phase 0 repository and evidence baseline;
@@ -220,6 +221,84 @@ Branch `feature/workflow-evidence-2026-12-07`; plan at
   review-outcome table, workflow backfill, shared survey-type resolver, or
   submission-admission change has yet been written.
 
+## Verified workflow-evidence promotion receipt (2026-12-08)
+
+- Source: working-tree source hash
+  `794aaf9d33249525eb33ff9968527f6c919abbbe6310023b79765a1e50439482`,
+  release identity `db3133837c81e56091d84826353ac8f7de6e9bce`, candidate image
+  `sha256:4829d36b463b71af577620a962ff1303ed00b87cfa34f253471b3036de59fc96`.
+  The live image before this promotion was
+  `sha256:823f94d345d6a6e98bd09b7bfe624fe77e796e21eb4f76e9b29cb780e834ee00`
+  (release `f821d0005cb9869ded2d672a0b6989c1310ce1e7`), retained as
+  `metardu-metardu-app:rollback-current` for rollback.
+- The promotion was the first migration-bearing release in this project: the
+  candidate carries pending migration
+  `129_project_workflow_review_outcomes.sql`, so the release rehearsal had to
+  apply it to a disposable clone instead of proving an app-only image. The
+  release toolchain was migrated from the app-only 133 path to the 133→134
+  migration-bearing path in `db9e39b5` (release contracts, proof builder,
+  producer orchestration, strict migration-128 checksum derivation) and
+  `598de730` (the preservation comparison now excludes only the migration
+  ledger, which the candidate migration necessarily rewrites; its transition is
+  proven by the dedicated assertion instead).
+- Fresh backup pair before promotion: `db_20261208_183947.sql.gz` and
+  `uploads_20261208_183947.tar.gz`, pair id
+  `6552dfc40edf0355f969f81cb20ef5faee86481f7382004a22f251296b12ebfb`, taken
+  after `npm run docker:verify` passed read-only. The pair was restored into a
+  disposable clone inside the isolated rehearsal service; the live production
+  database was read-only throughout.
+- Recovery rehearsal: 13/13 mandatory checks passed
+  (`source-registry-134`, `archive-ledger-133`, `pending-migration-applied`,
+  `migration-checksums-compatible`, `ledger-transitioned`,
+  `backup-archive-integrity`, `database-archive-restored`,
+  `uploads-archive-restored`, `customer-tables-preserved`,
+  `migration-128-schema-evidence`, `runtime-role-restricted`,
+  `rls-organization-project-verified`, `cleanup-complete`), plus the freshness,
+  quiescence and restore-fingerprint gates. Proof digest
+  `68575d49eb95c4f0b0dbf0cef31e728a1a2b66cca49fbb5faafb55bff00cd720`.
+- The first rehearsal attempt failed closed in the preservation phase and was
+  not retried until the real cause was fixed: applying migration 129 changes
+  `public.schema_migrations`, and the comparison still treated the ledger as a
+  customer table. The fix excludes exactly that one table from the comparison
+  and keeps the ledger proven by the transition assertion. Nothing was weakened
+  to pass, and the failed attempt evidence remains in the evidence directory.
+- Promotion: preflight passed, then `promote` stopped only the existing
+  application container, streamed the previous application logs privately into
+  the backup volume, took a fresh promotion checkpoint
+  (`db_20261208_185349.sql.gz` / `uploads_20261208_185349.tar.gz`), ran the
+  migration service from the candidate image (exit 0), and recreated the app.
+  Post-promotion migration state: 134 applied, 134 target, 0 pending, 0
+  mutated, 0 ghost, historical checksums preserved. The retired route answers
+  404, `docker:verify` passed afterwards, and one application container remains.
+- Production after promotion: ledger 134 rows ending at
+  `129_project_workflow_review_outcomes` with checksum
+  `c01608bf8b19408e891541ed3b87865cd4a6e8d85215517594dfc5048b215f38`;
+  migration 128 keeps its stored checksum
+  `bc59ae55b5b505cc560cd73edaac83f790b41329236c0fa4b7f78b1b10ccef0e`
+  (the derived final-newline-CRLF equivalent of the reviewed SQL, still
+  strictly verified, not an exception path). The new
+  `public.project_workflow_review_outcomes` table exists, is RLS-enabled, and
+  holds 0 rows. The single production project is `topographic` at step 1 and
+  was untouched by the one-shot repair, as the contract requires.
+- `origin/main` was fast-forwarded `cf5bdfe7…` → `598de730…` with the full
+  pre-push hook (security and schema gates, app+tests type checks, api-row
+  sweep over the changed workflow route, changed-file lint, gitleaks, 26
+  related Jest suites / 213 tests green). No force-push, no skipped gate.
+- One operational note: the Windows Docker port forward for the production
+  PostgreSQL container stopped forwarding (the host accepted the TCP connection
+  and closed it without protocol bytes, while the app port and the rehearsal
+  port still worked and the container itself was healthy in-network). The
+  container was restarted, which re-registered the published port and
+  restored host access; `docker:verify` passed again before the preflight ran.
+  This was a short, planned interruption of the database container only; no
+  data was touched and no other container was stopped.
+- Still open after this promotion: the field/operator acceptance items (device
+  map draw, fullscreen, checkout, manual point entry, real NTRIP correction,
+  real client-package email, plan-sheet PDF paper check, real serial/BLE
+  instrument connection, RTK fix behaviour, airplane-mode offline save/sync,
+  real controller-file import), the GitGuardian false-positive marking, and the
+  documented Postgres password rotation debt.
+
 ## Baseline / remaining failures
 
 - The first integrated lint run found two errors in main-side scripts and ten
@@ -249,14 +328,24 @@ Branch `feature/workflow-evidence-2026-12-07`; plan at
 
 ## Migrations / data compatibility / rollback
 
-- Integration has introduced no migration and changed no applied migration
-  hash.
-- The workflow design proposes a new additive review-outcome table and a
-  separate idempotent legacy-step backfill; neither exists yet.
-- No production database or container mutation has occurred during integration.
-- Production promotion remains a separate release decision requiring fresh
-  backup/recovery evidence, candidate build, migration compatibility review,
-  and a retained rollback image.
+- The workflow-evidence promotion applied exactly one new migration,
+  `129_project_workflow_review_outcomes.sql`, on top of the reviewed 133-row
+  production ledger. No applied migration hash was modified: migration 128's
+  stored checksum is still verified through the derived final-newline-CRLF
+  equivalent, and the rehearsal proved the historical rows were untouched
+  (`mutatedCount` 0, `ghostCount` 0).
+- The migration is additive plus the reviewed one-shot workflow-step repair. It
+  creates one append-only, RLS-guarded table and two functions, and writes only
+  `workflow_step`, `workflow_max_unlocked` and `updated_at` on the project rows
+  matching the two reviewed predicates. Cadastral/topographic step 5 and
+  unknown survey types are untouched by design.
+- The pre-promotion rollback image is retained as
+  `metardu-metardu-app:rollback-current`
+  (`sha256:823f94d3…`, release `f821d000…`) with the older rollback aliases
+  still present.
+- A fresh backup pair and a completed restore rehearsal preceded the
+  promotion; the promotion itself took a second checkpoint before swapping the
+  application container.
 
 ## UI and output samples
 
@@ -266,10 +355,20 @@ Branch `feature/workflow-evidence-2026-12-07`; plan at
 
 ## Commands executed and exact outcomes
 
-- `npm run docker:verify`: passed, read-only.
-- `npx jest src/lib/workflows`: baseline passed, 1/1.
-- Focused integration Jest and Node tests: counts listed above; all passed.
-- Type checks listed above: passed.
+- `npm run docker:verify`: passed, read-only — before the promotion, after the
+  PostgreSQL port-forward repair, and after the promotion.
+- `node scripts/build-production-candidate.mjs`: candidate built
+  (`sha256:4829d36b…`, source `794aaf9d…`), no container created.
+- `docker exec metardu-backup /app/scripts/backup.sh`: fresh verified pair
+  `20261208_183947`.
+- `node scripts/verify-working-tree-recovery.mjs --source-sha256 794aaf9d… --execute`:
+  13/13 mandatory recovery checks passed; proof written and hashed.
+- `node scripts/promote-production-candidate.mjs preflight 794aaf9d…`: passed.
+- `node scripts/promote-production-candidate.mjs promote 794aaf9d…`: promoted,
+  134/134 ledger, required services preserved.
+- `node --test tests/working-tree-recovery-proof.test.mjs`: 143/143.
+- `npx jest tests/working-tree-release.test.mjs`: 66/66.
+- `npx jest src/lib/workflows`: 29/29; focused workflow suites 82/82.
 - `npm run lint`: completed with 0 errors, 0 warnings, and 0 a11y findings.
 - `npm test -- --runInBand`: 8,226 passed, 2 failed, 11 skipped; the two
   contradictory members fixtures were corrected and `members/route.test.ts`
@@ -279,18 +378,18 @@ Branch `feature/workflow-evidence-2026-12-07`; plan at
 
 ## Next highest-priority unfinished ticket
 
-The approved workflow-evidence slice is implemented and verified on
-`feature/workflow-evidence-2026-12-07`. Promotion of this slice to `main` and
-production is a separate decision requiring the normal fresh backup pair,
-recovery rehearsal, candidate build, preflight, and post-promotion checks.
-After that decision, resume the master directive's Phase 1 MAP-01–04 and
-remaining SW-001–008 audit order; do not execute every phase simultaneously
-or claim the core program complete.
+The workflow-evidence slice is implemented, verified, promoted to `origin/main`
+and live in production (release `db313383…`). Resume the master directive's
+Phase 1 MAP-01–04 and the remaining SW-001–008 audit order; do not execute
+every phase simultaneously and do not claim the core program complete.
 
 ## Exact first action for next agent
 
 1. Inspect `git status`, current branch, and the task receipts above;
    preserve `docs/ZAI_METARDU_COMPLETION_HANDOFF.md` and do not stage
    generated `next-env.d.ts`/`tsconfig.json` churn from dev servers.
-2. Review the workflow-evidence branch diff from integrated main
-   (`cf5bdfe7…`) and decide the separate mainline/production promotion.
+2. Read the master directive's MAP-01–04 and remaining SW-001–008 sections and
+   continue the Phase 1 audit order from `origin/main` (`598de730…`).
+3. Keep the promotion evidence above intact; a later release must repeat the
+   fresh backup pair, recovery rehearsal, candidate build, preflight and
+   post-promotion checks.
