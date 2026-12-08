@@ -3,7 +3,7 @@ import { getStep, getWorkflow, nextStepIndex, WORKFLOWS } from '../workflowRegis
 describe('workflowRegistry', () => {
   describe('registry integrity', () => {
     it('registers every survey type with strictly ascending, unique step indexes ending at submission', () => {
-      for (const [type, workflow] of Object.entries(WORKFLOWS)) {
+      for (const [_type, workflow] of Object.entries(WORKFLOWS)) {
         const indexes = workflow.steps.map(step => step.index)
         for (let i = 1; i < indexes.length; i += 1) {
           expect(indexes[i]).toBeGreaterThan(indexes[i - 1])
