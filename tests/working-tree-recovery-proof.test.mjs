@@ -2878,16 +2878,55 @@ test('R7-1 the shared index statement reads the partial-index indicator correctl
   )
 })
 
-// R7-2: the migration ledger is designed to change, so it cannot also be
-// part of the unchanged-customer-tables set. The ledger transition is
-// verified separately and must stay that way.
-test('R7-2 the rehearsal compares every public table and verifies the ledger separately', () => {
+// R7-2: applying the candidate migration changes the ledger by design, so the
+// ledger is excluded from the customer-table preservation set and its
+// transition is proven by the dedicated assertion instead. No other table may
+// be excluded.
+test('R7-2 the rehearsal compares every customer table and proves the ledger transition separately', () => {
   const body = extractNamedFunctionBody(producerSource(), 'export async function executeRecoveryProof(')
   assert.doesNotMatch(body, /table\.name !== 'payment_history'/, 'No customer table may be excluded from the preservation comparison.')
   assert.doesNotMatch(body, /table\.name !== 'audit_logs'/)
-  assert.doesNotMatch(body, /table\.name !== 'schema_migrations'/)
+  assert.doesNotMatch(body, /table\.name !== 'quality_checks'/)
+  assert.match(
+    body,
+    /customerTablesForPreservation\(catalog\)/,
+    'The compared set must come from the reviewed ledger-excluding helper.',
+  )
   assert.match(body, /assertWorkingTreeLedgerTransition\s*\(/)
   assert.match(body, /checked\('ledger-transitioned'\)/)
+})
+
+test('R7-5 only the migration ledger is excluded from the preservation comparison', async () => {
+  const producer = await loadProducer()
+  assert.equal(producer.RECOVERY_MIGRATION_LEDGER_TABLE, 'schema_migrations')
+  const catalog = [
+    { name: 'projects' },
+    { name: 'quality_checks' },
+    { name: 'schema_migrations' },
+  ]
+  assert.deepEqual(
+    producer.customerTablesForPreservation(catalog).map(table => table.name),
+    ['projects', 'quality_checks'],
+  )
+  assert.throws(
+    () => producer.customerTablesForPreservation([{ name: 'projects' }]),
+    /exactly one migration ledger/i,
+    'A catalog without the migration ledger must fail closed.',
+  )
+  assert.throws(
+    () => producer.customerTablesForPreservation([
+      { name: 'projects' },
+      { name: 'schema_migrations' },
+      { name: 'schema_migrations' },
+    ]),
+    /exactly one migration ledger/i,
+    'A duplicated migration ledger must fail closed.',
+  )
+  assert.throws(
+    () => producer.customerTablesForPreservation([{ name: 'schema_migrations' }]),
+    /customer tables/i,
+    'The comparison may never be empty.',
+  )
 })
 
 // R7-3: the column evidence is compared with an order-sensitive deepEqual

@@ -812,6 +812,30 @@ export async function assertProjectRepairApplied(client, before) {
 }
 
 /**
+ * The migration ledger is the one public table the rehearsal must change: the
+ * candidate migration is applied to the clone by design. It is therefore never
+ * part of the customer-table preservation set, and its transition is proven
+ * separately by assertWorkingTreeLedgerTransition (exact pending set, exact
+ * counts, untouched historical checksums, no ghosts). Everything else compared
+ * here is a customer table.
+ */
+export const RECOVERY_MIGRATION_LEDGER_TABLE = 'schema_migrations'
+
+export function customerTablesForPreservation(catalog) {
+  assert.ok(Array.isArray(catalog), 'The restored table catalog is required for the preservation comparison.')
+  const ledger = catalog.filter(table => table.name === RECOVERY_MIGRATION_LEDGER_TABLE)
+  assert.equal(ledger.length, 1, 'The restored clone must expose exactly one migration ledger table.')
+  const compared = catalog.filter(table => table.name !== RECOVERY_MIGRATION_LEDGER_TABLE)
+  assert.equal(
+    catalog.length - compared.length,
+    1,
+    'Only the migration ledger may be excluded from the preservation comparison.',
+  )
+  assert.ok(compared.length > 0, 'The preservation comparison must cover the customer tables.')
+  return compared
+}
+
+/**
  * Every live access is a read-only statement batch inside an explicit
  * `BEGIN ... ISOLATION LEVEL REPEATABLE READ READ ONLY ... ROLLBACK` against
  * the existing production container. The live database is never written.
@@ -1277,8 +1301,9 @@ export async function executeRecoveryProof({ root, sourceSha256, prepared, execu
     const catalog = (await state.clone.query(TABLE_CATALOG)).rows
     const columnsByTable = new Map(catalog.map(table => [table.name, table.columns]))
     state.customerTableCount = catalog.length
-    // Every public table is compared: the app-only rehearsal applies no
-    // migration, so no table may legitimately change.
+    // The restored clone is compared against live production before the
+    // candidate migration runs: at restore time every public table, including
+    // the migration ledger, must equal production.
     const restored = await snapshot(state.clone, catalog, columnsByTable)
     const live = productionSnapshot(catalog)
     const liveAfter = productionSnapshot(liveFingerprintCatalog)
@@ -1398,11 +1423,17 @@ export async function executeRecoveryProof({ root, sourceSha256, prepared, execu
     checked('migration-128-schema-evidence')
 
     // Migration 129 is additive plus the reviewed workflow repair. Every
-    // pre-existing table outside public.projects must be byte-for-byte
+    // pre-existing customer table outside public.projects must be byte-for-byte
     // unchanged, the new evidence table must be created empty and immutable,
-    // and public.projects may differ only inside the reviewed repair.
-    const migratedTables = restored.filter(table => table.name !== 'projects').map(table => table.name)
-    const migratedCatalog = catalog.filter(table => table.name !== 'projects')
+    // and public.projects may differ only inside the reviewed repair. The
+    // migration ledger is excluded because applying the candidate migration is
+    // exactly what changes it; its transition is asserted separately above.
+    const preservationCatalog = customerTablesForPreservation(catalog)
+    const preservationNames = new Set(preservationCatalog.map(table => table.name))
+    const migratedTables = restored
+      .filter(table => table.name !== 'projects' && preservationNames.has(table.name))
+      .map(table => table.name)
+    const migratedCatalog = preservationCatalog.filter(table => table.name !== 'projects')
     const customerFingerprintAfter = await snapshot(state.clone, migratedCatalog, columnsByTable)
     const migratedByName = new Map(customerFingerprintAfter.map(table => [table.name, table]))
     const customerDifferences = migratedTables.filter(name => (
