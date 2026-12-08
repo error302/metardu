@@ -23,7 +23,7 @@
 
 import { db } from '@/lib/db'
 import type { SurveyPoint } from '@/types/surveyPoint'
-import type { SurveyType } from '@/types/project'
+import { resolveSurveyType } from '@/lib/workflows/surveyTypeResolution'
 import type { StatutoryGateInput } from './statutoryGate'
 
 // ─── Types matching DB row shapes ───────────────────────────────────────
@@ -62,16 +62,8 @@ interface ParcelRow {
 
 // ─── Helpers ────────────────────────────────────────────────────────────
 
-function normalizeSurveyType(raw: string | null): SurveyType {
-  const v = (raw ?? '').toLowerCase()
-  if (v.includes('cadastral') || v.includes('boundary')) return 'cadastral'
-  if (v.includes('construction') || v.includes('building') || v.includes('pile')) return 'construction'
-  if (v.includes('engineering') || v.includes('road')) return 'engineering'
-  if (v.includes('geodetic') || v.includes('control')) return 'geodetic'
-  if (v.includes('drone') || v.includes('uav')) return 'drone'
-  if (v.includes('deformation') || v.includes('monitor')) return 'deformation'
-  return 'topographic'
-}
+// Survey-type interpretation lives in the shared resolver: unknown or empty
+// stored values stay unresolved and fail closed in the statutory gate.
 
 /**
  * Extract traverse station count from field book entries.
@@ -137,7 +129,8 @@ export async function loadGateInputForProject(
   )
   if (projectRes.rows.length === 0) return null
   const project = projectRes.rows[0] as ProjectRow
-  const surveyType = normalizeSurveyType(project.survey_type)
+  const resolution = resolveSurveyType(project.survey_type)
+  const surveyType = resolution.status === 'resolved' ? resolution.surveyType : resolution
   const evidenceIssues: NonNullable<StatutoryGateInput['evidenceIssues']> = []
 
   const boundary = project.boundary_data

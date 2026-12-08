@@ -15,3 +15,19 @@ test.each(['linearErrorM', 'totalDistanceM', 'precisionRatio', 'stationCount'] a
   const result = runStatutoryGate({ ...base, traverse: { stationCount: 4, linearErrorM: 0, totalDistanceM: 400, precisionRatio: 100000, [field]: NaN } })
   expect(result.passed).toBe(false)
 })
+
+test('an unresolved survey type fails closed before survey-type rules run', () => {
+  const result = runStatutoryGate({
+    ...base,
+    surveyType: { status: 'unresolved', raw: 'soil_profile', reason: 'unknown' },
+  })
+
+  expect(result.passed).toBe(false)
+  expect(result.violations).toHaveLength(1)
+  expect(result.violations[0]).toMatchObject({
+    rule: 'metardu_qc.survey_type_unresolved',
+    severity: 'block',
+    assessment: 'UNASSESSED',
+    field: 'surveyType',
+  })
+})

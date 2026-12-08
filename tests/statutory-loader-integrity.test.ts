@@ -23,6 +23,16 @@ test('a failed evidence query cannot become a credential-only passing result', a
   expect(JSON.stringify(gate)).not.toContain('private SQL failure')
 })
 
+test('an unknown stored survey type stays unresolved instead of defaulting to topographic', async () => {
+  query.mockImplementation(async (sql: string) => ({ rows: sql.includes('FROM projects') ? [{ survey_type: 'soil_profile' }] : [] }) as never)
+  const input = await loadGateInputForProject('project')
+  expect(input?.surveyType).toEqual({ status: 'unresolved', raw: 'soil_profile', reason: 'unknown' })
+  const gate = loadedGate(defined(input))
+  expect(gate.passed).toBe(false)
+  expect(gate.violations).toHaveLength(1)
+  expect(gate.violations[0]).toMatchObject({ rule: 'metardu_qc.survey_type_unresolved', severity: 'block', assessment: 'UNASSESSED' })
+})
+
 test('missing parcel ordinates are retained as invalid evidence instead of zero', async () => {
   query.mockImplementation(async (sql: string) => ({ rows: sql.includes('FROM projects') ? [{ survey_type: 'cadastral' }]
     : sql.includes('FROM parcels WHERE') ? [{ parcel_number: 'P', boundary_geometry: { type: 'Polygon', coordinates: [[[null, 0], [10, 0], [0, 10], [null, 0]]] } }] : [] }) as never)

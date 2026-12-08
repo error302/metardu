@@ -57,6 +57,7 @@
  */
 
 import type { SurveyType } from '@/types/project'
+import type { SurveyTypeResolution } from '@/lib/workflows/surveyTypeResolution'
 import {
   checkTolerance,
   type ToleranceProfile,
@@ -130,8 +131,11 @@ export interface Violation {
   field?: string
 }
 
+/** A resolved survey type, or the explicit unresolved resolution for a stored value that cannot be interpreted. */
+export type StatutorySurveyTypeInput = SurveyType | Extract<SurveyTypeResolution, { status: 'unresolved' }>
+
 export interface StatutoryGateInput {
-  surveyType: SurveyType
+  surveyType: StatutorySurveyTypeInput
 
   /** Server evidence reads that failed or could not be interpreted. */
   evidenceIssues?: Array<{ field: string; message: string }>
@@ -241,8 +245,15 @@ export interface StatutoryGateResult {
 
 // ─── Rule helpers ───────────────────────────────────────────────────────
 
+function isUnresolvedSurveyType(input: StatutoryGateInput): boolean {
+  return typeof input.surveyType !== 'string'
+}
+
 function selectProfile(input: StatutoryGateInput): ToleranceProfile {
   if (input.toleranceProfileOverride) return input.toleranceProfileOverride
+  // Unresolved inputs short-circuit before any rule runs; the returned
+  // profile is inert metadata for the blocked result, never a default
+  // interpretation applied to the project.
   switch (input.surveyType) {
     case 'geodetic':
       return 'control'
@@ -836,6 +847,25 @@ const RULES: RuleDef[] = [
 export function runStatutoryGate(input: StatutoryGateInput): StatutoryGateResult {
   const profile = selectProfile(input)
   const violations: Violation[] = []
+
+  if (isUnresolvedSurveyType(input)) {
+    violations.push({
+      rule: 'metardu_qc.survey_type_unresolved',
+      source: 'metardu_qc',
+      severity: 'block',
+      assessment: 'UNASSESSED',
+      field: 'surveyType',
+      message: 'Survey type is unresolved, so statutory checks cannot be assessed. Choose a supported survey type before generating a submission.',
+    })
+    return {
+      passed: false,
+      violations,
+      profile,
+      evaluatedAt: new Date().toISOString(),
+      ruleVersion: RULE_VERSION,
+      summary: { block: 1, warn: 0, info: 0, total: 1 },
+    }
+  }
 
   for (const rule of RULES) {
     try {

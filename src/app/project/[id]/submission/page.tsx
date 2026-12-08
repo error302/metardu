@@ -1,23 +1,18 @@
+import Link from 'next/link';
+import { CircleAlert } from 'lucide-react';
 import { createClient } from '@/lib/api-client/server';
 import { getAuthUser } from '@/lib/auth/session';
 import { redirect } from 'next/navigation';
 import SubmissionClient from './SubmissionClient';
 import type { ProjectDocument } from '@/types/submission';
-import type { SurveyType } from '@/types/project';
+import { setCurrentUserId } from '@/lib/db';
+import { resolveSurveyType } from '@/lib/workflows/surveyTypeResolution';
+import { SurveyTypeResolutionGate } from '@/components/projects/SurveyTypeResolution';
+import { loadProjectWorkflowEvidence } from '@/lib/workflows/projectWorkflowEvidence';
+import { getStepEntryConditions } from '@/lib/workflows/projectWorkflowEngine';
 
 interface Props {
   params: Promise<{ id: string }>;
-}
-
-function normalizeSurveyType(subtype: string | null | undefined): SurveyType {
-  const value = (subtype ?? '').toLowerCase();
-  if (value.includes('cadastral') || value.includes('boundary')) return 'cadastral';
-  if (value.includes('construction') || value.includes('building') || value.includes('pile')) return 'construction';
-  if (value.includes('engineering') || value.includes('road')) return 'engineering';
-  if (value.includes('geodetic') || value.includes('control')) return 'geodetic';
-  if (value.includes('drone') || value.includes('uav')) return 'drone';
-  if (value.includes('deformation') || value.includes('monitor')) return 'deformation';
-  return 'topographic';
 }
 
 export default async function SubmissionPage({ params: paramsPromise }: Props) {
@@ -35,6 +30,55 @@ export default async function SubmissionPage({ params: paramsPromise }: Props) {
     .single();
 
   if (!project) redirect('/dashboard');
+
+  const projectRow = project as Record<string, unknown>;
+  const resolution = resolveSurveyType(projectRow.survey_type as string | null | undefined);
+  if (resolution.status === 'unresolved') {
+    return (
+      <main className="mx-auto w-full max-w-5xl px-4 py-6">
+        <SurveyTypeResolutionGate projectId={params.id} raw={resolution.raw} reason={resolution.reason} />
+      </main>
+    );
+  }
+  const surveyType = resolution.surveyType;
+
+  // Server-side admission: direct URLs obey the same evidence rule as the
+  // workspace and workflow route. A stored step number alone never admits.
+  setCurrentUserId(user.id);
+  const loaded = await loadProjectWorkflowEvidence(params.id);
+  if (!loaded) redirect('/dashboard');
+  const admissionData = { ...loaded.data, surveyType };
+  const submissionEntry = getStepEntryConditions(admissionData, 'submission');
+  const admitted = submissionEntry.every((condition) => condition.passed);
+  if (!admitted) {
+    const blockers = submissionEntry
+      .filter((condition) => !condition.passed && condition.severity === 'critical')
+      .map((condition) => condition.message);
+    return (
+      <main className="mx-auto w-full max-w-3xl px-4 py-6">
+        <div role="status" className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] p-5 text-[var(--text-secondary)]">
+          <div className="flex items-start gap-3">
+            <CircleAlert className="mt-0.5 h-5 w-5 shrink-0 text-[var(--warning)]" aria-hidden="true" />
+            <div className="min-w-0">
+              <h1 className="text-base font-semibold text-[var(--text-primary)]">Submission is not available yet</h1>
+              <p className="mt-1 text-sm">The current project evidence does not reach the submission step.</p>
+              {blockers.length > 0 && (
+                <ul className="mt-3 list-disc space-y-1 pl-5 text-sm">
+                  {blockers.map((blocker) => <li key={blocker}>{blocker}</li>)}
+                </ul>
+              )}
+              <Link
+                href={`/project/${params.id}/workspace?step=${loaded.data.currentStep}`}
+                className="mt-4 inline-flex min-h-11 items-center rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] px-4 text-sm font-semibold text-[var(--accent)] transition-colors hover:border-[var(--accent)]"
+              >
+                Return to workspace
+              </Link>
+            </div>
+          </div>
+        </div>
+      </main>
+    );
+  }
 
   const { data: existingDocs } = await dbClient
     .from('submission_documents')
@@ -58,14 +102,12 @@ export default async function SubmissionPage({ params: paramsPromise }: Props) {
     created_at: (doc.created_at ?? new Date().toISOString()) as string,
   })) as unknown as ProjectDocument[];
 
-  const projectRow = project as Record<string, unknown>;
-
   return (
     <SubmissionClient
       project={{
         id: projectRow.id as string,
         name: projectRow.name as string,
-        survey_type: normalizeSurveyType(projectRow.survey_type as string | null | undefined),
+        survey_type: surveyType,
       }}
       existingDocs={mappedDocs}
       projectId={params.id}

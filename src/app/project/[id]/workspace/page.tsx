@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
-import type { SurveyType } from '@/types/project'
 import { getWorkflow } from '@/lib/workflows/workflowRegistry'
+import { resolveSurveyType } from '@/lib/workflows/surveyTypeResolution'
+import { SurveyTypeResolutionGate } from '@/components/projects/SurveyTypeResolution'
 import { resolveStageReference } from '@/lib/workspaces/stageReference'
 import ProjectWorkspaceClient, { type ProjectBoundaryData } from '../ProjectWorkspaceClient'
 import { getAuthUser } from '@/lib/auth/session'
@@ -9,18 +10,6 @@ import { createClient } from '@/lib/api-client/server'
 interface Props {
   params: Promise<{ id: string }>
   searchParams: Promise<{ step?: string }>
-}
-
-function normalizeSurveyType(subtype: string | null | undefined): SurveyType {
-  const value = (subtype ?? '').toLowerCase()
-
-  if (value.includes('cadastral') || value.includes('boundary')) return 'cadastral'
-  if (value.includes('construction') || value.includes('building') || value.includes('pile')) return 'construction'
-  if (value.includes('engineering') || value.includes('road')) return 'engineering'
-  if (value.includes('geodetic') || value.includes('control')) return 'geodetic'
-  if (value.includes('drone') || value.includes('uav')) return 'drone'
-  if (value.includes('deformation') || value.includes('monitor')) return 'deformation'
-  return 'topographic'
 }
 
 export default async function ProjectWorkspacePage({ params: paramsPromise, searchParams: searchParamsPromise }: Props) {
@@ -46,6 +35,16 @@ export default async function ProjectWorkspacePage({ params: paramsPromise, sear
     redirect(`/project/${params.id}/scheme`)
   }
 
+  const resolution = resolveSurveyType(project.survey_type as string | null | undefined)
+  if (resolution.status === 'unresolved') {
+    return (
+      <main className="mx-auto w-full max-w-5xl px-4 py-6">
+        <SurveyTypeResolutionGate projectId={params.id} raw={resolution.raw} reason={resolution.reason} />
+      </main>
+    )
+  }
+  const surveyType = resolution.surveyType
+
   const { data: referenceRows } = await dbClient
     .from('project_reference_systems')
     .select('*')
@@ -60,7 +59,6 @@ export default async function ProjectWorkspacePage({ params: paramsPromise, sear
     },
   )
 
-  const surveyType = normalizeSurveyType(project.survey_type as string | null | undefined)
   const workflow = getWorkflow(surveyType)
   const urlStep = parseInt(searchParams.step ?? '', 10)
   const dbStep = (project.workflow_step as number) ?? 1
