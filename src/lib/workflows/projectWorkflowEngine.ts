@@ -14,6 +14,7 @@
  */
 
 import type { SurveyType } from '@/types/project'
+import { nextStepIndex, WORKFLOWS } from './workflowRegistry'
 
 /* ── Types ──────────────────────────────────────────────────────────────── */
 
@@ -256,6 +257,25 @@ function isStepComplete(stepDef: WorkflowStepDef, project: ProjectWorkflowData):
   return stepDef.completionCriteria.every((c) => c.check(project))
 }
 
+/**
+ * The next step the project can advance to, following the survey type's
+ * REGISTERED step order. Workflows registered 1,2,3,4,6 must reach step 6 —
+ * index arithmetic manufactured a nonexistent step 5 there and stored it as
+ * a sentinel. Types unknown to the registry fall back to the canonical
+ * contiguous ladder.
+ */
+function nextRegisteredStepIndex(
+  surveyType: string | null,
+  currentStep: number,
+  fallbackSteps: WorkflowStepDef[]
+): number | null {
+  if (surveyType && Object.prototype.hasOwnProperty.call(WORKFLOWS, surveyType)) {
+    return nextStepIndex(surveyType as Parameters<typeof nextStepIndex>[0], currentStep)
+  }
+  const next = fallbackSteps.find((s) => s.index === currentStep + 1)
+  return next?.index ?? null
+}
+
 function getStepCompletionPct(stepDef: WorkflowStepDef, project: ProjectWorkflowData): number {
   const totalWeight = stepDef.completionCriteria.reduce((s, c) => s + c.weight, 0)
   if (totalWeight === 0) return 0
@@ -319,9 +339,10 @@ export function getWorkflowStatus(project: ProjectWorkflowData): WorkflowStatusR
   const totalPct = stepInfos.reduce((s, si) => s + si.completionPct, 0)
   const overallPct = Math.round(totalPct / stepInfos.length)
 
-  // Can advance?
+  // Can advance? The next step follows the registered order for the type.
   const currentStepDef = steps.find((s) => s.index === project.currentStep)
-  const nextStepDef = steps.find((s) => s.index === project.currentStep + 1)
+  const nextIndex = nextRegisteredStepIndex(project.surveyType, project.currentStep, steps)
+  const nextStepDef = nextIndex != null ? steps.find((s) => s.index === nextIndex) : undefined
   const canAdvance =
     !!currentStepDef &&
     isStepComplete(currentStepDef, project) &&
@@ -436,5 +457,8 @@ export function getNextAction(
 export function advanceWorkflow(project: ProjectWorkflowData): number | null {
   const status = getWorkflowStatus(project)
   if (!status.canAdvance) return null
-  return project.currentStep + 1
+  // Follow the registered step order for the survey type — never a bare
+  // +1, which stored the historic invalid step-5 sentinel on
+  // non-contiguous workflows.
+  return nextRegisteredStepIndex(project.surveyType, project.currentStep, getWorkflowSteps(project.surveyType))
 }
