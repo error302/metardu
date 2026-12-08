@@ -1,35 +1,47 @@
 export const dynamic = 'force-dynamic'
 
+import { randomUUID } from 'node:crypto'
+import type { QueryResultRow } from 'pg'
 import { NextResponse } from 'next/server'
 import { apiHandler } from '@/lib/apiHandler'
 import { db } from '@/lib/db'
-import {canAccessProject} from '@/lib/auth/rbac'
-import {canAdvanceWorkflow} from '@/lib/security/projectPermissions'
+import { canAccessProject } from '@/lib/auth/rbac'
+import { canAdvanceWorkflow } from '@/lib/security/projectPermissions'
 import {
-  getWorkflowStatus,
   advanceWorkflow,
+  getWorkflowStatus,
+  getWorkflowSteps,
   type ProjectWorkflowData,
 } from '@/lib/workflows/projectWorkflowEngine'
+import {
+  loadProjectWorkflowEvidence,
+  type QualityEvidence,
+  type WorkflowQuery,
+} from '@/lib/workflows/projectWorkflowEvidence'
 
-interface ProjectRow {
-  id: string
-  name: string | null
-  survey_type: string | null
-  location: string | null
-  utm_zone: number | null
-  hemisphere: string | null
-  boundary_data: { computation?: { source?: string; passes?: boolean }; adjustedStations?: unknown[] } | null
-  workflow_step: number | null
-  workflow_max_unlocked: number | null
+interface WorkflowAdvanceBody {
+  acknowledgeTolerance?: boolean
+  acknowledgementReason?: string
 }
 
-interface CntRow {
-  cnt: number
-}
+type AdvanceOutcome =
+  | { kind: 'ok'; newStep: number; status: ReturnType<typeof getWorkflowStatus> }
+  | { kind: 'blocked'; blockers: string[] }
+  | { kind: 'bad-request'; error: string }
+  | { kind: 'forbidden' }
+  | { kind: 'not-found' }
 
-interface QcRow {
-  passed: boolean
-  acknowledged: boolean
+function qualityDecision(quality: QualityEvidence): 'passed' | 'failed' | 'unknown' {
+  if (quality.kind === 'quality_check') {
+    if (quality.status === 'pass') return 'passed'
+    if (quality.status === 'fail') return 'failed'
+    return 'unknown'
+  }
+  if (quality.kind === 'cadastral_computation') {
+    if (quality.cadastralPasses === true) return 'passed'
+    if (quality.cadastralPasses === false) return 'failed'
+  }
+  return 'unknown'
 }
 
 /**
@@ -39,192 +51,153 @@ interface QcRow {
 export const GET = apiHandler({ auth: true, rateLimit: { max: 60, windowMs: 60000 } }, async (_req, ctx) => {
   const { id } = ctx.params
 
-  if(!await canAccessProject(ctx.userId,id))return NextResponse.json({error:'Project not found'},{status:404})
-
-  // Fetch project data
-  const { rows } = await db.query<ProjectRow>(
-    `SELECT p.id, p.name, p.survey_type, p.location, p.utm_zone, p.hemisphere,
-            p.workflow_step, p.workflow_max_unlocked, p.boundary_data
-     FROM projects p
-     WHERE p.id = $1`,
-    [id]
-  )
-
-  if (rows.length === 0) {
+  if (!await canAccessProject(ctx.userId, id)) {
     return NextResponse.json({ error: 'Project not found' }, { status: 404 })
   }
 
-  const project = rows[0]
-
-  // Fetch related counts
-  const [pointsRes, fieldbookRes, computationsRes, deedPlanRes, submissionRes] = await Promise.all([
-    db.query<CntRow>('SELECT COUNT(*)::int AS cnt FROM survey_points WHERE project_id = $1', [id]),
-    db.query<CntRow>('SELECT COUNT(*)::int AS cnt FROM project_fieldbook_entries WHERE project_id = $1 AND deleted_at IS NULL', [id]).catch(() => ({ rows: [{ cnt: 0 }] })),
-    db.query<CntRow>("SELECT COUNT(*)::int AS cnt FROM computations WHERE project_id = $1 AND status = 'completed'", [id]).catch(() => ({ rows: [{ cnt: 0 }] })),
-    db.query<CntRow>("SELECT COUNT(*)::int AS cnt FROM submission_documents WHERE project_id = $1 AND document_id = 'deed-plan' AND status = 'ready' AND file_url IS NOT NULL", [id]).catch(() => ({ rows: [{ cnt: 0 }] })),
-    db.query<CntRow>("SELECT COUNT(*)::int AS cnt FROM submission_documents WHERE project_id = $1 AND document_id = 'full-package' AND status = 'ready' AND file_url IS NOT NULL", [id]).catch(() => ({ rows: [{ cnt: 0 }] })),
-  ])
-
-  const pointCount = pointsRes.rows[0]?.cnt ?? 0
-  const fieldbookEntryCount = fieldbookRes.rows[0]?.cnt ?? 0
-  const hasComputationResults = project.survey_type === 'cadastral' ? project.boundary_data?.computation?.source === 'field-observations' && (project.boundary_data?.adjustedStations?.length ?? 0) >= 3 : (computationsRes.rows[0]?.cnt ?? 0) > 0
-  const hasDeedPlan = (deedPlanRes.rows[0]?.cnt ?? 0) > 0
-  const hasSubmissionPackage = (submissionRes.rows[0]?.cnt ?? 0) > 0
-
-  // Check tolerance from quality_checks table (or derive from computations)
-  let toleranceCheckPassed: boolean | null = null
-  let toleranceAcknowledged = false
-  try {
-    const qcRes = await db.query<QcRow>(
-      'SELECT passed, acknowledged FROM quality_checks WHERE project_id = $1 ORDER BY created_at DESC LIMIT 1',
-      [id]
-    )
-    if (qcRes.rows.length > 0) {
-      toleranceCheckPassed = qcRes.rows[0].passed
-      toleranceAcknowledged = !!qcRes.rows[0].acknowledged
-    }
-  } catch {
-    // quality_checks table may not exist yet — that's OK
+  const loaded = await loadProjectWorkflowEvidence(id)
+  if (!loaded) {
+    return NextResponse.json({ error: 'Project not found' }, { status: 404 })
   }
 
-  if(project.survey_type === 'cadastral') {
-    toleranceCheckPassed = project.boundary_data?.computation?.passes ?? null;
-    toleranceAcknowledged = false;
-  }
+  const status = getWorkflowStatus(loaded.data)
 
-  const workflowData: ProjectWorkflowData = {
-    id: project.id,
-    name: project.name,
-    surveyType: project.survey_type,
-    location: project.location,
-    utmZone: project.utm_zone,
-    hemisphere: project.hemisphere,
-    currentStep: project.workflow_step ?? 1,
-    maxUnlocked: project.workflow_max_unlocked ?? 1,
-    pointCount,
-    fieldbookEntryCount,
-    hasComputationResults,
-    toleranceCheckPassed,
-    toleranceAcknowledged,
-    hasDeedPlan,
-    hasSubmissionPackage,
-  }
-
-  const status = getWorkflowStatus(workflowData)
-
-  return NextResponse.json({ data: status, projectData: workflowData },{headers:{'Cache-Control':'private, no-store'}})
+  return NextResponse.json(
+    { data: status, projectData: loaded.data, quality: loaded.quality, reviewOutcome: loaded.reviewOutcome },
+    { headers: { 'Cache-Control': 'private, no-store' } },
+  )
 })
 
 /**
- * POST /api/project/[id]/workflow/advance
- * Advance the workflow to the next step if conditions are met.
- * Body: { acknowledgeTolerance?: boolean }
+ * POST /api/project/[id]/workflow
+ * Advance to the next registered step when its evidence gate is met.
+ *
+ * At Quality Review the gate is met by current passed evidence, or by an
+ * explicit reasoned acknowledgement of current failed evidence. The review
+ * outcome and the step update are written in one transaction: if either
+ * write fails, both roll back. A failed acknowledgement is recorded beside
+ * the still-failed source check; it never rewrites that check to a pass.
+ * Body: { acknowledgeTolerance?: boolean; acknowledgementReason?: string }
  */
 export const POST = apiHandler({ auth: true, rateLimit: { max: 30, windowMs: 60000 } }, async (_req, ctx) => {
   const { id } = ctx.params
-  const body = ctx.body as { acknowledgeTolerance?: boolean } | undefined
-  const role=await canAccessProject(ctx.userId,id)
-  if(!role)return NextResponse.json({error:'Project not found'},{status:404})
-  if(!canAdvanceWorkflow(role))return NextResponse.json({error:'An editing project role is required.'},{status:403})
+  const body = ctx.body as WorkflowAdvanceBody | undefined
 
-  // Fetch project data. Access was verified above: an invited editing member
-  // advances the shared project, not only its creator. Filtering by
-  // p.user_id here made "Continue" silently 404 for every member.
-  const { rows } = await db.query<ProjectRow>(
-    `SELECT p.id, p.name, p.survey_type, p.location, p.utm_zone, p.hemisphere,
-            p.workflow_step, p.workflow_max_unlocked, p.boundary_data
-     FROM projects p
-     WHERE p.id = $1`,
-    [id]
-  )
+  const role = await canAccessProject(ctx.userId, id)
+  if (!role) return NextResponse.json({ error: 'Project not found' }, { status: 404 })
+  if (!canAdvanceWorkflow(role)) return NextResponse.json({ error: 'An editing project role is required.' }, { status: 403 })
 
-  if (rows.length === 0) {
-    return NextResponse.json({ error: 'Project not found' }, { status: 404 })
-  }
+  const outcome = await db.transaction(async (client): Promise<AdvanceOutcome> => {
+    // Lock the project row first, then re-check authority inside the
+    // transaction so a role change cannot slip between check and write.
+    const lockRes = await client.query<{ id: string }>(
+      'SELECT p.id FROM projects p WHERE p.id = $1 FOR UPDATE',
+      [id],
+    )
+    if (lockRes.rows.length === 0) return { kind: 'not-found' }
 
-  const project = rows[0]
+    const roleAfterLock = await canAccessProject(ctx.userId, id)
+    if (!roleAfterLock) return { kind: 'not-found' }
+    if (!canAdvanceWorkflow(roleAfterLock)) return { kind: 'forbidden' }
 
-  // If acknowledging tolerance, save that first
-  if (body?.acknowledgeTolerance) {
-    try {
-      await db.query<never>(
-        `INSERT INTO quality_checks (project_id, passed, acknowledged, created_at)
-         VALUES ($1, false, true, NOW())
-         ON CONFLICT (project_id) DO UPDATE SET acknowledged = true`,
-        [id]
+    const txQuery: WorkflowQuery = <T extends QueryResultRow>(text: string, params?: unknown[]) => client.query<T>(text, params)
+    const loaded = await loadProjectWorkflowEvidence(id, txQuery)
+    if (!loaded) return { kind: 'not-found' }
+
+    const currentStepDef = getWorkflowSteps(loaded.data.surveyType)
+      .find((step) => step.index === loaded.data.currentStep)
+    const isReviewStep = currentStepDef?.id === 'quality-review'
+    const decision = qualityDecision(loaded.quality)
+    const acknowledgementReason = typeof body?.acknowledgementReason === 'string'
+      ? body.acknowledgementReason.trim()
+      : ''
+    const acknowledgeRequested = body?.acknowledgeTolerance === true
+
+    let prospectiveData: ProjectWorkflowData = loaded.data
+    if (acknowledgeRequested) {
+      if (!isReviewStep) {
+        return { kind: 'bad-request', error: 'Tolerance acknowledgement is only available at Quality Review.' }
+      }
+      if (decision === 'passed') {
+        return { kind: 'bad-request', error: 'Tolerance check already passes; acknowledgement is not applicable.' }
+      }
+      if (decision !== 'failed') {
+        return { kind: 'bad-request', error: 'Tolerance evidence is unavailable or unresolved and cannot be acknowledged.' }
+      }
+      if (!acknowledgementReason) {
+        return { kind: 'bad-request', error: 'An acknowledgement reason is required.' }
+      }
+      if (loaded.reviewOutcome?.outcome === 'failed_acknowledged') {
+        return { kind: 'bad-request', error: 'This failed tolerance evidence has already been acknowledged.' }
+      }
+      prospectiveData = { ...loaded.data, toleranceAcknowledged: true }
+    }
+
+    const newStep = advanceWorkflow(prospectiveData)
+    if (newStep === null) {
+      return { kind: 'blocked', blockers: getWorkflowStatus(prospectiveData).blockers }
+    }
+
+    // Persist the review decision exactly once for this evidence, before
+    // moving the step. Failure here aborts the transaction.
+    if (isReviewStep && decision === 'passed' && loaded.reviewOutcome?.outcome !== 'passed') {
+      await client.query<never>(
+        `INSERT INTO project_workflow_review_outcomes
+           (id, project_id, quality_check_id, outcome, evidence_fingerprint, reviewer_id, acknowledgement_reason)
+         VALUES ($1, $2, $3, 'passed', $4, $5, NULL)`,
+        [
+          randomUUID(),
+          id,
+          loaded.quality.kind === 'quality_check' ? loaded.quality.checkId : null,
+          loaded.quality.fingerprint,
+          ctx.userId,
+        ],
       )
-    } catch {
-      // If table doesn't exist, we can still proceed with in-memory state
+    } else if (isReviewStep && decision === 'failed' && loaded.reviewOutcome?.outcome !== 'failed_acknowledged') {
+      // Only reachable with a validated acknowledgement above: advance would
+      // otherwise have been blocked by the review completion criterion.
+      await client.query<never>(
+        `INSERT INTO project_workflow_review_outcomes
+           (id, project_id, quality_check_id, outcome, evidence_fingerprint, reviewer_id, acknowledgement_reason)
+         VALUES ($1, $2, $3, 'failed_acknowledged', $4, $5, $6)`,
+        [
+          randomUUID(),
+          id,
+          loaded.quality.kind === 'quality_check' ? loaded.quality.checkId : null,
+          loaded.quality.fingerprint,
+          ctx.userId,
+          acknowledgementReason,
+        ],
+      )
     }
-  }
 
-  // Fetch related counts
-  const [pointsRes, fieldbookRes, computationsRes, deedPlanRes, submissionRes] = await Promise.all([
-    db.query<CntRow>('SELECT COUNT(*)::int AS cnt FROM survey_points WHERE project_id = $1', [id]),
-    db.query<CntRow>('SELECT COUNT(*)::int AS cnt FROM project_fieldbook_entries WHERE project_id = $1 AND deleted_at IS NULL', [id]).catch(() => ({ rows: [{ cnt: 0 }] })),
-    db.query<CntRow>("SELECT COUNT(*)::int AS cnt FROM computations WHERE project_id = $1 AND status = 'completed'", [id]).catch(() => ({ rows: [{ cnt: 0 }] })),
-    db.query<CntRow>("SELECT COUNT(*)::int AS cnt FROM submission_documents WHERE project_id = $1 AND document_id = 'deed-plan' AND status = 'ready' AND file_url IS NOT NULL", [id]).catch(() => ({ rows: [{ cnt: 0 }] })),
-    db.query<CntRow>("SELECT COUNT(*)::int AS cnt FROM submission_documents WHERE project_id = $1 AND document_id = 'full-package' AND status = 'ready' AND file_url IS NOT NULL", [id]).catch(() => ({ rows: [{ cnt: 0 }] })),
-  ])
-
-  let toleranceCheckPassed: boolean | null = null
-  let toleranceAcknowledged = !!body?.acknowledgeTolerance
-  try {
-    const qcRes = await db.query<QcRow>(
-      'SELECT passed, acknowledged FROM quality_checks WHERE project_id = $1 ORDER BY created_at DESC LIMIT 1',
-      [id]
+    await client.query<never>(
+      `UPDATE projects
+          SET workflow_step = $1,
+              workflow_max_unlocked = GREATEST(workflow_max_unlocked, $1),
+              updated_at = NOW()
+        WHERE id = $2`,
+      [newStep, id],
     )
-    if (qcRes.rows.length > 0) {
-      toleranceCheckPassed = qcRes.rows[0].passed
-      toleranceAcknowledged = qcRes.rows[0].acknowledged || !!body?.acknowledgeTolerance
+
+    const updatedData: ProjectWorkflowData = {
+      ...prospectiveData,
+      currentStep: newStep,
+      maxUnlocked: Math.max(loaded.data.maxUnlocked, newStep),
     }
-  } catch {
-    // OK
+    return { kind: 'ok', newStep, status: getWorkflowStatus(updatedData) }
+  })
+
+  switch (outcome.kind) {
+    case 'ok':
+      return NextResponse.json({ data: { newStep: outcome.newStep, status: outcome.status } })
+    case 'blocked':
+      return NextResponse.json({ error: 'Cannot advance workflow', blockers: outcome.blockers }, { status: 400 })
+    case 'bad-request':
+      return NextResponse.json({ error: outcome.error }, { status: 400 })
+    case 'forbidden':
+      return NextResponse.json({ error: 'An editing project role is required.' }, { status: 403 })
+    case 'not-found':
+      return NextResponse.json({ error: 'Project not found' }, { status: 404 })
   }
-
-  if(project.survey_type === 'cadastral') {
-    toleranceCheckPassed = project.boundary_data?.computation?.passes ?? null;
-    toleranceAcknowledged = false;
-  }
-
-  const workflowData: ProjectWorkflowData = {
-    id: project.id,
-    name: project.name,
-    surveyType: project.survey_type,
-    location: project.location,
-    utmZone: project.utm_zone,
-    hemisphere: project.hemisphere,
-    currentStep: project.workflow_step ?? 1,
-    maxUnlocked: project.workflow_max_unlocked ?? 1,
-    pointCount: pointsRes.rows[0]?.cnt ?? 0,
-    fieldbookEntryCount: fieldbookRes.rows[0]?.cnt ?? 0,
-    hasComputationResults: project.survey_type === 'cadastral' ? project.boundary_data?.computation?.source === 'field-observations' && (project.boundary_data?.adjustedStations?.length ?? 0) >= 3 : (computationsRes.rows[0]?.cnt ?? 0) > 0,
-    toleranceCheckPassed,
-    toleranceAcknowledged,
-    hasDeedPlan: (deedPlanRes.rows[0]?.cnt ?? 0) > 0,
-    hasSubmissionPackage: (submissionRes.rows[0]?.cnt ?? 0) > 0,
-  }
-
-  const newStep = advanceWorkflow(workflowData)
-
-  if (newStep === null) {
-    const status = getWorkflowStatus(workflowData)
-    return NextResponse.json(
-      { error: 'Cannot advance workflow', blockers: status.blockers },
-      { status: 400 }
-    )
-  }
-
-  // Update project in DB
-  const newMax = Math.max(workflowData.maxUnlocked, newStep)
-  await db.query<never>(
-    'UPDATE projects SET workflow_step = $1, workflow_max_unlocked = $2, updated_at = NOW() WHERE id = $3',
-    [newStep, newMax, id]
-  )
-
-  // Return updated status
-  const updatedData = { ...workflowData, currentStep: newStep, maxUnlocked: newMax }
-  const status = getWorkflowStatus(updatedData)
-
-  return NextResponse.json({ data: { newStep, status } })
 })
