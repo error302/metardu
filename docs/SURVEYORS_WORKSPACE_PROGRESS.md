@@ -17,7 +17,9 @@ current vertical slice, not completion of the master directive.
 - Branch / PR: `integrate/production-main-2026-12-06` is pushed to origin and
   has been fast-forward-promoted into `origin/main`
   (`8fcdb723302d090e560802c58a97e9e2b65f6d6a` → `cf5bdfe7…`, no force-push).
-- Date: 2026-12-07.
+  The workflow-evidence implementation is on
+  `feature/workflow-evidence-2026-12-07`, not yet promoted.
+- Date: 2026-12-08.
 - Active milestone and ticket IDs:
   - Phase 0 repository and evidence baseline;
   - mainline integration prerequisite requested by the owner;
@@ -135,6 +137,50 @@ Branch `feature/workflow-evidence-2026-12-07`; plan at
   Repeatability was exercised by the earlier failed diagnostic runs of the
   same runner. eslint clean on both new files; app and tests type checks pass.
 
+## Workflow-evidence implementation — tasks 4–11 (2026-12-08)
+
+- Task 4 — shared `resolveSurveyType` returns resolved/unresolved without a
+  default; established aliases still resolve, empty and unknown values stay
+  unresolved.
+- Task 5 — one reusable `SurveyTypeResolutionGate` component renders the
+  unresolved notice and links to project settings.
+- Task 6 — server-only `loadProjectWorkflowEvidence` assembles project data,
+  explicit quality evidence, a deterministic sha-256 fingerprint, and the
+  fingerprint-matching review outcome. Failed reads stay unknown.
+- Task 7 — workflow GET/POST use the shared loader. POST locks the project,
+  rechecks authority inside the transaction, and persists the review outcome
+  and step update atomically. Passed evidence records `passed`; failed
+  evidence requires a non-empty reason and records `failed_acknowledged`
+  beside the still-failed source check; unknown/warning evidence cannot be
+  acknowledged; ack-on-pass is rejected. Route suite: 15/15.
+- Task 8 — workspace forward movement goes through the gated POST one
+  registered step at a time; backward navigation writes nothing. The Review
+  panel shows actual quality state, requires a reason for failed tolerance,
+  retains entered text after a failed request, and offers no acknowledgement
+  control for unresolved evidence. The direct client step write and the
+  step-4 submission shortcut were removed.
+- Task 9 — layout, workspace, submission, and the statutory loader share the
+  resolver. The statutory gate accepts an unresolved resolution and returns
+  one blocking unassessed violation before any survey-type rule runs. The
+  submission page renders the shared gate for unresolved types and otherwise
+  admits only when the registered submission entry evidence is complete,
+  showing the actual blocker and a route back to the workspace.
+- Task 10 — `scripts/verify-workflow-evidence-http.mjs` proved the slice over
+  real HTTP on a disposable loopback database: 14 checks passed, including
+  reason-less ack rejection (0 outcomes), reasoned failed ack persisted with
+  reviewer/reason while the source check stays `fail`, reload persistence,
+  blocked re-advance without duplicates, passed outcome persisted, ack-on-pass
+  rejected (0 outcomes), cadastral failed-computation ack persisted, viewer
+  403 with no changes, and non-member 404 on GET and POST. Cleanup verified:
+  database dropped, role dropped, server stopped. The assumed legacy
+  `computations` table was created only inside the disposable fixture and is
+  disclosed in the script.
+- Task 11 final source checks: `npx jest src/lib/workflows` 29/29; focused
+  route/page/component/statutory suites 8 suites, 82/82; app, tests, and tools
+  type checks pass; `npm run docker:verify` passes read-only with production
+  unchanged. Full repository lint then passed cleanly: 3,605 files, 0 ESLint
+  errors, 0 warnings, and 0 a11y findings.
+
 ## Verified Phase 0 promotion receipt (2026-12-07)
 
 - The broad-merge lint-gate correction was committed as `cf5bdfe7`. For more
@@ -233,17 +279,18 @@ Branch `feature/workflow-evidence-2026-12-07`; plan at
 
 ## Next highest-priority unfinished ticket
 
-Phase 0 is complete on `origin/main`. Implement the approved Phase 1
-workflow-evidence slice from the integrated mainline (branch
-`feature/workflow-evidence-2026-12-07`), then resume the master directive's
-Phase 1 MAP-01–04 and remaining SW-001–008 audit order; do not execute every
-phase simultaneously or claim the core program complete.
+The approved workflow-evidence slice is implemented and verified on
+`feature/workflow-evidence-2026-12-07`. Promotion of this slice to `main` and
+production is a separate decision requiring the normal fresh backup pair,
+recovery rehearsal, candidate build, preflight, and post-promotion checks.
+After that decision, resume the master directive's Phase 1 MAP-01–04 and
+remaining SW-001–008 audit order; do not execute every phase simultaneously
+or claim the core program complete.
 
 ## Exact first action for next agent
 
-1. Inspect `git status`, current branch, and the promotion receipt above;
-   preserve `docs/ZAI_METARDU_COMPLETION_HANDOFF.md`.
-2. Branch `feature/workflow-evidence-2026-12-07` from integrated main
-   (`cf5bdfe7…`), write the failing tests first per
-   `docs/superpowers/plans/2026-12-07-workflow-evidence-implementation.md`,
-   and continue from the design contract.
+1. Inspect `git status`, current branch, and the task receipts above;
+   preserve `docs/ZAI_METARDU_COMPLETION_HANDOFF.md` and do not stage
+   generated `next-env.d.ts`/`tsconfig.json` churn from dev servers.
+2. Review the workflow-evidence branch diff from integrated main
+   (`cf5bdfe7…`) and decide the separate mainline/production promotion.

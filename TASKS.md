@@ -638,3 +638,58 @@ application container, no blanket Docker cleanup.
 - Open after this promotion: field acceptance of the CORR tokens and verdict
   downgrade on a real rover/NTRIP session; a real client-package email
   delivery end to end; P2/P3 device acceptance on the S22.
+
+## Workflow-evidence hardening — 2026-12-08 (implemented and verified, not promoted)
+
+Branch `feature/workflow-evidence-2026-12-07`, from integrated main
+`cf5bdfe7…`; plan
+`docs/superpowers/plans/2026-12-07-workflow-evidence-implementation.md`.
+
+### Verified
+
+- [x] Registry and engine navigation follow registered step order; the
+  non-contiguous 1,2,3,4,6 workflows no longer manufacture step 5.
+  `npx jest src/lib/workflows`: 29/29.
+- [x] Migration 129 adds append-only, RLS-guarded
+  `project_workflow_review_outcomes` and the idempotent legacy-step repair.
+  Disposable loopback proof: 134 migrations applied through the restricted
+  runtime login, repair replay produced zero row changes, native assertions
+  passed, database and role dropped.
+- [x] Shared `resolveSurveyType` with no topographic default, one shared
+  `SurveyTypeResolutionGate`, and statutory fail-closed handling for
+  unresolved types.
+- [x] Workflow POST is transactional: project lock, in-transaction authority
+  recheck, passed outcomes, reasoned failed acknowledgements, and step update
+  commit or roll back together. Route suite: 15/15.
+- [x] Workspace Review uses the gated POST; backward navigation writes
+  nothing and the direct client step write was removed.
+- [x] Submission page admission is server-side and evidence-based, with the
+  shared gate for unresolved types and a blocker plus workspace route when
+  evidence does not reach submission.
+- [x] Real HTTP proof on a disposable loopback database (14 checks): reasoned
+  failed acknowledgement persisted with reviewer/reason while the source
+  check stayed failed; reload persistence; passed outcome persisted;
+  ack-on-pass rejected; cadastral failed computation acknowledged; viewer
+  403; non-member 404 on GET and POST; cleanup verified.
+- [x] Final checks: focused suites 8 suites, 82/82; app/tests/tools type
+  checks pass; full lint clean (3,605 files, 0 errors, 0 warnings, 0 a11y);
+  `npm run docker:verify` passes read-only with production unchanged.
+
+### Implemented but unverified / blocked
+
+- [ ] Promotion of this branch to `main` and production: separate decision
+  requiring the normal fresh backup pair, recovery rehearsal, candidate
+  build, migration compatibility review, preflight, and post-promotion
+  verification. Nothing in this section authorizes that promotion.
+- [ ] Field/production acceptance remains outside synthetic proof: real
+  instruments, real network conditions, statutory authority review, and
+  customer-data migration rehearsal on a clone.
+- [ ] Owner action from the secret-scan remediation: mark the GitGuardian
+  synthetic-UUID incident false-positive; the documented Postgres-password
+  rotation debt in `.github/workflows/gitleaks.yml` remains an owner action.
+
+### Remaining program order
+
+Resume the master directive after the promotion decision: MAP-01–04 and the
+remaining SW-001–008 audit order. Do not claim the wider surveyor workspace
+program complete from this slice.
