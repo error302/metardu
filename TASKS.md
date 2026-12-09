@@ -1146,6 +1146,18 @@ runner core — SW-005").
 - [ ] Promotion requires the normal backup pair, rehearsal, candidate
       build, migration review, preflight and `docker:verify`. No migration.
 
+## Promotion receipt — SW-001–SW-006 + SW-008 slice + MAP-01 (2026-12-10, LIVE)
+
+- [x] Pushed branch (8 slice commits, full pre-push gates green), built
+      candidate `29bcf947…` (source `b6cf80e6…`, release `149c2fd4…`),
+      fresh backup pair `20261209_222610`, recovery rehearsal passed after
+      generalizing the release toolchain's pinned 129-pending derivation
+      (`132b9233`; suites 66/66 + 143/143), preflight passed, promoted.
+- [x] App-only promotion (no migration diff vs live; ledger 134/134).
+      Previous live image retained as `:rollback-current` (`4829d36b…`).
+      Post-promotion `docker:verify` passed; `origin/main` fast-forwarded
+      to `132b9233`. Full narrative: progress doc promotion receipt.
+
 ### Remaining program order
 
 Resume the master directive after the promotion decision: MAP-01–04 and the

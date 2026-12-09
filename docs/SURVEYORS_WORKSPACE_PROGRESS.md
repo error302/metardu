@@ -768,6 +768,58 @@ Branch `feature/collect-merge-2026-12-08`, on top of the SW-004 commit.
   migration compatibility review, preflight and post-promotion
   `docker:verify`. No migration in this slice.
 
+## Verified SW-001–008 + MAP-01 promotion receipt (2026-12-10)
+
+- Promoted commits (all on `feature/collect-merge-2026-12-08`, now also
+  fast-forwarded into `origin/main` `569589c6… → 132b9233…` with the full
+  pre-push hook: security/schema gates, type checks, api-row sweep,
+  changed-file lint, gitleaks, 55 related Jest suites / 493 tests green):
+  `a6029f02` SW-006, `89bb50c5` MAP-01, `2b52b527` SW-008 (narrowed),
+  `3b8e04cb` SW-001, `372013fd` SW-002, `8e8c08e3` SW-003, `ef77f7f7`
+  SW-004, `8797bb00` SW-005, `132b9233` release-toolchain generalization.
+- Source: working-tree source hash
+  `b6cf80e6d5991a5915705591469de154edaab8698524da41539ac77f9225c7e3`,
+  release identity `149c2fd47ddc8785ac045cb0dc83926e8d4eac47`, candidate
+  image `sha256:29bcf947827a1c51ac9fd28bdc7549630b726f058a463423204dab7e64e9c9aa`.
+  Previous live image `sha256:4829d36b…` (release `db313383…`) retained as
+  `metardu-metardu-app:rollback-current` (verified by image inspect).
+- App-only promotion: no migration files differ from the live release
+  (verified `git diff 598de730..HEAD -- src/lib/db/migrations` empty);
+  ledger stays 134/134, 0 pending, historical checksums preserved.
+- Fresh backup pair before rehearsal: `db_20261209_222610.sql.gz` +
+  `uploads_20261209_222610.tar.gz`, pair id
+  `ef0a9070b354f0c42fa4299ed61e4d39190dd0eb534d5e11ad92a59fea51d5d8`,
+  taken after read-only `docker:verify` passed and the branch was pushed.
+- Recovery rehearsal: the first attempt failed closed at target-binding
+  because the isolated rehearsal container was exited (started it; pinned
+  identity unchanged). The second failed at the restore phase on the
+  toolchain's hard-coded 133-row/129-pending pin — an app-only candidate
+  archives the already-migrated 134-row ledger. Root cause fixed properly
+  in `132b9233`: pending sets are now derived as the contiguous registry
+  tail missing from the relevant ledger (possibly empty), with
+  applied-prefix, no-ghost and checksum-preservation invariants unchanged;
+  pinned historical anchors accept the 133 baseline or the full registry.
+  Toolchain suites after the fix: `working-tree-release` 66/66,
+  `working-tree-recovery-proof` 143/143. Candidate rebuilt
+  (`b6cf80e6…`) and the rehearsal then passed all checks
+  (`source-registry-134`, freshness, archive integrity, restore,
+  quiescence, restore fingerprints, uploads, archive-ledger,
+  checksums-compatible, pending-applied, ledger-transitioned,
+  migration-128 evidence, customer-tables-preserved, runtime-role, RLS,
+  cleanup); proof digest `595b8fb1…`. Failed attempt evidence retained in
+  the evidence directory; live database read-only throughout and proven
+  quiescent.
+- Promotion: preflight passed; `promote` took its checkpoint backup
+  (completed 2026-12-09T22:49:51Z), ran the migration service from the
+  candidate image (exit 0, nothing to apply), and recreated only the app
+  container. Post-promotion `docker:verify` passed (all required services
+  healthy, production HTTP/database/Redis health passed, exactly one
+  application container, no dated verification images/builders).
+- Still open: MAP-02/03/04 editing-tools known-answer work, SW-007 audit,
+  offline-system convergence, automation trigger/persistence wiring, and
+  the field/operator acceptances (real devices, NTRIP, serial/BLE, RTK,
+  airplane-mode sync, controller-file import, plan-sheet paper check).
+
 ## Verified Phase 0 promotion receipt (2026-12-07)
 
 - The broad-merge lint-gate correction was committed as `cf5bdfe7`. For more
