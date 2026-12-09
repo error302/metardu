@@ -709,6 +709,65 @@ Branch `feature/collect-merge-2026-12-08`, on top of the SW-003 commit.
   migration compatibility review, preflight and post-promotion
   `docker:verify`. No migration in this slice.
 
+## Honest automation configuration and runner core — SW-005 (2026-12-10, source implemented and verified, not promoted)
+
+Branch `feature/collect-merge-2026-12-08`, on top of the SW-004 commit.
+
+### Measured before changing anything
+
+- No executor exists: `runWorkflowAutomation` appears only in the module
+  docstring; no save endpoint calls it, and the claimed
+  `automation_results` table does not exist in any migration. The chains
+  were static configuration with every step permanently `pending`.
+- `AutomationPanel` (rendered nowhere today) nonetheless claimed steps
+  "run automatically", the summary claimed tools run when data is saved,
+  and the export-readiness bar width was invented from the blocking-step
+  count (`100 − n×20`%).
+- Registry getters returned live references to module-level step objects,
+  so any caller mutating a returned step's status would corrupt the
+  configuration for every other caller.
+
+### Implemented
+
+- Truthful module contract: docstring now records that chains are
+  configuration only, nothing executes them automatically, and export
+  gating is decided by measured evidence (SW-006), not these statuses.
+- `runAutomationChain` — the tested runner core: sequential execution over
+  cloned steps, blocking failure stops the chain (later steps `skipped`,
+  executors never called), non-blocking failure continues, executor throws
+  become failed steps with the thrown message, every result stamped with
+  `lastRun`. Executors must be idempotent per project+trigger+step+input;
+  that contract is documented for the future persistence layer.
+- Getters (`getAutomationChains`, `getAutomationChain`, hence
+  `getBlockingSteps`) return copies; the registry cannot be corrupted by
+  callers or executors.
+- `getAutomationSummary` and `AutomationPanel` copy corrected: configured
+  steps, no runner executes them yet; the invented readiness bar is
+  replaced with text pointing at the evidence-based export gate.
+- Tests (`workflowAutomation.test.ts`): summary honesty, copy isolation,
+  sequential order, blocking stop + skip, non-blocking continue, throw
+  handling, mutating-executor isolation, empty-chain no-call.
+
+### Verified
+
+- `npx jest src/lib/workflows`: 8 suites, 73/73.
+- `npm run typecheck:app` + `typecheck:tests` clean; changed files lint
+  clean; full `npm run lint` clean (3,618 files, 0/0).
+
+### Not verified / still open
+
+- Trigger + persistence wiring is NOT done and not claimed: wiring the
+  runner to save endpoints via the background job registry, with an
+  idempotent project-scoped run store (migration + worker handlers for the
+  computation modules), is the exact remaining step. Until it exists, no
+  UI may claim automatic execution.
+- `AutomationPanel` remains unmounted; if mounted later it now renders
+  configuration honestly, and must be switched to real run outcomes when
+  persistence lands.
+- No promotion: normal backup pair, recovery rehearsal, candidate build,
+  migration compatibility review, preflight and post-promotion
+  `docker:verify`. No migration in this slice.
+
 ## Verified Phase 0 promotion receipt (2026-12-07)
 
 - The broad-merge lint-gate correction was committed as `cf5bdfe7`. For more

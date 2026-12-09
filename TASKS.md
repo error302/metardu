@@ -1105,6 +1105,47 @@ pages — SW-004").
 - [ ] Promotion requires the normal backup pair, rehearsal, candidate
       build, migration review, preflight and `docker:verify`. No migration.
 
+## Honest automation configuration and runner core (SW-005) — 2026-12-10 (implemented and verified in source, not promoted)
+
+On `feature/collect-merge-2026-12-08`, on top of SW-004. Full narrative in
+`docs/SURVEYORS_WORKSPACE_PROGRESS.md` ("Honest automation configuration and
+runner core — SW-005").
+
+### Measured before changing anything
+
+- [x] No executor exists: `runWorkflowAutomation` only in a docstring; no
+      save caller; no `automation_results` table in migrations.
+- [x] Panel/summary claimed automatic execution; readiness bar width was
+      invented from blocking-step count.
+- [x] Registry getters returned live shared step objects (caller mutation
+      would corrupt configuration for everyone).
+
+### Implemented
+
+- [x] Truthful module contract (configuration only; export gating is the
+      SW-006 evidence layer, not these statuses).
+- [x] `runAutomationChain` runner core: sequential, cloned steps, blocking
+      failure stops + skips rest, non-blocking continues, throws recorded,
+      `lastRun` stamped; idempotency contract documented for persistence.
+- [x] Getters return copies; summary/panel copy corrected; fabricated
+      readiness bar replaced with evidence-gate explanation.
+- [x] Tests: summary honesty, copy isolation, runner semantics (order,
+      blocking stop, non-blocking continue, throw, empty chain).
+
+### Verified
+
+- [x] `npx jest src/lib/workflows`: 8 suites, 73/73.
+- [x] `typecheck:app` + `typecheck:tests` clean; full lint clean
+      (3,618 files, 0/0).
+
+### Implemented but unverified / blocked
+
+- [ ] Trigger/persistence wiring NOT done: save-endpoint triggers + job
+      registry handlers + idempotent project-scoped run store (migration)
+      remain; until then no automatic-execution claims anywhere.
+- [ ] Promotion requires the normal backup pair, rehearsal, candidate
+      build, migration review, preflight and `docker:verify`. No migration.
+
 ### Remaining program order
 
 Resume the master directive after the promotion decision: MAP-01–04 and the

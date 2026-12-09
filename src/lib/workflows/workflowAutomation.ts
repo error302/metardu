@@ -1,27 +1,23 @@
 /**
  * @module workflowAutomation
  *
- * Project Workflow Automation Engine.
+ * Project workflow automation: configured chains and the runner core.
  *
- * THE BOTTLENECK THIS SOLVES:
- *   METARDU has 73 standalone tools, but they're not chained together.
- *   A surveyor enters traverse data in the field book, then must manually
- *   navigate to /tools/traverse to adjust, then /tools/area to compute
- *   area, then /tools/title-comparison to check dimensions, etc.
+ * TRUTHFUL STATE (SW-005, audited 2026-12-10):
+ *   - The chains below are CONFIGURATION ONLY. No save endpoint fires them,
+ *     no `automation_results` table exists, and no background worker
+ *     executes them today. Anything claiming steps "run automatically when
+ *     data is saved" was fiction and has been removed from copy.
+ *   - `runAutomationChain` is the tested orchestration core: it executes a
+ *     caller-supplied executor sequentially over a cloned chain, stopping
+ *     after a blocking failure. A future trigger + persistence layer (job
+ *     registry, idempotent project-scoped runs) must call it — until that
+ *     wiring exists, nothing runs automatically and UI must not say it does.
+ *   - Export gating does NOT depend on these chains: final exports are
+ *     decided from measured evidence by the SW-006 fail-closed layer
+ *     (`checkExportReadiness` below, `exportReadiness.ts`).
  *
- *   This module defines what should AUTOMATICALLY run for each project
- *   type when data is saved — no manual tool navigation needed.
- *
- * HOW IT WORKS:
- *   1. Surveyor saves field book data (or imports points, or enters alignment)
- *   2. The save endpoint calls runWorkflowAutomation(projectId, trigger)
- *   3. The engine looks up which automations are registered for this
- *      project type + trigger
- *   4. Each automation runs its computation module
- *   5. Results are stored in the project's automation_results table
- *   6. The project dashboard shows what was auto-computed + any issues
- *
- * AUTOMATION TRIGGERS:
+ * AUTOMATION TRIGGERS (configuration):
  *   - fieldbook_saved: traverse/leveling observations saved
  *   - points_imported: CSV/instrument points imported
  *   - alignment_entered: road design alignment data entered
@@ -226,19 +222,30 @@ const AUTOMATION_REGISTRY: Record<SurveyType, Record<AutomationTrigger, Automati
 
 // ─── Public API ─────────────────────────────────────────────────────────────
 
+/** Clone steps so callers can never mutate the shared registry (SW-005). */
+function cloneSteps(steps: AutomationStep[]): AutomationStep[] {
+  return steps.map((step) => ({ ...step }))
+}
+
 /**
- * Get the automation chains for a project type.
- * Call this when the project loads to show the surveyor what will auto-run.
+ * Get the configured automation chains for a project type.
+ * These are configuration only — no runner executes them automatically
+ * (see module header). Returned steps are copies; mutating them does not
+ * affect the registry or any other caller.
  */
 export function getAutomationChains(
   surveyType: SurveyType,
 ): Record<AutomationTrigger, AutomationStep[]> {
-  return AUTOMATION_REGISTRY[surveyType] || {}
+  const registry = AUTOMATION_REGISTRY[surveyType]
+  if (!registry) return {} as Record<AutomationTrigger, AutomationStep[]>
+  return Object.fromEntries(
+    (Object.entries(registry) as Array<[AutomationTrigger, AutomationStep[]]>)
+      .map(([trigger, steps]) => [trigger, cloneSteps(steps)]),
+  ) as Record<AutomationTrigger, AutomationStep[]>
 }
 
 /**
- * Get the automation chain for a specific trigger.
- * Call this when data is saved to run the appropriate automations.
+ * Get the configured automation chain for a specific trigger (a copy).
  */
 export function getAutomationChain(
   surveyType: SurveyType,
@@ -246,7 +253,7 @@ export function getAutomationChain(
 ): AutomationStep[] {
   const registry = AUTOMATION_REGISTRY[surveyType]
   if (!registry) return []
-  return registry[trigger] || []
+  return cloneSteps(registry[trigger] || [])
 }
 
 /**
@@ -261,14 +268,84 @@ export function getBlockingSteps(
 }
 
 /**
- * Get a human-readable summary of what will auto-run for a project.
+ * Get a truthful human-readable summary of the configured chains.
+ * No runner executes them today, so the summary must not claim otherwise.
  */
 export function getAutomationSummary(surveyType: SurveyType): string {
   const chains = getAutomationChains(surveyType)
   const allSteps = Object.values(chains).flat()
   const blockingCount = allSteps.filter(s => s.blocking).length
   return `${allSteps.length} automation steps (${blockingCount} blocking) configured for ${surveyType} surveys. ` +
-    `Tools run automatically when data is saved — no manual tool navigation needed.`
+    `These chains are configuration only: no automation runner executes them yet, so run the computations from the tools and workflow gates directly.`
+}
+
+// ─── Runner core ─────────────────────────────────────────────────────────────
+
+/** Outcome one executor reports for one step. */
+export interface AutomationStepOutcome {
+  status: 'completed' | 'failed' | 'skipped'
+  result?: string
+  error?: string
+}
+
+/**
+ * Executes one automation step. Implementations must be idempotent for a
+ * given project+trigger+step+input: the future persistence layer will store
+ * step outcomes keyed that way and may replay a run after an interruption.
+ */
+export type AutomationExecutor = (step: AutomationStep) => Promise<AutomationStepOutcome>
+
+/**
+ * Run one configured chain sequentially through `execute` (SW-005).
+ *
+ * Semantics, deliberately small and testable:
+ * - steps run in registered order on cloned step objects (the registry is
+ *   never mutated, and executors cannot corrupt it);
+ * - a failed BLOCKING step stops the chain — every later step is `skipped`
+ *   and its executor is never called;
+ * - a failed non-blocking step is recorded and the chain continues;
+ * - an executor that throws is a failed step with the thrown message;
+ * - every returned step carries `lastRun` (ISO time of this run).
+ *
+ * This core is not wired to any trigger or persistence yet: claiming
+ * automatic execution in the UI remains prohibited until that wiring and
+ * its idempotent, project-scoped run storage exist.
+ */
+export async function runAutomationChain(
+  surveyType: SurveyType,
+  trigger: AutomationTrigger,
+  execute: AutomationExecutor,
+): Promise<AutomationStep[]> {
+  const steps = getAutomationChain(surveyType, trigger)
+  const results: AutomationStep[] = []
+  let stopped = false
+
+  for (const step of steps) {
+    const lastRun = new Date().toISOString()
+    if (stopped) {
+      results.push({ ...step, status: 'skipped', lastRun })
+      continue
+    }
+
+    let outcome: AutomationStepOutcome
+    try {
+      outcome = await execute({ ...step })
+    } catch (error) {
+      outcome = { status: 'failed', error: error instanceof Error ? error.message : String(error) }
+    }
+
+    results.push({
+      ...step,
+      status: outcome.status,
+      result: outcome.result,
+      error: outcome.error,
+      lastRun,
+    })
+
+    if (outcome.status === 'failed' && step.blocking) stopped = true
+  }
+
+  return results
 }
 
 /**

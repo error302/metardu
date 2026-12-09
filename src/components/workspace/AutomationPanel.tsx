@@ -1,16 +1,14 @@
 'use client'
 
 /**
- * AutomationPanel — Shows what's been auto-computed in the project.
+ * AutomationPanel — Shows the CONFIGURED automation chains for a project type.
  *
- * Displays the automation chain for the current project type, showing:
- *   - Which computations have run automatically
- *   - Which are pending (waiting for data)
- *   - Which failed (need attention)
- *   - Which are blocking export
- *
- * This replaces the need to visit 73 separate tool pages — everything
- * runs from the project workspace automatically.
+ * Truthful state (SW-005): no runner executes these chains yet and no run
+ * history is persisted, so every step renders its configured `pending`
+ * status and that status must not be read as a run result. Export gating
+ * is decided separately from measured evidence (SW-006), never from these
+ * configured statuses. When a trigger/persistence wiring exists, this panel
+ * must render real run outcomes from `runAutomationChain` results instead.
  */
 
 import { useState } from 'react'
@@ -82,7 +80,7 @@ export function AutomationPanel({ surveyType, currentStep = 1 }: AutomationPanel
         <div className="flex-1">
           <h3 className="text-sm font-bold text-[var(--text-primary)]">Workflow Automation</h3>
           <p className="text-[10px] text-[var(--text-muted)]">
-            {totalSteps} steps · {blockingSteps.length} blocking · runs automatically
+            {totalSteps} configured steps · {blockingSteps.length} blocking · no runner executes these yet
           </p>
         </div>
       </div>
@@ -179,21 +177,20 @@ export function AutomationPanel({ surveyType, currentStep = 1 }: AutomationPanel
         })}
       </div>
 
-      {/* Export readiness */}
+      {/* Export readiness — decided from measured evidence at export time
+          (SW-006 gate), never from these configured pending statuses. The
+          previous percentage bar was invented from the step count alone. */}
       {currentStep >= 5 && (
         <div className="mt-4 p-3 rounded-lg border border-[var(--border-color)] bg-[color-mix(in_srgb,var(--bg-tertiary)_50%,transparent)]">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3">
             <span className="text-xs font-semibold text-[var(--text-primary)]">Export Readiness</span>
             <span className="text-[10px] text-[var(--text-muted)]">
-              {blockingSteps.length} blocking step(s) must pass
+              {blockingSteps.length} blocking configuration step(s)
             </span>
           </div>
-          <div className="mt-2 h-2 bg-[var(--bg-primary)] rounded-full overflow-hidden">
-            <div
-              className="h-full bg-emerald-500 transition-all duration-500"
-              style={{ width: `${Math.max(0, 100 - (blockingSteps.length * 20))}%` }}
-            />
-          </div>
+          <p className="mt-1 text-[10px] text-[var(--text-muted)] leading-relaxed">
+            Readiness is evaluated from current quality, review and statutory evidence when you export — not from these configured steps, which have not run.
+          </p>
         </div>
       )}
     </div>
