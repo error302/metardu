@@ -77,7 +77,7 @@ export default function WorkflowStepper({
           );
         })}
       </ol>
-      <div className="md:hidden flex items-center gap-2 overflow-x-auto pb-1">
+      <div className="md:hidden flex items-center gap-2 overflow-x-auto pb-1 scroll-snap-row">
         {steps.map((step) => {
           const unlocked = isStepUnlocked(maxUnlocked, step.index);
           const isActive = step.index === currentStep;

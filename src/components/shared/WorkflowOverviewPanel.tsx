@@ -9,6 +9,7 @@ import {
   STEP_COLOR_MAP,
   type ProjectWorkflowData,
 } from '@/lib/workflows/projectWorkflowEngine'
+import { RollingNumber } from '@/components/ui/motion-primitives'
 
 interface WorkflowOverviewPanelProps {
   /** The project data */
@@ -47,7 +48,7 @@ export default function WorkflowOverviewPanel({
           <div>
             <h2 className="text-sm font-semibold text-[var(--text-primary)]">Workflow Progress</h2>
             <p className="text-xs text-[var(--text-muted)] mt-0.5">
-              Overall: <span className="font-mono text-[var(--text-primary)]">{status.overallPct}%</span>
+              Overall: <RollingNumber value={status.overallPct} suffix="%" className="font-mono text-[var(--text-primary)]" />
             </p>
           </div>
           <button
@@ -72,7 +73,7 @@ export default function WorkflowOverviewPanel({
           </div>
           <div className="flex justify-between mt-1.5">
             <span className="text-[10px] text-[var(--text-muted)]">Step {status.currentStep} of {steps.length}</span>
-            <span className="text-[10px] text-[var(--text-muted)]">{status.overallPct}% complete</span>
+            <span className="text-[10px] text-[var(--text-muted)]"><RollingNumber value={status.overallPct} suffix="%" /> complete</span>
           </div>
         </div>
 
@@ -141,7 +142,7 @@ export default function WorkflowOverviewPanel({
                       ? 'text-[var(--text-secondary)]'
                       : 'text-[var(--text-muted)]'
                   }`}>
-                    {stepInfo.completionPct}%
+                    <RollingNumber value={stepInfo.completionPct} suffix="%" />
                   </span>
                 </div>
 

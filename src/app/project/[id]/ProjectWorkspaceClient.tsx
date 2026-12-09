@@ -27,6 +27,7 @@ import { ProjectSharingPanel } from '@/components/realtime/ProjectSharingPanel';
 import { useCollaboration } from '@/lib/realtime/useCollaboration';
 import { QADashboard } from '@/components/dashboard/QADashboard';
 import { BatchParcelImport } from '@/components/parcels/BatchParcelImport';
+import { SkeletonRows } from '@/components/ui/motion-primitives';
 
 interface ProjectProps {
   id: string;
@@ -404,7 +405,10 @@ export default function ProjectWorkspaceClient({ project, workflow, boundaryData
             {/* Evidence availability (SW-002): unknown stays unknown — no
                 fabricated counts or quality verdicts stand in for failures. */}
             {workflowLoading && !workflowData && (
-              <p role="status" className="mb-4 text-sm text-[var(--text-muted)]">Loading workflow evidence…</p>
+              <div className="mb-4">
+                <p role="status" className="mb-2 text-sm text-[var(--text-muted)]">Loading workflow evidence…</p>
+                <SkeletonRows rows={3} label="Loading workflow evidence" />
+              </div>
             )}
             {workflowError && (
               <div role="alert" className="mb-4 flex items-start justify-between gap-3 p-3 rounded-lg bg-red-500/5 border border-red-500/20 text-sm">

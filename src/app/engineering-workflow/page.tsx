@@ -22,6 +22,7 @@ import {
 import { z } from 'zod'
 import { PageHeader } from '@/components/shared/PageHeader'
 import { ProjectPicker } from '@/components/field/ProjectPicker'
+import { RollingNumber } from '@/components/ui/motion-primitives'
 import { resolveDeclaredStageReference, type StageReference } from '@/lib/workspaces/stageReference'
 
 interface PipelineStep {
@@ -172,7 +173,7 @@ function ReviewChecklist({ userId, projectId, reference, referenceHash }: { user
     <section aria-label="Device review notes" className="mb-6 text-sm leading-relaxed">
       <div className="flex items-center justify-between mb-2">
         <p className="font-medium tabular-nums">{reviewed.length} of {PIPELINE_STEPS.length} review notes checked on this device</p>
-        <span className="text-sm font-bold text-[var(--accent)] tabular-nums">{progressPct}%</span>
+        <RollingNumber value={progressPct} suffix="%" className="text-sm font-bold text-[var(--accent)]" />
       </div>
       <div className="w-full bg-[var(--bg-tertiary)] rounded-full h-2.5 overflow-hidden" role="progressbar" aria-valuenow={reviewed.length} aria-valuemin={0} aria-valuemax={PIPELINE_STEPS.length} aria-label="Review notes checked">
         <div className="bg-[var(--accent)] h-2.5 rounded-full transition-all duration-500" style={{ width: `${progressPct}%` }} />

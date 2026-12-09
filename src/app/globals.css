@@ -1471,3 +1471,82 @@ html.outdoor-mode [class*="text-red"], html.outdoor-mode [class*="text-purple"] 
   .btn { min-height:2.75rem; white-space:normal; }
 }
 #main-content { min-width:0; }
+
+/* ========================================================================
+   MOTION SYSTEM — 19 UX/animation principles (lib/motion/principles.ts)
+   Doherty budget ≤400ms · interruptible · reduced-motion kill-switch above
+   ======================================================================== */
+:root {
+  --motion-fast: 120ms;
+  --motion-medium: 220ms;
+  --motion-slow: 380ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Exaggeration: slight overshoot past the target, then settle. */
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  /* Anticipation: small reverse dip before the main move. */
+  --ease-anticipation: cubic-bezier(0.36, 0, 0.66, -0.56);
+}
+
+/* Press physics (8 squash-and-stretch, 9 rubber banding, 12 anticipation):
+   hover telegraphs, active squashes; release springs back via --ease-spring. */
+.motion-press {
+  transition: transform var(--motion-fast) var(--ease-spring), background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
+  will-change: transform;
+}
+.motion-press:hover { transform: scale(1.03); }
+.motion-press:active { transform: scale(0.96); transition-duration: 60ms; }
+
+/* Staggering (2): children rise in sequence; delay capped by primitives. */
+@keyframes motion-rise-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.motion-stagger-item {
+  animation: motion-rise-in var(--motion-medium) var(--ease-out-expo) both;
+  animation-delay: var(--motion-delay, 0ms);
+}
+
+/* Peak-end pop (18) + exaggeration (3): completion moments celebrate briefly. */
+@keyframes motion-pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.12); }
+  70% { transform: scale(0.96); }
+  100% { transform: scale(1); }
+}
+.motion-pop { animation: motion-pop var(--motion-slow) var(--ease-spring); }
+
+/* Rubber band (9): gentle overshoot wobble for pull/release affordances. */
+@keyframes motion-rubber {
+  0% { transform: scale(1, 1); }
+  30% { transform: scale(1.06, 0.94); }
+  55% { transform: scale(0.97, 1.03); }
+  75% { transform: scale(1.02, 0.99); }
+  100% { transform: scale(1, 1); }
+}
+.motion-rubber { animation: motion-rubber var(--motion-slow) var(--ease-standard); }
+
+/* Change flash (16 change blindness): a changed value briefly highlights
+   so the update registers instead of slipping past unnoticed. */
+@keyframes motion-change-flash {
+  from { background-color: color-mix(in srgb, var(--accent) 32%, transparent); }
+  to { background-color: transparent; }
+}
+.motion-change-flash { animation: motion-change-flash var(--motion-slow) var(--ease-out-expo); }
+
+/* Origin awareness (5): scale from the trigger, not the centre. */
+.motion-origin { transform-origin: var(--motion-origin, top right); }
+
+/* Morph (6): shape/state transitions morph instead of swapping. */
+.motion-morph {
+  transition: border-radius var(--motion-medium) var(--ease-spring), background-color var(--motion-medium) var(--ease-standard), color var(--motion-medium) var(--ease-standard), clip-path var(--motion-medium) var(--ease-standard);
+}
+
+/* Scroll snap + fling (7, 19): horizontal rails settle at item boundaries
+   with native momentum. */
+.scroll-snap-row {
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+}
+.scroll-snap-row > * { scroll-snap-align: start; }
