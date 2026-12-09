@@ -176,7 +176,7 @@ function checkProjectInfo(project: Parameters<typeof preSubmitCheck>[0]): CheckC
   items.push({
     label: 'Survey Type',
     status: project.survey_type ? 'pass' : 'fail',
-    detail: project.survey_type || 'Must be one of 9 survey types',
+    detail: project.survey_type || 'Must be a supported survey type',
     blocking: true,
   });
 

@@ -279,7 +279,11 @@ function nextRegisteredStepIndex(
   if (surveyType && Object.prototype.hasOwnProperty.call(WORKFLOWS, surveyType)) {
     return nextStepIndex(surveyType as Parameters<typeof nextStepIndex>[0], currentStep)
   }
-  const next = fallbackSteps.find((s) => s.index === currentStep + 1)
+  // Fallback ladder: still ordered navigation, never index arithmetic — the
+  // first registered step after the current position (SW-003).
+  const next = [...fallbackSteps]
+    .filter((s) => s.index > currentStep)
+    .sort((a, b) => a.index - b.index)[0]
   return next?.index ?? null
 }
 

@@ -597,6 +597,61 @@ Branch `feature/collect-merge-2026-12-08`, on top of the SW-001 commit.
   migration compatibility review, preflight and post-promotion
   `docker:verify`. No migration in this slice.
 
+## Ordered step navigation and supported-mode reconciliation — SW-003 (2026-12-09, source implemented and verified, not promoted)
+
+Branch `feature/collect-merge-2026-12-08`, on top of the SW-002 commit.
+
+### Measured before changing anything
+
+- The registry and engine already navigate by registered step order
+  (`nextStepIndex`, `advanceWorkflow`), with tests locking the historic
+  cases: non-contiguous workflows (1,2,3,4,6) advance 4→6, a stored
+  sentinel step 5 lands on 6, step 6 is terminal, and a full walk visits
+  exactly the registered indexes. Submission keeps index 6 in every
+  workflow because historical rows store step/maxUnlocked against that
+  numbering — renumbering would orphan them, so navigation-by-order (not
+  renumbering) is the correct compatibility strategy; no project is deleted
+  or rewritten.
+- One arithmetic site remained: the engine's fallback for survey types
+  outside the registry used `index === currentStep + 1`.
+- Docs overstated support: README advertised 9 survey types including
+  Mining, Hydrographic and Mixed Discipline, none of which has a registered
+  workflow; `types/project.ts` and the registry define 7. A pre-submit
+  check message also claimed "9 survey types".
+
+### Implemented
+
+- Fallback navigation is now order-based (first registered step after the
+  current position), removing the last `+1` step arithmetic; behaviour on
+  the contiguous fallback ladder is unchanged.
+- README reconciled: 7 supported survey types listed (Construction added,
+  Mining/Hydrographic/Mixed removed with a note that legacy stored values
+  must be resolved in settings), and the workflow section now describes the
+  registered per-type sequences including the 4→6 Submission jump.
+- Pre-submit survey-type message no longer claims a count.
+- Test: fallback-ladder navigation for an unregistered type (`mining`:
+  2→3, 5→6, 6→null, beyond-end→null) in `projectWorkflowEngine.test.ts`.
+
+### Verified
+
+- `npx jest src/lib/workflows src/app/project src/lib/submission`:
+  24 suites, 150/150.
+- `npm run typecheck:app` + `typecheck:tests` clean; full `npm run lint`
+  clean (3,616 files, 0/0).
+
+### Not verified / still open
+
+- Engine completion criteria still use one canonical cadastral-flavoured
+  ladder (`getWorkflowSteps` ignores survey type) while navigation follows
+  each type's registered steps. Per-type completion criteria are a larger
+  redesign, recorded here rather than silently absorbed into SW-003.
+- Historical URL migration (`?step=5` on a five-step workflow) is handled
+  by order-based navigation: the workspace shows no step-5 definition and
+  Continue advances to Submission; no redirect rewrite was added.
+- No promotion: normal backup pair, recovery rehearsal, candidate build,
+  migration compatibility review, preflight and post-promotion
+  `docker:verify`. No migration in this slice.
+
 ## Verified Phase 0 promotion receipt (2026-12-07)
 
 - The broad-merge lint-gate correction was committed as `cf5bdfe7`. For more

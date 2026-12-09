@@ -55,6 +55,16 @@ describe('projectWorkflowEngine advance through registered steps', () => {
     }
   })
 
+  it('navigates the fallback ladder by registered order for a type outside the registry', () => {
+    // Types with no registered workflow (e.g. legacy 'mining') fall back to
+    // the canonical ladder — still by position in the ordered steps, never
+    // by +1 arithmetic (SW-003).
+    expect(advanceWorkflow(projectAt(2, { surveyType: 'mining' }))).toBe(3)
+    expect(advanceWorkflow(projectAt(5, { surveyType: 'mining' }))).toBe(6)
+    expect(advanceWorkflow(projectAt(6, { surveyType: 'mining' }))).toBeNull()
+    expect(advanceWorkflow(projectAt(99, { surveyType: 'mining' }))).toBeNull()
+  })
+
   it('refuses to advance when the current step is incomplete', () => {
     const project = projectAt(4, {
       surveyType: 'engineering',

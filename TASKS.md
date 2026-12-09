@@ -1028,6 +1028,44 @@ SW-002").
 - [ ] Promotion requires the normal backup pair, rehearsal, candidate
       build, migration review, preflight and `docker:verify`. No migration.
 
+## Ordered step navigation and supported-mode reconciliation (SW-003) — 2026-12-09 (implemented and verified in source, not promoted)
+
+On `feature/collect-merge-2026-12-08`, on top of SW-002. Full narrative in
+`docs/SURVEYORS_WORKSPACE_PROGRESS.md` ("Ordered step navigation and
+supported-mode reconciliation — SW-003").
+
+### Measured before changing anything
+
+- [x] Registry/engine already navigate by registered order with tests for
+      4→6, sentinel 5→6, terminal 6, and full walks. Submission index 6 is
+      kept for historical-row compatibility; navigation-by-order is the
+      strategy, no renumbering, no project deletion.
+- [x] One `currentStep + 1` arithmetic site remained (engine fallback).
+- [x] README advertised 9 types (incl. Mining/Hydrographic/Mixed with no
+      registered workflow); canonical count is 7. One pre-submit message
+      also claimed 9.
+
+### Implemented
+
+- [x] Fallback navigation order-based; last step arithmetic removed.
+- [x] README reconciled to 7 supported types and registered per-type step
+      sequences (incl. the 4→6 Submission jump); pre-submit message fixed.
+- [x] Fallback navigation test for unregistered types.
+
+### Verified
+
+- [x] `src/lib/workflows src/app/project src/lib/submission`:
+      24 suites, 150/150.
+- [x] `typecheck:app` + `typecheck:tests` clean; full lint clean
+      (3,616 files, 0/0).
+
+### Implemented but unverified / blocked
+
+- [ ] Per-type engine completion criteria remain one canonical ladder
+      (recorded debt, separate redesign); navigation already per-type.
+- [ ] Promotion requires the normal backup pair, rehearsal, candidate
+      build, migration review, preflight and `docker:verify`. No migration.
+
 ### Remaining program order
 
 Resume the master directive after the promotion decision: MAP-01–04 and the
