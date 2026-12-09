@@ -241,13 +241,21 @@ test('L1 the 133-row archived ledger is admitted and the pending migration is ap
   })
 })
 
-test('L2 an archived ledger that is not exactly 133 rows is rejected', () => {
+test('L2 an archived ledger with a mid-registry hole is rejected; a shorter prefix is a valid longer pending tail', () => {
   const registry = fixtureRegistry()
-  assert.throws(() => assertWorkingTreeLedgerTransition({
+  // Applied prefix of 132 with two pending is admitted under the derived
+  // pending semantics (app-only generalization).
+  assert.deepEqual(assertWorkingTreeLedgerTransition({
     sourceRegistry: registry,
     beforeLedger: fixtureLedger(registry.slice(0, 132)),
     afterLedger: fixtureLedger(registry),
-  }), /exactly 133/i)
+  }).applied, registry.slice(132).map(entry => entry.version))
+  // A hole in the middle of the registry is drift, not a baseline.
+  assert.throws(() => assertWorkingTreeLedgerTransition({
+    sourceRegistry: registry,
+    beforeLedger: fixtureLedger(registry.filter((_, index) => index !== 100)),
+    afterLedger: fixtureLedger(registry),
+  }), /contiguous pending tail/i)
 })
 
 test('L3 a pending migration in the archived ledger is rejected', () => {
@@ -258,7 +266,7 @@ test('L3 a pending migration in the archived ledger is rejected', () => {
     sourceRegistry: registry,
     beforeLedger,
     afterLedger: fixtureLedger(registry),
-  }), /pending candidate migration/i)
+  }), /contiguous pending tail/i)
 })
 
 test('L4 a mutated historical checksum in the archived ledger is rejected', () => {
@@ -274,22 +282,21 @@ test('L4 a mutated historical checksum in the archived ledger is rejected', () =
 
 test('L5 a ghost migration in the archived ledger is rejected', () => {
   const registry = fixtureRegistry()
-  const beforeLedger = fixtureLedger(registry.slice(0, 133))
-  beforeLedger[3] = { version: '999_ghost', checksum: sha256('ghost\n') }
+  const beforeLedger = [...fixtureLedger(registry.slice(0, 133)), { version: '999_ghost', checksum: sha256('ghost\n') }]
   assert.throws(() => assertWorkingTreeLedgerTransition({
     sourceRegistry: registry,
     beforeLedger,
     afterLedger: fixtureLedger(registry),
-  }), /pending candidate migration|ghost migrations/i)
+  }), /ghost migrations/i)
 })
 
-test('L6 a 132-baseline ledger is rejected by the 133 contract', () => {
+test('L6 a post-rehearsal ledger short of the 134 target is rejected', () => {
   const registry = fixtureRegistry()
   assert.throws(() => assertWorkingTreeLedgerTransition({
     sourceRegistry: registry,
     beforeLedger: fixtureLedger(registry.slice(0, 132)),
     afterLedger: fixtureLedger(registry.slice(0, 132)),
-  }), /exactly 133/i)
+  }), /exactly 134/i)
 })
 
 test('L7 a post-rehearsal ledger with an extra ghost row is rejected', () => {
@@ -839,7 +846,7 @@ test('A8 the release-scoped artifact path is the legacy gate path', () => {
 // --- A: promoter admission wiring (Round B) --------------------------------
 
 const PROMOTER_PATH = path.join(REPOSITORY_ROOT, 'scripts', 'promote-production-candidate.mjs')
-const WORKING_TREE_RELEASE_SHA256 = 'f6f1dc5c3e431ff4c0a850202801853c1e1e4ce0a87a0192013682d99a7991f2'
+const WORKING_TREE_RELEASE_SHA256 = 'b8f5f93f21a467fba5d771713e489d15ecea8aa507a9136fac890f8b2557081d'
 
 // The fields the legacy gate already required. They may never disappear from
 // the fail-closed operator message.
@@ -3045,7 +3052,7 @@ test('R8-1 the rehearsal compares every public table outside the reviewed repair
 
 test('R8-2 the producer asserts the archived ledger transitions by exactly the pending migration', () => {
   const body = extractNamedFunctionBody(producerSource(), 'export async function executeRecoveryProof(')
-  assert.match(body, /assert\.deepEqual\(state\.transition\.applied, \[\.\.\.WORKING_TREE_PENDING_MIGRATION_VERSIONS\]/)
+  assert.match(body, /assert\.deepEqual\(state\.transition\.applied, state\.pendingVersions/)
   assert.match(body, /checked\('ledger-transitioned'\)/)
 })
 
@@ -3090,7 +3097,7 @@ test('R9-2 the producer detects an incompatible checksum in the restored archive
 
 test('R9-3 the producer verifies exactly the pending migration set and rejects ghost migrations', () => {
   const body = extractNamedFunctionBody(producerSource(), 'export async function executeRecoveryProof(')
-  assert.match(body, /assert\.deepEqual\(missingBefore, \[\.\.\.WORKING_TREE_PENDING_MIGRATION_VERSIONS\], 'The restored clone must be missing exactly the pending candidate migration\.'\)/)
+  assert.match(body, /assert\.deepEqual\(missingBefore, expectedPendingSuffix, 'The restored clone must be missing exactly a contiguous pending tail of the candidate registry\.'\)/)
   assert.match(body, /ghostBefore/)
   assert.match(body, /checked\('archive-ledger-133'\)/)
 })
@@ -3404,33 +3411,31 @@ test('B2 the 133-row archived baseline is admitted from the real migration regis
   assert.equal(evidence.ghostCount, 0)
 })
 
-test('B3 a 132-baseline ledger is refused with a named failure', () => {
+test('B3 a 132-baseline ledger is admitted with a two-migration pending tail', () => {
   const sourceFiles = workingTreeMigrationRegistry(REPOSITORY_ROOT)
   const sourceRegistry = sourceFiles.map(file => ({ version: file.version, checksum: file.checksum }))
-  assert.throws(
-    () => assertWorkingTreeMigrationBaseline({
-      sourceFiles,
-      sourceRegistry,
-      ledger: sourceRegistry.slice(0, 132).map(entry => ({ ...entry })),
-    }),
-    /Exactly 133 migrations must be applied/,
-  )
+  const evidence = assertWorkingTreeMigrationBaseline({
+    sourceFiles,
+    sourceRegistry,
+    ledger: sourceRegistry.slice(0, 132).map(entry => ({ ...entry })),
+  })
+  assert.equal(evidence.appliedCount, 132)
+  assert.equal(evidence.pendingCount, 2)
 })
 
-test('B4 a candidate with the wrong pending or an unknown migration is refused', () => {
+test('B4 a candidate with a mid-registry hole or an unknown migration is refused', () => {
   const sourceFiles = workingTreeMigrationRegistry(REPOSITORY_ROOT)
   const sourceRegistry = sourceFiles.map(file => ({ version: file.version, checksum: file.checksum }))
-  const complete = sourceRegistry.map(entry => ({ ...entry }))
-  const pending = complete.slice(0, 132)
+  const holed = sourceRegistry.filter((_, index) => index !== 100).map(entry => ({ ...entry }))
   assert.throws(
-    () => assertWorkingTreeMigrationBaseline({ sourceFiles, sourceRegistry, ledger: pending }),
-    /Exactly 133 migrations must be applied/,
+    () => assertWorkingTreeMigrationBaseline({ sourceFiles, sourceRegistry, ledger: holed }),
+    /contiguous tail of the registry/,
   )
   const unknown = sourceRegistry.slice(0, 133).map(entry => ({ ...entry }))
   unknown[2] = { version: '999_unknown_migration', checksum: unknown[2].checksum }
   assert.throws(
     () => assertWorkingTreeMigrationBaseline({ sourceFiles, sourceRegistry, ledger: unknown }),
-    /pending candidate migration/,
+    /contiguous tail of the registry/,
   )
 })
 

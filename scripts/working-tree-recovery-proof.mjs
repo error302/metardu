@@ -20,10 +20,8 @@ import {
 import path from 'node:path'
 import {
   WORKING_TREE_HISTORICAL_LEDGER_EQUIVALENT_CHECKSUMS,
-  WORKING_TREE_MIGRATION_BASELINE_COUNT,
   WORKING_TREE_MIGRATION_TARGET_COUNT,
   WORKING_TREE_MIGRATION_VERSION,
-  WORKING_TREE_PENDING_MIGRATION_VERSIONS,
   assertMigration128SchemaContract,
   assertWorkingTreeRecoveryProof,
   workingTreeRecoveryProofPath,
@@ -550,13 +548,13 @@ export function assertWorkingTreeLedgerTransition({ sourceRegistry, beforeLedger
   const before = ledgerMap(beforeLedger, 'archived')
   const after = ledgerMap(afterLedger, 'post-rehearsal')
 
-  assert.equal(
-    beforeLedger.length,
-    WORKING_TREE_MIGRATION_BASELINE_COUNT,
-    `The archived ledger must contain exactly ${WORKING_TREE_MIGRATION_BASELINE_COUNT} rows.`,
-  )
   const missingBefore = [...registry.keys()].filter(version => !before.has(version))
-  assert.deepEqual(missingBefore, [...WORKING_TREE_PENDING_MIGRATION_VERSIONS], 'The archived ledger must be missing exactly the pending candidate migration.')
+  // Derived pending set (app-only generalization): the archived ledger must
+  // be missing exactly a contiguous tail of the registry — the pinned
+  // migration-bearing baseline misses only migration 129; an app-only
+  // archive already at target misses nothing. Middle holes are drift.
+  const expectedSuffix = [...registry.keys()].slice(registry.size - missingBefore.length)
+  assert.deepEqual(missingBefore, expectedSuffix, 'The archived ledger must be missing exactly a contiguous pending tail of the registry.')
   const ghostBefore = [...before.keys()].filter(version => !registry.has(version))
   assert.equal(ghostBefore.length, 0, 'The archived ledger must contain zero ghost migrations.')
   const mutatedBefore = [...before.entries()]
@@ -761,11 +759,12 @@ export function buildWorkingTreeRecoveryProof(input = {}) {
   assert.equal(sourceRegistry.length, WORKING_TREE_MIGRATION_TARGET_COUNT, `The candidate migration registry must contain exactly ${WORKING_TREE_MIGRATION_TARGET_COUNT} files.`)
   const sourceRegistryFiles = normalizedRegistryFiles(rawRegistryFiles)
   assert.equal(sourceRegistryFiles.length, WORKING_TREE_MIGRATION_TARGET_COUNT, `The candidate migration file registry must contain exactly ${WORKING_TREE_MIGRATION_TARGET_COUNT} files.`)
+  assert.ok(Array.isArray(rawBeforeLedger), 'The archived ledger must be an array.')
+  const expectedHistorical = sourceRegistry.slice(0, rawBeforeLedger.length)
   const historicalRegistry = rawHistoricalRegistry
     ? normalizedRegistryEntries(rawHistoricalRegistry, 'The historical migration registry')
-    : sourceRegistry.slice(0, WORKING_TREE_MIGRATION_BASELINE_COUNT)
-  assert.equal(historicalRegistry.length, WORKING_TREE_MIGRATION_BASELINE_COUNT, `The historical migration registry must contain exactly ${WORKING_TREE_MIGRATION_BASELINE_COUNT} files.`)
-  assert.deepEqual(historicalRegistry, sourceRegistry.slice(0, WORKING_TREE_MIGRATION_BASELINE_COUNT), `The historical migration registry must be the complete ${WORKING_TREE_MIGRATION_BASELINE_COUNT}-entry baseline.`)
+    : expectedHistorical
+  assert.deepEqual(historicalRegistry, expectedHistorical, 'The historical migration registry must be exactly the applied prefix of the candidate registry.')
 
   assertPlainObject(rawProducerSourceHashes, 'The producer source hashes')
   const producerSourceHashes = {}
@@ -832,9 +831,9 @@ export function buildWorkingTreeRecoveryProof(input = {}) {
       authorizationScope: WORKING_TREE_RECOVERY_PROOF_AUTHORIZATION_SCOPE,
       authorizationRecordSha256: authorization.authorizationRecordSha256,
     },
-    sourceBaseline: WORKING_TREE_MIGRATION_BASELINE_COUNT,
+    sourceBaseline: beforeLedger.length,
     targetLedgerCount: WORKING_TREE_MIGRATION_TARGET_COUNT,
-    pending: [...WORKING_TREE_PENDING_MIGRATION_VERSIONS],
+    pending: [...transition.applied],
     ledgerBefore: ledgerSummary(beforeLedger),
     ledgerAfter: ledgerSummary(afterLedger),
     transition,
@@ -897,16 +896,18 @@ export function assertWorkingTreeRecoveryProofDocument(proof, {
   assert.equal(proof.sourceRegistryFilesSha256, sha256(JSON.stringify(expectedRegistryFiles)), 'The recovery proof migration-file registry digest does not match.')
   assert.equal(proof.sourceRegistryFileCount, WORKING_TREE_MIGRATION_TARGET_COUNT, `The recovery proof must bind exactly ${WORKING_TREE_MIGRATION_TARGET_COUNT} migration source files.`)
 
-  const expectedHistorical = expectedRegistry.slice(0, WORKING_TREE_MIGRATION_BASELINE_COUNT)
-  assert.deepEqual(proof.historicalRegistry, expectedHistorical, `The recovery proof must record the exact ${WORKING_TREE_MIGRATION_BASELINE_COUNT}-entry baseline registry.`)
+  assert.ok(Array.isArray(proof.pending), 'The recovery proof must record the pending candidate migrations.')
+  const expectedPending = expectedRegistry.slice(expectedRegistry.length - proof.pending.length).map(entry => entry.version)
+  assert.deepEqual(proof.pending, expectedPending, 'The recovery proof pending set must be the contiguous tail of the candidate registry.')
+  assert.equal(proof.sourceBaseline, expectedRegistry.length - proof.pending.length, 'The recovery proof baseline must equal the registry size minus its pending suffix.')
+  const expectedHistorical = expectedRegistry.slice(0, proof.sourceBaseline)
+  assert.deepEqual(proof.historicalRegistry, expectedHistorical, 'The recovery proof must record the exact applied-prefix baseline registry.')
   assert.equal(proof.historicalRegistrySha256, sha256(JSON.stringify(expectedHistorical)), 'The recovery proof historical-registry digest does not match.')
 
   assertPlainObject(producerSourceHashes, 'The producer source hashes')
   assert.deepEqual(proof.producerSourceSha256, producerSourceHashes, 'The recovery proof was produced by a different producer source.')
 
-  assert.equal(proof.sourceBaseline, WORKING_TREE_MIGRATION_BASELINE_COUNT, `The recovery proof must use the exact ${WORKING_TREE_MIGRATION_BASELINE_COUNT}-row baseline ledger.`)
   assert.equal(proof.targetLedgerCount, WORKING_TREE_MIGRATION_TARGET_COUNT, `The recovery proof must target the exact ${WORKING_TREE_MIGRATION_TARGET_COUNT}-row ledger.`)
-  assert.deepEqual(proof.pending, [...WORKING_TREE_PENDING_MIGRATION_VERSIONS], 'The recovery proof must record exactly the pending candidate migration.')
 
   assertPlainObject(proof.authorization, 'The recovery proof authorization record')
   assert.equal(proof.authorization.customerCloneAuthorized, true, 'The recovery proof requires an authorized customer clone.')
@@ -916,16 +917,16 @@ export function assertWorkingTreeRecoveryProofDocument(proof, {
 
   assertPlainObject(proof.ledgerBefore, 'The archived ledger evidence')
   assertPlainObject(proof.ledgerAfter, 'The post-rehearsal ledger evidence')
-  assert.equal(proof.ledgerBefore.count, WORKING_TREE_MIGRATION_BASELINE_COUNT, `The archived ledger evidence must record exactly ${WORKING_TREE_MIGRATION_BASELINE_COUNT} rows.`)
-  assert.deepEqual(proof.ledgerBefore.versions, expectedHistorical.map(entry => entry.version), `The archived ledger evidence must record the exact ${WORKING_TREE_MIGRATION_BASELINE_COUNT} baseline versions.`)
+  assert.equal(proof.ledgerBefore.count, proof.sourceBaseline, 'The archived ledger evidence must record exactly the baseline row count.')
+  assert.deepEqual(proof.ledgerBefore.versions, expectedHistorical.map(entry => entry.version), 'The archived ledger evidence must record the exact baseline versions.')
   assert.equal(proof.ledgerBefore.ledgerSha256, sha256(JSON.stringify(proof.ledgerBefore.versions)), 'The archived ledger digest does not match its versions.')
   assert.equal(proof.ledgerAfter.count, WORKING_TREE_MIGRATION_TARGET_COUNT, `The post-rehearsal ledger evidence must record exactly ${WORKING_TREE_MIGRATION_TARGET_COUNT} rows.`)
   assert.deepEqual(proof.ledgerAfter.versions, expectedRegistry.map(entry => entry.version), `The post-rehearsal ledger evidence must record the exact ${WORKING_TREE_MIGRATION_TARGET_COUNT} candidate versions.`)
   assert.equal(proof.ledgerAfter.ledgerSha256, sha256(JSON.stringify(proof.ledgerAfter.versions)), 'The post-rehearsal ledger digest does not match its versions.')
 
   assertPlainObject(proof.transition, 'The recovery proof transition evidence')
-  assert.deepEqual(proof.transition.applied, [...WORKING_TREE_PENDING_MIGRATION_VERSIONS], 'The rehearsal must apply exactly the pending candidate migration.')
-  assert.equal(proof.transition.pendingCount, WORKING_TREE_PENDING_MIGRATION_VERSIONS.length, 'The recovery proof must record exactly the pending candidate migration count.')
+  assert.deepEqual(proof.transition.applied, proof.pending, 'The rehearsal must apply exactly the pending candidate migrations.')
+  assert.equal(proof.transition.pendingCount, proof.pending.length, 'The recovery proof must record exactly the pending candidate migration count.')
   assert.equal(proof.transition.historicalChecksumsPreserved, true, 'The recovery proof must preserve every historical checksum.')
   assert.equal(proof.transition.mutatedCount, 0, 'The recovery proof must record zero mutated migrations.')
   assert.equal(proof.transition.ghostCount, 0, 'The recovery proof must record zero ghost migrations.')
@@ -1009,9 +1010,15 @@ export function assertWorkingTreeRecoveryProofPinnedRegistry(proof) {
     WORKING_TREE_RECOVERY_PROOF_SOURCE_REGISTRY_SHA256,
     'The candidate migration registry digest differs from the pinned registry.',
   )
-  assert.equal(
-    proof.historicalRegistrySha256,
-    WORKING_TREE_RECOVERY_PROOF_HISTORICAL_REGISTRY_SHA256,
+  // Two anchored historical shapes: the pinned 133-entry migration-bearing
+  // baseline, or (app-only releases) the full candidate registry itself,
+  // whose digest is already pinned above as the source registry digest.
+  const historicalIsFullRegistry = Array.isArray(proof.historicalRegistry)
+    && Array.isArray(proof.sourceRegistry)
+    && JSON.stringify(proof.historicalRegistry) === JSON.stringify(proof.sourceRegistry)
+  assert.ok(
+    proof.historicalRegistrySha256 === WORKING_TREE_RECOVERY_PROOF_HISTORICAL_REGISTRY_SHA256
+      || (historicalIsFullRegistry && proof.historicalRegistrySha256 === WORKING_TREE_RECOVERY_PROOF_SOURCE_REGISTRY_SHA256),
     'The historical migration registry digest differs from the pinned registry.',
   )
   const migration = (proof.sourceRegistry ?? []).find(entry => entry?.version === WORKING_TREE_MIGRATION_VERSION)

@@ -30,6 +30,13 @@ export const WORKING_TREE_REVISION_LABEL = 'org.opencontainers.image.revision'
  * migration; the rehearsal archive must carry the 133-row baseline ledger and
  * the post-rehearsal ledger must carry all 134 rows with every historical
  * checksum preserved (the one pinned historical equivalent below aside).
+ *
+ * App-only releases (generalized 2026-12-10): once 129 is applied live, a
+ * candidate with no new migration derives its pending set from the ledger
+ * instead of the pinned constant — the pending set must be the contiguous
+ * tail (suffix) of the registry, possibly empty, with every applied prefix
+ * checksum preserved. The pinned constants below remain review anchors for
+ * the migration-bearing path and its historical registry digest.
  */
 export const WORKING_TREE_MIGRATION_VERSION = '129_project_workflow_review_outcomes'
 export const WORKING_TREE_MIGRATION_BASELINE_COUNT = 133
@@ -545,6 +552,19 @@ function workingTreeLedgerDrift(sourceFiles, ledger) {
   }
 }
 
+/**
+ * The pending set derived from a ledger must be the contiguous tail of the
+ * registry: applied migrations form a prefix, pending migrations the suffix
+ * (possibly empty for an app-only candidate). Anything else — a hole in the
+ * middle of the registry — is drift, never a legitimate baseline.
+ */
+function assertMissingIsRegistrySuffix(sources, missing) {
+  assert.ok(Array.isArray(missing), 'The missing migration set must be an array.')
+  const versions = sources.map(file => file.version)
+  const suffix = versions.slice(versions.length - missing.length)
+  assert.deepEqual(missing, suffix, 'The missing migrations must be the contiguous tail of the registry (applied prefix plus pending suffix).')
+}
+
 function migrationSources({ sourceFiles, sourceRegistry }) {
   const sources = sourceFiles ?? sourceRegistry
   assert.ok(Array.isArray(sources), 'The migration source registry must be an array.')
@@ -554,10 +574,13 @@ function migrationSources({ sourceFiles, sourceRegistry }) {
 export function assertWorkingTreeMigrationBaseline({ sourceFiles, sourceRegistry, ledger }) {
   const sources = migrationSources({ sourceFiles, sourceRegistry })
   assertMigrationRegistry(sources)
-  assert.equal(ledger.length, WORKING_TREE_MIGRATION_BASELINE_COUNT, `Exactly ${WORKING_TREE_MIGRATION_BASELINE_COUNT} migrations must be applied before this migration-bearing promotion.`)
   assertLedger(ledger)
   const drift = workingTreeLedgerDrift(sources, ledger)
-  assert.deepEqual(drift.missing, [...WORKING_TREE_PENDING_MIGRATION_VERSIONS], 'The baseline ledger must be missing exactly the pending candidate migration.')
+  // Derived pending set: the contiguous registry tail the ledger lacks.
+  // A migration-bearing baseline misses exactly the pinned pending set; an
+  // app-only baseline (ledger already at target) misses nothing. Holes in
+  // the middle of the registry are rejected either way.
+  assertMissingIsRegistrySuffix(sources, drift.missing)
   assert.equal(drift.mutated.length, 0, 'Applied migration checksums must remain unchanged.')
   assert.equal(drift.ghost.length, 0, 'No ghost migration may exist in the live ledger.')
   return {
@@ -573,10 +596,9 @@ export function assertWorkingTreeMigrationBaseline({ sourceFiles, sourceRegistry
 export function assertWorkingTreeMigrationAfter({ sourceFiles, sourceRegistry, beforeLedger, afterLedger }) {
   const sources = migrationSources({ sourceFiles, sourceRegistry })
   assertMigrationRegistry(sources)
-  assert.equal(beforeLedger.length, WORKING_TREE_MIGRATION_BASELINE_COUNT, `The pre-promotion ledger must contain exactly ${WORKING_TREE_MIGRATION_BASELINE_COUNT} rows.`)
   assert.equal(afterLedger.length, WORKING_TREE_MIGRATION_TARGET_COUNT, `The post-promotion ledger must contain exactly ${WORKING_TREE_MIGRATION_TARGET_COUNT} rows.`)
   const beforeDrift = workingTreeLedgerDrift(sources, beforeLedger)
-  assert.deepEqual(beforeDrift.missing, [...WORKING_TREE_PENDING_MIGRATION_VERSIONS], 'The pre-promotion ledger must be missing exactly the pending candidate migration.')
+  assertMissingIsRegistrySuffix(sources, beforeDrift.missing)
   assert.equal(beforeDrift.mutated.length, 0, 'Pre-promotion migration checksums must match the candidate registry or a reviewed historical equivalent.')
   assert.equal(beforeDrift.ghost.length, 0, 'No ghost migration may exist before promotion.')
   assertLedger(beforeLedger)
@@ -609,9 +631,10 @@ export function assertWorkingTreeRecoveryProof(proof, { sourceSha256, releaseIde
   assert.equal(proof.releaseIdentity, releaseIdentity, 'Recovery proof belongs to a different release identity.')
   assert.deepEqual(proof.sourceRegistry, sourceRegistry, `Recovery proof must use the exact ${WORKING_TREE_MIGRATION_TARGET_COUNT}-file candidate migration registry.`)
   assert.equal(proof.sourceRegistrySha256, sha256(JSON.stringify(sourceRegistry)), 'Recovery proof migration-registry digest does not match.')
-  assert.equal(proof.sourceBaseline, WORKING_TREE_MIGRATION_BASELINE_COUNT, `Recovery proof must use the exact ${WORKING_TREE_MIGRATION_BASELINE_COUNT}-row baseline ledger.`)
+  assert.ok(Array.isArray(proof.pending), 'Recovery proof must record the pending candidate migrations.')
+  assertMissingIsRegistrySuffix(sourceRegistry, proof.pending)
+  assert.equal(proof.sourceBaseline, sourceRegistry.length - proof.pending.length, 'Recovery proof baseline must equal the registry size minus its pending suffix.')
   assert.equal(proof.targetLedgerCount, WORKING_TREE_MIGRATION_TARGET_COUNT, `Recovery proof must target the exact ${WORKING_TREE_MIGRATION_TARGET_COUNT}-row ledger.`)
-  assert.deepEqual(proof.pending, [...WORKING_TREE_PENDING_MIGRATION_VERSIONS], 'Recovery proof must record exactly the pending candidate migration.')
   assert.match(proof.backup?.databaseArchiveSha256 ?? '', /^[a-f0-9]{64}$/, 'Recovery proof requires a restored database archive digest.')
   assert.match(proof.backup?.uploadsArchiveSha256 ?? '', /^[a-f0-9]{64}$/, 'Recovery proof requires a restored uploads archive digest.')
   assert.equal(proof.backup?.integrityVerified, true, 'Recovery proof requires verified backup integrity.')

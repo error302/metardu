@@ -50,7 +50,6 @@ import {
 } from './working-tree-recovery-proof.mjs'
 import {
   WORKING_TREE_MIGRATION_TARGET_COUNT,
-  WORKING_TREE_PENDING_MIGRATION_VERSIONS,
   assertMigration128SchemaContract,
   computeWorkingTreeSourceHash,
   workingTreeEvidenceDirectory,
@@ -569,9 +568,10 @@ export async function prepareRecoveryProof({ root, sourceSha256 }) {
     path: file.path,
     checksum: file.checksum,
   }))
-  // The archived customer ledger is the 133-row baseline: every reviewed
-  // migration up to 128 is already applied and exactly one candidate
-  // migration (129) is pending.
+  // The pinned 133-entry historical registry is the review anchor for the
+  // migration-bearing baseline. The actual baseline for this rehearsal is
+  // derived later from the restored archive ledger (133 rows when migration
+  // 129 is pending; the full registry for an app-only candidate).
   const historicalRegistry = sourceRegistry.slice(0, 133)
   assertWorkingTreeRecoveryProofPinnedRegistry({
     sourceRegistry,
@@ -1351,10 +1351,15 @@ export async function executeRecoveryProof({ root, sourceSha256, prepared, execu
 
     const beforeLedger = (await state.clone.query('SELECT version,checksum FROM public.schema_migrations ORDER BY version')).rows
     state.beforeLedger = beforeLedger
-    assert.equal(beforeLedger.length, 133, 'The restored clone ledger must contain exactly 133 rows.')
     const registryByVersion = new Map(prepared.sourceFiles.map(entry => [entry.version, entry]))
     const missingBefore = prepared.sourceRegistry.filter(entry => !beforeLedger.some(row => row.version === entry.version)).map(entry => entry.version)
-    assert.deepEqual(missingBefore, [...WORKING_TREE_PENDING_MIGRATION_VERSIONS], 'The restored clone must be missing exactly the pending candidate migration.')
+    // Derived pending set (app-only generalization): exactly a contiguous
+    // tail of the candidate registry — [129] for the migration-bearing
+    // baseline, [] when the archive already carries the target ledger.
+    const expectedPendingSuffix = prepared.sourceRegistry.slice(prepared.sourceRegistry.length - missingBefore.length).map(entry => entry.version)
+    assert.deepEqual(missingBefore, expectedPendingSuffix, 'The restored clone must be missing exactly a contiguous pending tail of the candidate registry.')
+    assert.equal(beforeLedger.length, prepared.sourceRegistry.length - missingBefore.length, 'The restored clone ledger must contain exactly the applied registry prefix.')
+    state.pendingVersions = missingBefore
     // A stored checksum is compatible when it equals the exact local candidate
     // file checksum or a reviewed LF/CRLF equivalent of that same SQL. An
     // unrelated digest is rejected, so applied migration hashes are preserved.
@@ -1410,7 +1415,7 @@ export async function executeRecoveryProof({ root, sourceSha256, prepared, execu
       beforeLedger,
       afterLedger,
     })
-    assert.deepEqual(state.transition.applied, [...WORKING_TREE_PENDING_MIGRATION_VERSIONS], 'The rehearsal must apply exactly the pending candidate migration.')
+    assert.deepEqual(state.transition.applied, state.pendingVersions, 'The rehearsal must apply exactly the pending candidate migrations.')
     assert.equal(afterLedger.length, WORKING_TREE_MIGRATION_TARGET_COUNT, 'The migrated clone ledger must reach the candidate target count.')
     checked('pending-migration-applied')
     checked('ledger-transitioned')
@@ -1628,7 +1633,7 @@ export async function executeRecoveryProof({ root, sourceSha256, prepared, execu
     releaseIdentity: prepared.releaseIdentity,
     sourceRegistry: prepared.sourceRegistry,
     sourceRegistryFiles: prepared.sourceRegistryFiles,
-    historicalRegistry: prepared.historicalRegistry,
+    historicalRegistry: prepared.sourceRegistry.slice(0, state.beforeLedger.length),
     producerSourceHashes: prepared.producerSourceHashes,
     authorization: {
       customerCloneAuthorized: true,

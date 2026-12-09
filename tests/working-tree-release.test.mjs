@@ -249,7 +249,7 @@ test('candidate, application, and migration images must be the same exact artifa
   })).toThrow()
 })
 
-test('the migration baseline is exactly 133 applied with the candidate migration pending', async () => {
+test('the migration baseline derives its pending set as the registry tail', async () => {
   const { assertWorkingTreeMigrationBaseline } = await loadReleaseContract()
   const sourceRegistry = fixtureRegistry()
   const ledger = sourceRegistry.slice(0, 133)
@@ -261,11 +261,22 @@ test('the migration baseline is exactly 133 applied with the candidate migration
     ghostCount: 0,
     historicalChecksumsPreserved: true,
   })
-  // A 132-row ledger is refused: this path only works at 133 with exactly one
-  // pending candidate migration.
-  expect(() => assertWorkingTreeMigrationBaseline({ sourceRegistry, ledger: ledger.slice(0, 132) })).toThrow()
-  // A ledger that is missing a different migration is also refused.
-  expect(() => assertWorkingTreeMigrationBaseline({ sourceRegistry, ledger: ledger.slice(0, -1) })).toThrow()
+  // App-only baseline: a ledger already at target has an empty pending set.
+  expect(assertWorkingTreeMigrationBaseline({ sourceRegistry, ledger: sourceRegistry })).toMatchObject({
+    appliedCount: 134,
+    pendingCount: 0,
+  })
+  // A shorter applied prefix is a valid baseline with a longer pending tail.
+  expect(assertWorkingTreeMigrationBaseline({ sourceRegistry, ledger: ledger.slice(0, 132) })).toMatchObject({
+    appliedCount: 132,
+    pendingCount: 2,
+  })
+  // A ledger with a hole in the middle of the registry is refused: the
+  // missing set must be the contiguous tail, never a mid-registry gap.
+  expect(() => assertWorkingTreeMigrationBaseline({
+    sourceRegistry,
+    ledger: sourceRegistry.filter((_, index) => index !== 100),
+  })).toThrow()
   expect(() => assertWorkingTreeMigrationBaseline({
     sourceRegistry,
     ledger: [{ ...ledger[0], checksum: 'f'.repeat(64) }, ...ledger.slice(1)],
@@ -287,6 +298,12 @@ test('the post-promotion ledger reaches exactly 134 and preserves every historic
     pendingCount: 0,
     mutatedCount: 0,
     ghostCount: 0,
+    historicalChecksumsPreserved: true,
+  })
+  // App-only promotion: before already at target, nothing applies, all preserved.
+  expect(assertWorkingTreeMigrationAfter({ sourceRegistry, beforeLedger: afterLedger, afterLedger })).toMatchObject({
+    appliedCount: 134,
+    pendingCount: 0,
     historicalChecksumsPreserved: true,
   })
   expect(() => assertWorkingTreeMigrationAfter({
