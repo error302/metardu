@@ -881,6 +881,131 @@ Branch `feature/collect-merge-2026-12-08`, on top of the promoted
   field acceptance. No promotion yet — next promotion needs the usual
   backup pair, rehearsal, candidate build, preflight and verify cycle.
 
+## GeoJSON sidecar CRS correctness — SW-007 (2026-12-10, source implemented and verified, not promoted)
+
+### Measured before changing anything
+
+- `src/lib/engine/engineering.ts` contains no EPSG assumptions; the live
+  shapefile exporter (`shapefile.ts`) writes binary shapefiles with a
+  declared `.prj` and no GeoJSON — correct as-is.
+- The defect lived in `generateShapefile.ts` (no current importers, but
+  exported API surface): its GeoJSON sidecars wrote projected metres
+  `[easting, northing]` as geometry coordinates. RFC 7946 consumers plot
+  degrees, so those files land near (500000, 9840000)° — garbage.
+- `types/subdivision.ts` still documented coordinates as EPSG:21037 while
+  the engine is frame-agnostic planar math fed by callers.
+- No GIS README exists in the tree (searched); sub-millimetre claims in
+  internal audit docs describe synthetic closed-loop recovery, not
+  user-facing accuracy promises, and were left untouched.
+
+### Implemented
+
+- Sidecars now transform through the CRS authority
+  (`horizontalCrsFor(datum, zone, hemisphere)` + `transformPoint` to
+  WGS84); unregistered grids refuse instead of mislabelling. Projected
+  values remain in feature properties; `.prj` unchanged.
+- Subdivision type docs state the caller-declared calculation frame.
+- Test: known control (500000 E / 9840000 N, Arc 1960 37S → lon ≈39.00,
+  lat ≈−1.45), projected values absent from geometry and present in
+  properties; unregistered zone 35 Arc 1960 refuses.
+
+### Verified
+
+- `npx jest src/lib/export`: 49/49 (background-verified, plus rerun in the
+  combined sweep). `typecheck:app` + `typecheck:tests` clean; full lint
+  clean (3,623 files at final count).
+
+### Not verified / still open
+
+- Datum operations are validated by forward-known controls in tests, not
+  by independent national control-point datasets per jurisdiction; that
+  remains GLOB-03 fieldwork. No promotion for this slice yet.
+
+## 19-principle motion system (2026-12-10, source implemented and verified, not promoted)
+
+### Measured before changing anything
+
+- The app already had framer-motion (`MotionComponents`), a Skeleton
+  system, reduced-motion kill-switches in globals.css, and scattered
+  transitions — but no shared motion contract: ad-hoc durations, no
+  rolling-number/stagger/press primitives, numeric fields without
+  consistent keyboards, and sub-44px targets on small screens.
+
+### Implemented
+
+- `src/lib/motion/principles.ts`: registry of all 19 principles with
+  concrete METARDU applications; tokens (Doherty ≤400 ms budget, fast/
+  medium/slow), easeOutExpo + rolling interpolation + budget clamping +
+  stagger capping (all unit-tested).
+- `src/components/ui/motion-primitives.tsx`: RollingNumber (mounts from 0,
+  retargets mid-flight from the displayed value, ≤400 ms, instant under
+  reduced motion, change-flash), StaggerGroup/Item, Pressable
+  (anticipation hover + squash tap + spring release), OriginScale,
+  MorphBadge, SkeletonRows, shared-element helpers
+  (`sharedElementStyle`, `navigateWithViewTransition`).
+- `globals.css`: motion tokens (--ease-spring exaggeration overshoot,
+  --ease-anticipation), .motion-press, stagger rise, pop (peak-end),
+  rubber-band, change-flash, origin, morph, scroll-snap-row utilities.
+- Applied: ui Button gains press physics + `max-sm:min-h-11` (Fitts);
+  WorkflowOverview percentages and engineering review progress roll;
+  workspace evidence loading shows skeletons under its status line; mobile
+  workflow stepper rail snaps (scroll-snap + fling).
+
+### Verified
+
+- `npx jest src/lib/motion src/components/ui/motion-primitives.test.tsx
+  src/app/project/new src/components/fieldbook/TraverseBook.test.tsx
+  src/components/fieldbook/FieldBookMobile.test.tsx
+  src/app/fieldbook/captureFlow.test.tsx src/lib/export`:
+  12 suites, 97/97 (includes registry completeness/budget tests and
+  RollingNumber mid-flight/retarget/reduced-motion tests).
+- `typecheck:app` + `typecheck:tests` clean (Pressable prop conflicts with
+  framer-motion handlers fixed by excluding the conflicting DOM handler
+  props); full lint clean (3,623 files, 0/0).
+
+### Not verified / still open
+
+- View-Transition shared-element navigation is implemented as a helper but
+  not yet wired into route transitions (needs per-page name pairing);
+  recorded here rather than claimed. No promotion for this slice yet.
+
+## Mobile P0 blockers: new project + manual field entry (2026-12-10, code-verified, device confirmation pending)
+
+### Measured before changing anything (code audit, owner-reported symptoms)
+
+- New project (`/project/new`): submit errors render in a banner above the
+  long form — on a phone the tapped Create button is at the bottom, so a
+  failed submit appeared to do nothing. Submit/cancel/template/hemisphere
+  targets were 36–40 px. UTM/parcel inputs lacked numeric keyboards. The
+  actions bar scrolled away with the form (and under the keyboard).
+- Manual entry: `MobileFieldbookShell` Setup & Coordinates (opening RL /
+  start station+E+N / control station) starts collapsed even when nothing
+  is entered, hiding where coordinates go. Desktop `TraverseBook` DMS
+  inputs were `type=number` without `inputMode`, inconsistent keyboards.
+
+### Implemented
+
+- New project: error banner scrolls into view on change (`role=alert`);
+  sticky safe-area action bar (Create always reachable), min-h-11 submit/
+  cancel/templates/hemisphere toggles, numeric keyboards for UTM zone and
+  planned parcels, sketch-map touch guidance.
+- Field book: setup panel defaults open until required opening values
+  exist (leveling/traverse/control aware); setup toggle min-h-12;
+  TraverseBook DMS inputs gain `inputMode="decimal"`.
+
+### Verified
+
+- Combined sweep above: 12 suites, 97/97 including existing new-project,
+  TraverseBook, FieldBookMobile and captureFlow suites.
+- `typecheck:app` + `typecheck:tests` clean; full lint clean (3,623).
+
+### Not verified / still open
+
+- Real-device confirmation at 360/390/412 px with keyboard open is still
+  owed by the owner (synthetic/jsdom proof is not field proof). If a
+  specific tap still fails on the owner's phone, capture the screen/step
+  and it becomes the next measured fix. No promotion for this slice yet.
+
 ## Verified Phase 0 promotion receipt (2026-12-07)
 
 - The broad-merge lint-gate correction was committed as `cf5bdfe7`. For more

@@ -3,6 +3,22 @@
 Working task list. Evidence first: each item records what was measured before
 changing anything, and what remains open.
 
+## P0 — Mobile blockers reported by owner (2026-12-10, in progress)
+
+- [x] **Cannot open/create a new project on mobile.** Fixed in code
+      (`ffe556c3`): failed-submit errors scroll into view (they rendered
+      off-screen above the long form), sticky safe-area action bar keeps
+      Create reachable, 44px targets, numeric keyboards, sketch hint.
+- [x] **Manual field-data entry not properly set up on mobile.** Fixed in
+      code (`ffe556c3`): Setup & Coordinates now opens by default until
+      required opening values exist; TraverseBook DMS inputs gained
+      numeric keyboards.
+- [ ] Verify both flows on the owner's real phone at 360/390/412 px with
+      keyboard open (no horizontal overflow, primary actions reachable, no
+      data loss on rotation), then record measured evidence here. Code +
+      jsdom proof is done (97-test combined sweep green); device
+      confirmation is still owed — synthetic proof is not field proof.
+
 ## P1 — Page performance on /map (score 58 → target: fast on normal connections)
 
 Status: diagnosed 2026-11-18. App-side is NOT the bottleneck; the fix is edge
@@ -1195,6 +1211,28 @@ split/merge/reshape geometry — MAP-02/03").
       (explicitly refused upstream); needs API/caller redesign.
 - [ ] Promotion requires the normal backup pair, rehearsal, candidate
       build, preflight and `docker:verify`. No migration.
+
+## GeoJSON sidecar CRS correctness (SW-007) + 19-principle motion system — 2026-12-10 (implemented and verified in source, not promoted)
+
+Commits `4d821dfe` (SW-007) and `3efb82a7` (motion). Full narratives in
+`docs/SURVEYORS_WORKSPACE_PROGRESS.md` (SW-007 and motion-system sections).
+
+- [x] SW-007: shapefile-package GeoJSON sidecars now emit WGS84 lon/lat via
+      the CRS authority (projected values retained in properties, `.prj`
+      unchanged, unregistered grids refuse); subdivision docs no longer
+      name EPSG:21037. Known-control test included.
+- [x] Motion: principles registry (19, Doherty budgets enforced by tests),
+      RollingNumber/Stagger/Pressable/OriginScale/MorphBadge/SkeletonRows/
+      view-transition helpers, CSS motion tokens (spring overshoot,
+      anticipation, pop, rubber, change-flash, scroll-snap), applied to
+      buttons (press physics + 44px mobile), workflow percentages,
+      workspace skeletons, mobile stepper snap rail.
+- [x] Verified: combined 12-suite sweep 97/97; typecheck app+tests clean;
+      full lint clean (3,623 files, 0/0).
+- [ ] Still open: view-transition helper not yet wired per-route; datum
+      validation against independent national controls remains GLOB-03
+      fieldwork; promotion batch pending (SW-007 + motion + MAP-02/03 +
+      mobile P0).
 
 ### Remaining program order
 
