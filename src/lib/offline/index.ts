@@ -32,6 +32,8 @@ export {
   setupOnlineListener,
   type SyncOperation,
   type ConflictRecord,
+  type SyncResults,
+  type UnresolvedConflict,
 } from './syncQueue'
 
 // ─── v1 compatibility exports (for FieldBookMobile and other consumers) ───

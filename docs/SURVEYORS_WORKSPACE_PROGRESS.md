@@ -406,6 +406,79 @@ Branch `feature/collect-merge-2026-12-08`, on top of the SW-006 commit.
   candidate build, migration compatibility review, preflight and
   post-promotion `docker:verify`. This slice adds no migration.
 
+## Truthful offline queue outcomes — SW-008 (2026-12-09, source implemented and verified, not promoted)
+
+Branch `feature/collect-merge-2026-12-08`, on top of the MAP-01 commit.
+Narrowed scope measured from the actual queue code; full offline-system
+convergence remains open (below).
+
+### Measured before changing anything
+
+- `syncPendingOperations` reported only `{synced, failed, conflicts,
+  unresolved}`. Three retained-on-device outcomes were counted as failures:
+  legacy fieldbook operations kept for recovery review, writes rejected
+  while retry budget remained, and exceptions that left the operation
+  untouched for the next pass. The fieldbook page then added book-edit
+  `deferred` into `failed` as well, so a surveyor whose work was safely
+  retained saw the same "Sync needs attention" error banner as a real
+  failure. The newer book-edit delivery path already distinguishes the
+  three outcomes correctly; the legacy queue did not.
+- `SyncOperation` carried no idempotency key and no base revision: a replay
+  after power loss between server write and local delete had no stable
+  identity to deduplicate against.
+- `getOfflineFieldbooks(projectId, type?, ownerId?)` treated the owner as
+  optional: omitting it returned every account's device-local books for the
+  project. On a shared device that hands one surveyor's books to the next
+  sign-in. (The one production caller already guards on `ownerId`.)
+
+### Implemented
+
+- `syncPendingOperations` now returns `SyncResults` with a `deferred`
+  bucket: legacy fieldbooks retained for review and already-verified
+  deliveries retained as evidence count as deferred; a rejected write
+  counts as deferred while retry budget remains and only as failed once
+  the budget is exhausted (exhausted operations are still reported failed
+  and retained, never silently dropped); exceptions count as deferred
+  because the operation is untouched in the queue. `failed` now means
+  exactly "retry budget exhausted".
+- `SyncOperation` gained `requestId` and `baseRevision`. `queueOperation`
+  stamps a `requestId` when the caller supplies none (preserving
+  caller-minted ids, e.g. book-edit delivery) and records
+  `baseRevision: null` for "no known base"; both are optional on read so
+  operations queued before this change remain valid.
+- `getOfflineFieldbooks` requires `ownerId` and always filters by it;
+  ownerless device books are returned to no account (the recovery
+  inventory owns those explicitly).
+- Fieldbook page: sync status state gained `deferred`; the book-edit
+  aggregation no longer folds deferred into failed; a deferred-only result
+  renders a non-error "Sync pending … retained on this device" status,
+  while the error banner remains failed-only.
+
+### Verified
+
+- `npx jest src/lib/offline src/app/fieldbook/captureFlow.test.tsx`:
+  15 suites, 152/152 — including updated legacy-retention expectations
+  (`failed: 0, deferred: 1`), new write-rejection deferral and
+  retry-exhaustion failure tests, `queueOperation` request-id stamping
+  tests, and owner-scoping tests for `getOfflineFieldbooks`.
+- `npm run typecheck:app` and `npm run typecheck:tests` clean.
+- `npm run lint` clean (3,615 files, 0 errors, 0 warnings, 0 a11y).
+
+### Not verified / still open
+
+- Full SW-008 convergence is NOT claimed: `syncQueue` (canonical for the
+  fieldbook page), `sync-manager.ts` (via `useOfflineSync`),
+  `src/lib/api/offline-queue.ts` (server mutation queue), and the
+  deprecated `sync.ts`/`storage.ts` wrappers still coexist with separate
+  result shapes and policies. Consolidation decisions belong to a
+  dedicated, separately measured slice.
+- No real-device proof: power-loss replay, account switch on a shared
+  device, and airplane-mode save/sync remain operator/field acceptances.
+  Browser/synthetic proof is not field proof.
+- No promotion: normal backup pair, recovery rehearsal, candidate build,
+  migration compatibility review, preflight and post-promotion
+  `docker:verify`. No migration in this slice.
+
 ## Verified Phase 0 promotion receipt (2026-12-07)
 
 - The broad-merge lint-gate correction was committed as `cf5bdfe7`. For more

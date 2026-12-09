@@ -31,11 +31,24 @@ interface SyncDbClient {
 }
 
 
+function newRequestId(): string {
+  const cryptoObject = globalThis.crypto as Crypto | undefined
+  if (cryptoObject && typeof cryptoObject.randomUUID === 'function') {
+    return cryptoObject.randomUUID()
+  }
+  return `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
+}
+
 // Queue operations with priority
 export async function queueOperation(op: Omit<SyncOperation, 'id' | 'retries'>): Promise<void> {
   const db = await getDB()
-  await db.add('sync_queue', { 
-    ...op, 
+  await db.add('sync_queue', {
+    ...op,
+    // Idempotency (SW-008): every queued edit carries a stable requestId.
+    // A caller-supplied id is preserved (book-edit delivery already mints
+    // its own); otherwise one is stamped now and reused on every replay.
+    requestId: op.requestId ?? newRequestId(),
+    baseRevision: op.baseRevision ?? null,
     retries: 0,
     priority: op.priority || 'normal'
   })
@@ -74,13 +87,35 @@ export interface UnresolvedConflict {
   localTimestamp: string
 }
 
+/**
+ * Outcome of one sync pass (SW-008). The buckets are truthful about what
+ * happened to each queued operation:
+ * - `synced`    — written to, or confirmed by, the server; removed locally.
+ * - `failed`    — retry budget exhausted; retained in the queue but no
+ *                 longer attempted until the surveyor intervenes.
+ * - `deferred`  — retained on this device for a later attempt or review
+ *                 (retryable error, unverified legacy book, already-verified
+ *                 delivery kept as evidence). Deferred is NOT failed: the
+ *                 surveyor's work is intact and nothing needs "attention"
+ *                 beyond time or review.
+ * - `conflicts` — server copy had moved on (counted alongside the outcome
+ *                 of any resolution); unresolved ones are also listed.
+ */
+export interface SyncResults {
+  synced: number
+  failed: number
+  deferred: number
+  conflicts: number
+  unresolved: UnresolvedConflict[]
+}
+
 // Enhanced sync with conflict resolution
 export async function syncPendingOperations(
   dbClient: SyncDbClient,
   options: { onConflict?: (conflict: ConflictRecord) => Promise<'local' | 'remote' | 'merged'> } = {}
-): Promise<{ synced: number; failed: number; conflicts: number; unresolved: UnresolvedConflict[] }> {
+): Promise<SyncResults> {
   const pending = await getPendingOperations()
-  const results = { synced: 0, failed: 0, conflicts: 0, unresolved: [] as UnresolvedConflict[] }
+  const results: SyncResults = { synced: 0, failed: 0, deferred: 0, conflicts: 0, unresolved: [] }
   let retainedOwner: string | undefined
   if (pending.some(op => op.table === 'fieldbooks' && op.fieldbookRecovery !== undefined)) {
     try { retainedOwner = (await dbClient.auth?.getSession())?.data.session?.user?.id } catch { /* An unconfirmed account keeps recovery pending. */ }
@@ -92,12 +127,20 @@ export async function syncPendingOperations(
       if (op.table === 'fieldbooks') {
         if (retainedOwner && op.data.user_id === retainedOwner) {
           const { verifiedLegacyBookDelivery } = await import('./legacyBookRecovery')
-          if (await verifiedLegacyBookDelivery(retainedOwner, op.projectId, op)) continue
+          // Delivery already verified; the operation is retained as
+          // evidence for review, not replayed and not failed.
+          if (await verifiedLegacyBookDelivery(retainedOwner, op.projectId, op)) {
+            results.deferred++
+            continue
+          }
         }
-        results.failed++
+        // Retained for the recovery inventory to review — deliberately not
+        // sent, and not a failure of this pass.
+        results.deferred++
         continue
       }
       if (op.retries >= MAX_RETRIES) {
+        // Retry budget exhausted: retained in the queue, no longer attempted.
         results.failed++
         continue
       }
@@ -176,15 +219,20 @@ export async function syncPendingOperations(
         if (op.id) await removeSyncedOperation(op.id)
         results.synced++
       } else {
-        // Increment retry count
+        // Increment retry count. While budget remains this is a deferral
+        // (the operation stays queued for the next pass), not a failure;
+        // only exhausting the budget is a failure.
         op.retries++
         const db = await getDB()
         await db.put('sync_queue', op)
-        results.failed++
+        if (op.retries >= MAX_RETRIES) results.failed++
+        else results.deferred++
       }
 
     } catch {
-      results.failed++
+      // The operation is untouched in the queue and will be retried on the
+      // next pass — deferred, not failed.
+      results.deferred++
     }
   }
 

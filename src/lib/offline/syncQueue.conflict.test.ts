@@ -71,3 +71,37 @@ it('still syncs records the server has not touched since this device edited them
   // The guard must not turn ordinary syncing into a permanent stall.
   expect(result.unresolved).toEqual([])
 })
+
+it('defers (does not fail) a write the server rejects while retry budget remains', async () => {
+  fetchMock.mockImplementation(async (url, init) => ({
+    ok: true,
+    json: async () => {
+      const request = JSON.parse(String(init?.body)) as { operation: string }
+      return request.operation === 'select'
+        ? { data: { id: 'obs-1', updated_at: '2026-11-17T06:00:00Z' }, error: null }
+        : { data: null, error: { message: 'write rejected', code: 'WRITE_FAILED' } }
+    },
+  } as Response))
+
+  const result = await syncPendingOperations(createClient())
+
+  // Deferred: retained in the queue with its retry count incremented, so the
+  // next pass tries again. It must not be reported as a failure.
+  expect(result).toMatchObject({ synced: 0, failed: 0, deferred: 1, conflicts: 0, unresolved: [] })
+  expect(mockDelete).not.toHaveBeenCalled()
+  expect(mockPut).toHaveBeenCalledWith('sync_queue', expect.objectContaining({ id: 9, retries: 1 }))
+})
+
+it('fails (without attempting a write) an operation whose retry budget is exhausted', async () => {
+  mockGetAll.mockResolvedValue([{ ...op, data: { ...op.data }, retries: 3 }])
+  fetchMock.mockImplementation(async () => ({
+    ok: true,
+    json: async () => ({ data: { id: 'obs-1' }, error: null }),
+  } as Response))
+
+  const result = await syncPendingOperations(createClient())
+
+  expect(result).toMatchObject({ synced: 0, failed: 1, deferred: 0 })
+  expect(serverWrites()).toEqual([])
+  expect(mockDelete).not.toHaveBeenCalled()
+})

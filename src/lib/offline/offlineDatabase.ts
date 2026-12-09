@@ -12,6 +12,20 @@ export interface SyncOperation {
   projectId: string
   retries: number
   priority: 'high' | 'normal' | 'low'
+  /**
+   * Idempotency key (SW-008). `queueOperation` stamps one when the caller
+   * does not supply it; the stored value is reused on every replay, so a
+   * power loss between server write and local delete cannot mint a second
+   * identity for the same edit. Operations queued before this field existed
+   * may lack it.
+   */
+  requestId?: string
+  /**
+   * Server revision (updated_at or revision value) the edit was based on,
+   * when the caller knows it; `null` means "no known base". Operations
+   * queued before this field existed may lack it.
+   */
+  baseRevision?: string | number | null
   /** Reviewed delivery link only; the original queued source remains intact. */
   fieldbookRecovery?: unknown
 }

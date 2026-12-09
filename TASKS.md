@@ -901,6 +901,54 @@ threading — MAP-01").
       candidate build, migration compatibility review, preflight and
       post-promotion `docker:verify`. No migration in this slice.
 
+## Truthful offline queue outcomes (SW-008) — 2026-12-09 (implemented and verified in source, not promoted)
+
+On `feature/collect-merge-2026-12-08`, on top of MAP-01. Full narrative in
+`docs/SURVEYORS_WORKSPACE_PROGRESS.md` ("Truthful offline queue outcomes —
+SW-008"). Narrowed scope; full offline convergence is recorded open there.
+
+### Measured before changing anything
+
+- [x] `syncPendingOperations` counted retained-for-review legacy fieldbooks,
+      retryable write rejections and untouched-on-exception operations as
+      `failed`; the fieldbook page also folded book-edit `deferred` into
+      `failed`, showing the error banner for safely retained work.
+- [x] `SyncOperation` had no `requestId`/`baseRevision` — no stable
+      idempotency identity across power-loss replay.
+- [x] `getOfflineFieldbooks` owner filter was optional — omitting it
+      returned every account's device-local books for the project.
+
+### Implemented
+
+- [x] `SyncResults.deferred` bucket: retained-for-review, already-verified
+      deliveries, retryable rejections (while budget remains) and
+      exceptions are deferred; `failed` means retry budget exhausted only.
+- [x] `requestId`/`baseRevision` on `SyncOperation`; `queueOperation`
+      stamps a request id when absent (caller ids preserved) and records
+      `baseRevision: null` when unknown. Optional on read for legacy rows.
+- [x] `getOfflineFieldbooks` requires `ownerId` and always scopes by it;
+      ownerless books are returned to no account.
+- [x] Fieldbook page aggregates deferred separately and renders a
+      non-error "Sync pending" status; error banner stays failed-only.
+
+### Verified
+
+- [x] `npx jest src/lib/offline src/app/fieldbook/captureFlow.test.tsx`:
+      15 suites, 152/152 (updated retention expectations; new deferral vs
+      exhaustion, request-id stamping, and owner-scoping tests).
+- [x] `typecheck:app` + `typecheck:tests` clean; `npm run lint` clean
+      (3,615 files, 0 errors, 0 warnings, 0 a11y).
+
+### Implemented but unverified / blocked
+
+- [ ] Full offline convergence open: `sync-manager.ts`,
+      `src/lib/api/offline-queue.ts` and deprecated wrappers keep separate
+      shapes/policies; consolidation is a separate measured slice.
+- [ ] Real-device power-loss replay, shared-device account switch and
+      airplane-mode save/sync remain field acceptances.
+- [ ] Promotion requires the normal backup pair, rehearsal, candidate
+      build, migration review, preflight and `docker:verify`. No migration.
+
 ### Remaining program order
 
 Resume the master directive after the promotion decision: MAP-01–04 and the

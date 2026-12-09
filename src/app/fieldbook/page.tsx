@@ -174,7 +174,7 @@ export default function DigitalFieldBookPage() {
   const [readSnapshotKey, setReadSnapshotKey] = useState(0)
   const [fieldbookId, setFieldbookId] = useState<string | null>(null)
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({ kind: 'idle' })
-  const [syncStatus, setSyncStatus] = useState<{ synced: number; failed: number; conflicts?: number; unresolved?: { table: string; recordId: string; projectId?: string; localTimestamp: string }[] } | null>(null)
+  const [syncStatus, setSyncStatus] = useState<{ synced: number; failed: number; deferred?: number; conflicts?: number; unresolved?: { table: string; recordId: string; projectId?: string; localTimestamp: string }[] } | null>(null)
   // A conflict is a decision, not an error: hold the sync until the surveyor
   // chooses a side, then hand the answer back to the queue.
   const [conflictPrompt, setConflictPrompt] = useState<ConflictRecord | null>(null)
@@ -704,7 +704,9 @@ export default function DigitalFieldBookPage() {
       if (ownerId && projectId) {
         const edits = await listBookEdits(ownerId, projectId)
         const delivered = await sendBookEdits(ownerId, projectId, edits.filter(item => !item.result).map(item => item.edit.requestId))
-        r.synced += delivered.synced; r.failed += delivered.failed + delivered.deferred
+        // Deferred edits are retained on this device for a later attempt;
+        // they are not failures and must not raise the error banner (SW-008).
+        r.synced += delivered.synced; r.failed += delivered.failed; r.deferred = (r.deferred ?? 0) + delivered.deferred
       }
       setSyncStatus(r)
       await refreshPendingCount()
@@ -1477,7 +1479,7 @@ export default function DigitalFieldBookPage() {
     onRetryProjects={() => setProjectLoadAttempt(value => value + 1)}
     name={name} onNameChange={setName} onProjectChange={changeProject}
     saving={saveStatus.kind === 'saving'} onSave={saveBeforeLeaving} onNew={newBook}
-    status={saveStatus.kind === 'error' ? saveStatus.message : syncStatus?.unresolved?.length ? `Sync paused: ${syncStatus.unresolved.length} record(s) changed on another device. Your copy is kept on this device until you choose which version to save.` : syncStatus?.failed ? `Sync needs attention: ${syncStatus.failed} operation(s) remain on this device. Export JSON for a backup and retry after checking your account and connection.` : saveStatus.kind === 'saved' ? saveStatus.message ?? 'Saved.' : null}
+    status={saveStatus.kind === 'error' ? saveStatus.message : syncStatus?.unresolved?.length ? `Sync paused: ${syncStatus.unresolved.length} record(s) changed on another device. Your copy is kept on this device until you choose which version to save.` : syncStatus?.failed ? `Sync needs attention: ${syncStatus.failed} operation(s) remain on this device. Export JSON for a backup and retry after checking your account and connection.` : syncStatus?.deferred ? `Sync pending: ${syncStatus.deferred} operation(s) are retained on this device and will retry automatically or await review. Your work is not lost.` : saveStatus.kind === 'saved' ? saveStatus.message ?? 'Saved.' : null}
     error={saveStatus.kind === 'error' || !!syncStatus?.failed}
     savedBooks={savedFieldbooks} activeBookId={fieldbookId} onOpen={openSavedFieldbook}
     onImport={importBook}
