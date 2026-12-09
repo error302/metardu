@@ -72,6 +72,7 @@ function loadedEvidence(overrides: Partial<ProjectWorkflowData> = {}) {
     data: workflowData(overrides),
     quality: { kind: 'quality_check' as const, checkId: 'check-1', status: 'pass' as const, score: '99.5', fingerprint: 'a'.repeat(64) },
     reviewOutcome: null,
+    workflowStep: 6,
   }
 }
 

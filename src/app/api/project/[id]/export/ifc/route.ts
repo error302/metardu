@@ -8,6 +8,8 @@ import { generateIFC43Alignment } from '@/lib/export/ifc43Alignment';
 import { horizontalCrsFor, normalizeDatumSelection } from '@/lib/spatial/projectReferenceSystem';
 import type { AlignmentPoint } from '@/lib/export/machineControl';
 import type { IFCExportOptions, IFCParcel, IFCControlPoint, IFCTraverseLine, IFCEquipmentRecord } from '@/types/ifc';
+import { decideExportRequest } from '@/lib/workflows/exportReadiness';
+import { loadExportReadiness } from '@/lib/workflows/exportReadinessLoader';
 
 interface ControlPointRow {
   id: string
@@ -99,6 +101,26 @@ export const GET = apiHandler({ auth: true, rateLimit: { max: 60, windowMs: 6000
 
   const utmZone = proj.utm_zone;
   const hemisphere = proj.hemisphere.toUpperCase() as 'N' | 'S';
+
+  /**
+   * SW-006: an IFC file is a professional interchange deliverable, so it is
+   * fail-closed. Every applicable gate must carry an explicit, current,
+   * successful result before the file is produced. The route cannot offer a
+   * draft copy: a STEP file has nowhere to carry an unambiguous in-file
+   * draft notice, so an unready project is refused with its blockers.
+   */
+  const { readiness } = await loadExportReadiness(id, { crsDeclared: true });
+  const decision = decideExportRequest({ mode: 'final', readiness });
+  if (!decision.allowed) {
+    return NextResponse.json(
+      {
+        error: 'This export is blocked until the current evidence passes every required gate.',
+        code: 'EXPORT_NOT_READY',
+        blockers: readiness.blockers,
+      },
+      { status: 409 },
+    );
+  }
 
   let crsCode: string;
   try {

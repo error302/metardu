@@ -739,6 +739,96 @@ Branch `feature/workflow-evidence-2026-12-07`, from integrated main
   synthetic-UUID incident false-positive; the documented Postgres-password
   rotation debt in `.github/workflows/gitleaks.yml` remains an owner action.
 
+## Fail-closed export readiness (SW-006) — 2026-12-09 (implemented and verified in source, not promoted)
+
+Branch `feature/collect-merge-2026-12-08` (from `origin/main` `569589c6…`).
+
+### Measured before changing anything
+
+- [x] `checkExportReady` in `src/lib/workflows/workflowAutomation.ts` compared
+      only the automation steps it was handed: an empty list, a running step
+      or a skipped step all read as "ready", and only `failed`/`pending` were
+      treated as blocking.
+- [x] Caller audit: `checkExportReady` had **no server-side caller** (only
+      `AutomationPanel.tsx` reads `getAutomationChains`/`getAutomationSummary`,
+      which are SW-005 scope). The real exposure was that the reviewed/final
+      export path had **no gate at all**.
+- [x] Export callers that write a deliverable: project export
+      (`dxf|geojson|csv|landxml`), IFC export, topo contour shapefile, deed
+      plan, topo surface export, scheme exports, client package, full
+      package. `client-package` and `full-package` already run
+      `requireSubmissionAdmission`; the topo surface/DXF/PDF exports are
+      explicitly computed drafts and already carry in-file draft markings
+      (`COMPUTED DRAFT`, `TOPOGRAPHIC SURVEY — DRAFT`).
+
+### Implemented
+
+- [x] `src/lib/workflows/exportReadiness.ts` — pure decision layer. Blocks a
+      final export on: unresolved survey type, undeclared CRS, quality
+      evidence that is missing/unknown/running/skipped/warning/failed, a
+      missing review outcome, a review outcome bound to an older evidence
+      fingerprint, an acknowledged failure (a recorded decision, never a
+      successful result), a statutory gate that has not passed, and a project
+      that has not reached its registered submission step.
+- [x] `src/lib/workflows/exportReadinessLoader.ts` — server-side assembly of
+      the measured evidence: the canonical workflow evidence (latest quality
+      result, fingerprint, review outcome), the statutory admission gate run
+      with the owner's resolved identity, and the registered submission step.
+      Every failed read becomes an explicit unknown, never an empty-ok.
+- [x] `src/lib/export/draftWatermark.ts` — in-file draft notice per format
+      (GeoJSON foreign member, LandXML XML comment, DXF `DRAFT_REFERENCE`
+      text entity). A coordinate schedule has nowhere to carry an unambiguous
+      notice, so no CSV draft is offered.
+- [x] `src/app/api/project/[id]/export/route.ts` — fail-closed final export
+      (409 `EXPORT_NOT_READY` with typed blockers), `?draft=1` working copy
+      that is watermarked and **never** entered in the deliverable register.
+- [x] `src/app/api/project/[id]/export/ifc/route.ts` — fail-closed final
+      export (a STEP file cannot carry an in-file draft notice, so there is
+      no draft path).
+- [x] `src/app/api/topo/export/shapefile/route.ts` — fail-closed final
+      export, **and** the missing ownership check is closed: the route now
+      requires an owned project before it registers anything.
+- [x] `checkExportReady` now delegates to the fail-closed layer; the
+      permissive step-list comparison is gone.
+- [x] `DeliverStagePanel` shows the blockers of a refused export and offers
+      the watermarked draft working copy instead of a silent failure.
+
+### Verified
+
+- [x] `npx jest src/lib/workflows src/lib/export src/components/workspace/stages
+      src/lib/surveyMapEngine src/app/project/[id]/submission
+      tests/project-export-declaration.test.ts tests/export-readiness-gates.test.ts`:
+      37 suites, 399/399.
+- [x] New coverage: empty evidence list, stale fingerprint, running/skipped/
+      unknown/warning/failed quality, duplicate and conflicting review
+      revisions, draft-vs-final issuing, per-format watermarks, and the two
+      additional gated routes (6/6 in `tests/export-readiness-gates.test.ts`).
+- [x] `npm run typecheck` (app, tests, tools) clean; `npm run lint` clean
+      (3,612 files, 0 errors, 0 warnings, 0 a11y).
+- [x] Full-suite receipt: 882 suites passed and one suite failed —
+      `tests/working-tree-release.test.mjs` cannot be transformed in a full
+      parallel run (Babel `.plugins[0] must be a string, object, function`).
+      The identical failure reproduces on the clean baseline with this slice
+      stashed (878 passed / 1 failed, same suite) and the suite passes 66/66
+      standalone, so it is a pre-existing full-run transform defect and is
+      recorded, not hidden.
+
+### Implemented but unverified / blocked
+
+- [ ] Promotion of this slice to `main` and production: separate decision
+      requiring the normal fresh backup pair, recovery rehearsal, candidate
+      build, migration compatibility review, preflight, and post-promotion
+      verification. This slice adds no migration.
+- [ ] The gate's real-world effect is unproven against live customer data:
+      the evidence assembly is covered by unit tests, not by a production
+      HTTP proof on a disposable clone.
+- [ ] Still open for the surveyor: a project whose quality check failed but
+      was acknowledged can now reach the Deliver stage and take a watermarked
+      draft, but cannot issue a final document until the check passes. This
+      is the fail-closed contract, not an oversight; the product may later
+      need a recorded, explicit "issue with exception" workflow, which would
+      be a new decision with its own audit trail.
+
 ### Remaining program order
 
 Resume the master directive after the promotion decision: MAP-01–04 and the

@@ -10,9 +10,26 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
-import { Package, FileText, Download, FileCode, Layers, ExternalLink, Printer, History } from 'lucide-react'
+import { Package, FileText, Download, FileCode, Layers, ExternalLink, Printer, History, TriangleAlert } from 'lucide-react'
 import Link from 'next/link'
 import FormC22Generator from '@/components/workspace/FormC22Generator'
+
+type ExportFormat = 'dxf' | 'geojson' | 'csv' | 'landxml'
+
+/** Formats whose draft copy can carry an in-file draft watermark. */
+const DRAFTABLE_FORMATS: ExportFormat[] = ['dxf', 'landxml', 'geojson']
+
+interface ExportBlocker {
+  id: string
+  message: string
+}
+
+interface ExportStatus {
+  tone: 'blocked' | 'error'
+  format: ExportFormat
+  message: string
+  blockers: ExportBlocker[]
+}
 
 const registerResponseSchema = z.object({ data: z.object({ deliverables: z.array(z.object({
   id: z.string().min(1), project_id: z.string().min(1), document_type: z.string().min(1),
@@ -29,6 +46,7 @@ interface Props {
 
 export default function DeliverStagePanel({ projectId, projectName }: Props) {
   const [downloading, setDownloading] = useState<string | null>(null)
+  const [exportStatus, setExportStatus] = useState<ExportStatus | null>(null)
   const [register, setRegister] = useState<{ projectId: string; items: RegisterItem[] } | null>(null)
   const [readError, setReadError] = useState<{ projectId: string; message: string } | null>(null)
   const [loadingProject, setLoadingProject] = useState<string | null>(null)
@@ -74,24 +92,54 @@ export default function DeliverStagePanel({ projectId, projectName }: Props) {
     return () => { requestRef.current?.abort() }
   }, [fetchRegister])
 
-  const handleExport = async (format: 'dxf' | 'geojson' | 'csv' | 'landxml') => {
+  /**
+   * Export one artifact. A final export is refused while any gate is
+   * incomplete (SW-006); the refusal names the blockers instead of failing
+   * silently, and a watermarked draft working copy stays available.
+   */
+  const handleExport = async (format: ExportFormat, mode: 'final' | 'draft' = 'final') => {
     try {
       setDownloading(format)
-      const res = await fetch(`/api/project/${projectId}/export?format=${format}`)
-      if (!res.ok) throw new Error(`Export failed for format ${format}`)
+      setExportStatus(null)
+      const query = mode === 'draft' ? `format=${format}&draft=1` : `format=${format}`
+      const res = await fetch(`/api/project/${projectId}/export?${query}`)
+      if (!res.ok) {
+        const body = await res.json().catch(() => null) as {
+          error?: string
+          code?: string
+          blockers?: ExportBlocker[]
+        } | null
+        if (body?.code === 'EXPORT_NOT_READY') {
+          setExportStatus({
+            tone: 'blocked',
+            format,
+            message: body.error ?? 'The export is blocked until the current evidence passes every required gate.',
+            blockers: Array.isArray(body.blockers) ? body.blockers : [],
+          })
+          return
+        }
+        throw new Error(body?.error ?? `Export failed for format ${format}`)
+      }
       const blob = await res.blob()
       const url = window.URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `${projectName.toLowerCase().replace(/\s+/g, '_')}.${format === 'landxml' ? 'xml' : format}`
+      a.download = `${mode === 'draft' ? 'DRAFT_' : ''}${projectName.toLowerCase().replace(/\s+/g, '_')}.${format === 'landxml' ? 'xml' : format}`
       document.body.appendChild(a)
       a.click()
       a.remove()
       window.URL.revokeObjectURL(url)
-      // The server registered this revision; show what is now on record.
-      await fetchRegister()
+      if (mode === 'final') {
+        // The server registered this revision; show what is now on record.
+        await fetchRegister()
+      }
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Export failed')
+      setExportStatus({
+        tone: 'error',
+        format,
+        message: err instanceof Error ? err.message : 'Export failed',
+        blockers: [],
+      })
     } finally {
       setDownloading(null)
     }
@@ -208,9 +256,48 @@ export default function DeliverStagePanel({ projectId, projectName }: Props) {
         <h4 className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">
           Project Data Exports
         </h4>
+        {exportStatus && (
+          <div
+            role="alert"
+            className={`rounded-xl border p-3 space-y-2 text-xs ${
+              exportStatus.tone === 'blocked'
+                ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                : 'border-rose-500/40 bg-rose-500/10 text-rose-200'
+            }`}
+          >
+            <p className="flex items-start gap-2 font-semibold">
+              <TriangleAlert className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{exportStatus.message}</span>
+            </p>
+            {exportStatus.blockers.length > 0 && (
+              <ul className="list-disc pl-6 space-y-1 text-[11px]">
+                {exportStatus.blockers.map(blocker => (
+                  <li key={blocker.id}>{blocker.message}</li>
+                ))}
+              </ul>
+            )}
+            {exportStatus.tone === 'blocked' && DRAFTABLE_FORMATS.includes(exportStatus.format) && (
+              <button
+                type="button"
+                onClick={() => void handleExport(exportStatus.format, 'draft')}
+                disabled={downloading !== null}
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border-color)] px-3 py-2 text-xs text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-white disabled:opacity-50"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                Download draft working copy
+              </button>
+            )}
+            {exportStatus.tone === 'blocked' && !DRAFTABLE_FORMATS.includes(exportStatus.format) && (
+              <p className="text-[11px]">
+                A draft copy of this format cannot carry an in-file draft watermark, so none is offered.
+                Use LandXML or DXF for a watermarked working copy, or resolve the blockers to issue the final file.
+              </p>
+            )}
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-2 text-xs">
           <button
-            onClick={() => handleExport('dxf')}
+            onClick={() => void handleExport('dxf')}
             disabled={downloading !== null}
             className="flex items-center justify-between p-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] hover:border-[var(--accent)] transition-colors disabled:opacity-50"
           >
@@ -222,7 +309,7 @@ export default function DeliverStagePanel({ projectId, projectName }: Props) {
           </button>
 
           <button
-            onClick={() => handleExport('landxml')}
+            onClick={() => void handleExport('landxml')}
             disabled={downloading !== null}
             className="flex items-center justify-between p-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] hover:border-[var(--accent)] transition-colors disabled:opacity-50"
           >
@@ -234,7 +321,7 @@ export default function DeliverStagePanel({ projectId, projectName }: Props) {
           </button>
 
           <button
-            onClick={() => handleExport('geojson')}
+            onClick={() => void handleExport('geojson')}
             disabled={downloading !== null}
             className="flex items-center justify-between p-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] hover:border-[var(--accent)] transition-colors disabled:opacity-50"
           >
@@ -246,7 +333,7 @@ export default function DeliverStagePanel({ projectId, projectName }: Props) {
           </button>
 
           <button
-            onClick={() => handleExport('csv')}
+            onClick={() => void handleExport('csv')}
             disabled={downloading !== null}
             className="flex items-center justify-between p-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] hover:border-[var(--accent)] transition-colors disabled:opacity-50"
           >

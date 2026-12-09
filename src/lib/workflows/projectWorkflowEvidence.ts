@@ -92,6 +92,12 @@ export interface ProjectWorkflowEvidence {
   data: ProjectWorkflowData
   quality: QualityEvidence
   reviewOutcome: WorkflowReviewOutcome | null
+  /**
+   * The raw stored workflow position. `data.currentStep` defaults a missing
+   * position to step 1; this keeps "no position recorded" distinguishable
+   * from "the project is on step 1".
+   */
+  workflowStep: number | null
 }
 
 export type EvidenceFingerprintInput =
@@ -318,5 +324,5 @@ export async function loadProjectWorkflowEvidence(
     hasSubmissionPackage,
   }
 
-  return { data, quality, reviewOutcome }
+  return { data, quality, reviewOutcome, workflowStep: project.workflow_step }
 }

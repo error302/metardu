@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import DeliverStagePanel from '../DeliverStagePanel'
 
 jest.mock('@/components/workspace/FormC22Generator', () => ({ __esModule: true, default: () => null }))
@@ -102,4 +102,74 @@ test('an email send that the mail service refuses keeps the link usable instead 
   fireEvent.click(screen.getByRole('button', { name: 'Send by email' }))
   expect(await screen.findByRole('alert')).toHaveTextContent(/link itself is still valid/)
   expect(screen.getByRole('link', { name: 'Share on WhatsApp' })).toBeInTheDocument()
+})
+
+// ─── SW-006: a blocked export explains itself and keeps a draft available ───
+
+const blockedExport = {
+  ok: false,
+  status: 409,
+  json: async () => ({
+    error: 'This export is blocked until the current evidence passes every required gate.',
+    code: 'EXPORT_NOT_READY',
+    blockers: [
+      { id: 'quality_not_passed', message: 'The current quality evidence could not be established.' },
+      { id: 'review_outcome_missing', message: 'No review decision is recorded against the current evidence.' },
+    ],
+  }),
+} as unknown as Response
+
+beforeEach(() => {
+  Object.assign(window.URL, {
+    createObjectURL: jest.fn(() => 'blob:synthetic'),
+    revokeObjectURL: jest.fn(),
+  })
+  jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+})
+
+afterEach(() => {
+  jest.restoreAllMocks()
+})
+
+test('a blocked export names the blockers instead of failing silently', async () => {
+  mockFetch.mockResolvedValueOnce(response({ data: { deliverables: [] } })).mockResolvedValueOnce(blockedExport)
+  render(<DeliverStagePanel projectId="p1" projectName="Synthetic survey" />)
+  await act(async () => {})
+
+  fireEvent.click(screen.getByRole('button', { name: /AutoCAD DXF/ }))
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent(/blocked until the current evidence passes/)
+  expect(alert).toHaveTextContent('The current quality evidence could not be established.')
+  expect(alert).toHaveTextContent('No review decision is recorded against the current evidence.')
+  expect(mockFetch.mock.calls.some(([url]) => String(url).includes('format=dxf') && !String(url).includes('draft=1'))).toBe(true)
+})
+
+test('a blocked export still offers a watermarked draft working copy', async () => {
+  mockFetch
+    .mockResolvedValueOnce(response({ data: { deliverables: [] } }))
+    .mockResolvedValueOnce(blockedExport)
+    .mockResolvedValueOnce(new Response('DRAFT CONTENT', { status: 200 }))
+  render(<DeliverStagePanel projectId="p1" projectName="Synthetic survey" />)
+  await act(async () => {})
+
+  fireEvent.click(screen.getByRole('button', { name: /AutoCAD DXF/ }))
+  await screen.findByRole('alert')
+  fireEvent.click(screen.getByRole('button', { name: /Download draft working copy/ }))
+
+  await waitFor(() => {
+    expect(mockFetch.mock.calls.some(([url]) => String(url).includes('format=dxf&draft=1'))).toBe(true)
+  })
+  // A draft is a working copy: it is never entered in the document register.
+  expect(mockFetch.mock.calls.some(([url]) => String(url).includes('/deliverables'))).toBe(true)
+})
+
+test('a blocked coordinate schedule offers no draft it cannot watermark', async () => {
+  mockFetch.mockResolvedValueOnce(response({ data: { deliverables: [] } })).mockResolvedValueOnce(blockedExport)
+  render(<DeliverStagePanel projectId="p1" projectName="Synthetic survey" />)
+  await act(async () => {})
+
+  fireEvent.click(screen.getByRole('button', { name: /Coordinates CSV/ }))
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent(/cannot carry an in-file draft watermark/)
+  expect(screen.queryByRole('button', { name: /Download draft working copy/ })).not.toBeInTheDocument()
 })

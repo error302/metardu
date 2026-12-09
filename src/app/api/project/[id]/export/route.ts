@@ -1,5 +1,5 @@
 /**
- * GET /api/project/[id]/export?format=dxf|geojson|csv|landxml
+ * GET /api/project/[id]/export?format=dxf|geojson|csv|landxml[&draft=1]
  *
  * Project-scoped deliverable export used by the Deliver stage
  * (blueprint §5.6 DELIVER, §15 professional deliverable system).
@@ -15,6 +15,18 @@
  *  - Every format goes through the existing single-source generators
  *    (generateGeoJSON / generateLandXML / generateDXF) so there is one
  *    implementation of each format, not a second copy here.
+ *
+ * SW-006 — a FINAL export is fail-closed. Every applicable gate must carry
+ * an explicit, current, successful result before a deliverable is issued:
+ * the survey type resolves, the CRS is declared, the current quality
+ * evidence passes, a review decision matches that exact evidence, the
+ * statutory gate passes, and the project has reached its registered
+ * submission step. Missing, stale, running, skipped, warning, failed or
+ * unknown evidence blocks the export and names the blockers.
+ *
+ * A DRAFT (`?draft=1`) is a working copy for professional review: it is
+ * watermarked inside the artifact, it is never entered in the deliverable
+ * register, and it is never a submission.
  */
 
 import { NextResponse } from 'next/server'
@@ -23,7 +35,14 @@ import { requireProjectOwnership } from '@/lib/auth/ownership'
 import { db } from '@/lib/db'
 import { generateGeoJSON } from '@/lib/export/generateGeoJSON'
 import { generateLandXML, type LandXMLPoint } from '@/lib/export/generateLandXML'
-import { generateDXFFromProject, type SurveyPoint } from '@/lib/export/generateDXF'
+import { generateDXF, type SurveyPoint } from '@/lib/export/generateDXF'
+import {
+  DRAFT_EXPORT_NOTICE,
+  DRAFT_UNSUPPORTED_MESSAGE,
+  supportsDraftWatermark,
+  watermarkGeoJSONDraft,
+  watermarkLandXMLDraft,
+} from '@/lib/export/draftWatermark'
 import { registerDeliverable, type DeliverableDocumentType } from '@/lib/deliverables/deliverableRegister'
 import { resolveStageReference } from '@/lib/workspaces/stageReference'
 import { resolveEpsg } from '@/lib/spatial/projectCrs'
@@ -31,6 +50,8 @@ import { parseCadGridCoordinate } from '@/lib/cad/cadDocumentValidation'
 import { logger } from '@/lib/logger'
 import { canAccess, type FeatureKey } from '@/lib/subscription/featureGates'
 import { getSubscription, reserveTrialExport, TRIAL_EXPORT_LIMIT_MESSAGE } from '@/lib/subscription/subscriptionEngine'
+import { decideExportRequest, type ExportMode } from '@/lib/workflows/exportReadiness'
+import { loadExportReadiness } from '@/lib/workflows/exportReadinessLoader'
 
 export const dynamic = 'force-dynamic'
 
@@ -114,6 +135,17 @@ function buildCoordinateScheduleCsv(points: SurveyPoint[]): string {
   return [header, ...rows].join('\r\n')
 }
 
+/**
+ * The draft watermark for the formats that can carry one inside the file.
+ * DXF is watermarked by the generator itself (a TEXT entity on the
+ * DRAFT_REFERENCE layer), so it never reaches this function.
+ */
+function watermarkArtifact(documentType: DeliverableDocumentType, content: string): string {
+  if (documentType === 'geojson') return watermarkGeoJSONDraft(content)
+  if (documentType === 'landxml') return watermarkLandXMLDraft(content)
+  return content
+}
+
 export const GET = apiHandler({ auth: true }, async (req, ctx) => {
   const params = await ctx.params
   const projectId = params?.id
@@ -125,6 +157,16 @@ export const GET = apiHandler({ auth: true }, async (req, ctx) => {
   if (!FORMATS.includes(format)) {
     return NextResponse.json(
       { error: `Unsupported format '${format}'. Use one of: ${FORMATS.join(', ')}` },
+      { status: 400 }
+    )
+  }
+
+  // SW-006: a draft is a watermarked working copy, never a deliverable.
+  const draftFlag = (req.nextUrl.searchParams.get('draft') ?? '').trim().toLowerCase()
+  const mode: ExportMode = draftFlag === '1' || draftFlag === 'true' || draftFlag === 'yes' ? 'draft' : 'final'
+  if (mode === 'draft' && !supportsDraftWatermark(format)) {
+    return NextResponse.json(
+      { error: DRAFT_UNSUPPORTED_MESSAGE, code: 'DRAFT_UNSUPPORTED_FORMAT' },
       { status: 400 }
     )
   }
@@ -229,10 +271,34 @@ export const GET = apiHandler({ auth: true }, async (req, ctx) => {
   }
 
   /**
+   * SW-006: the fail-closed gate. A final export is issued only when every
+   * applicable gate carries an explicit, current, successful result. A draft
+   * is always produced, watermarked, and never registered.
+   */
+  const { readiness, evidence } = await loadExportReadiness(projectId, {
+    crsDeclared: reference.source === 'declared' && !!reference.code,
+  })
+  const decision = decideExportRequest({ mode, readiness })
+  if (!decision.allowed) {
+    return NextResponse.json(
+      {
+        error: 'This export is blocked until the current evidence passes every required gate.',
+        code: 'EXPORT_NOT_READY',
+        blockers: readiness.blockers,
+        evidence,
+      },
+      { status: 409 }
+    )
+  }
+
+  /**
    * Issue one artifact: register it in the deliverable register (revision,
    * content hash, source data revision, evidence event) and return the bytes.
    * Registration is best-effort — a surveyor must still receive a correct
    * document if the register is unavailable — but the failure is never silent.
+   *
+   * A draft is never registered: a working copy is not a deliverable and must
+   * not appear in the document register as one.
    */
   const issue = async (options: {
     documentType: DeliverableDocumentType
@@ -241,39 +307,45 @@ export const GET = apiHandler({ auth: true }, async (req, ctx) => {
     filename: string
     generator: string
   }) => {
+    const content = decision.watermarkAsDraft ? watermarkArtifact(options.documentType, options.content) : options.content
+    const filename = decision.watermarkAsDraft ? `DRAFT_${options.filename}` : options.filename
     let registerError: string | null = null;
-    try {
-      await registerDeliverable({
-        projectId,
-        documentType: options.documentType,
-        content: options.content,
-        title: `${project.name} — ${options.documentType}`,
-        sourceRevision: dataRevision,
-        projectCrs: projectCrsCode,
-        generator: options.generator,
-        manifest: {
-          point_count: points.length,
-          from_adjusted_stations: adjustedStations.length > 0,
-          format: options.documentType,
-        },
-        userId: ctx.userId,
-      });
-    } catch (error) {
-      registerError = error instanceof Error ? error.message : 'register failed';
-      logger.error('[export] deliverable registration failed', {
-        projectId,
-        documentType: options.documentType,
-        error,
-      });
+    if (decision.registerAsDeliverable) {
+      try {
+        await registerDeliverable({
+          projectId,
+          documentType: options.documentType,
+          content,
+          title: `${project.name} — ${options.documentType}`,
+          sourceRevision: dataRevision,
+          projectCrs: projectCrsCode,
+          generator: options.generator,
+          manifest: {
+            point_count: points.length,
+            from_adjusted_stations: adjustedStations.length > 0,
+            format: options.documentType,
+          },
+          userId: ctx.userId,
+        });
+      } catch (error) {
+        registerError = error instanceof Error ? error.message : 'register failed';
+        logger.error('[export] deliverable registration failed', {
+          projectId,
+          documentType: options.documentType,
+          error,
+        });
+      }
     }
 
     const headers: Record<string, string> = {
       'Content-Type': options.contentType,
-      'Content-Disposition': `attachment; filename="${options.filename}"`,
+      'Content-Disposition': `attachment; filename="${filename}"`,
       'Cache-Control': 'private, no-store',
+      'X-Metardu-Export-Mode': mode,
     };
+    if (decision.watermarkAsDraft) headers['X-Metardu-Draft'] = 'true';
     if (registerError) headers['X-Metardu-Register-Warning'] = 'deliverable register unavailable';
-    return new NextResponse(options.content, { status: 200, headers });
+    return new NextResponse(content, { status: 200, headers });
   };
 
   if (format === 'geojson') {
@@ -359,7 +431,13 @@ export const GET = apiHandler({ auth: true }, async (req, ctx) => {
 
   return issue({
     documentType: 'dxf',
-    content: generateDXFFromProject(project.name, points),
+    // The DXF draft notice is written by the generator as a TEXT entity on
+    // the DRAFT_REFERENCE layer, so the file stays structurally valid.
+    content: generateDXF({
+      projectName: project.name,
+      points,
+      notes: decision.watermarkAsDraft ? [DRAFT_EXPORT_NOTICE] : [],
+    }),
     contentType: 'application/dxf',
     filename: `${base}.dxf`,
     generator: 'lib/export/generateDXF',

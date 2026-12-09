@@ -6,6 +6,9 @@ import { authOptions } from '@/lib/auth'
 import { setCurrentUserId } from '@/lib/db'
 import type { ContourLine } from '@/lib/topo/contourGenerator'
 import { logger } from '@/lib/logger'
+import { requireProjectOwnership } from '@/lib/auth/ownership'
+import { decideExportRequest } from '@/lib/workflows/exportReadiness'
+import { loadExportReadiness } from '@/lib/workflows/exportReadinessLoader'
 
 interface SpotHeightInput {
   e: number
@@ -27,6 +30,40 @@ export async function POST(req: NextRequest) {
       contours: ContourLine[]
       spotHeights: SpotHeightInput[]
       projectId?: string
+    }
+
+    // The shapefile is registered against a project, so the project is
+    // required and must belong to the caller.
+    const ownedProjectId = typeof projectId === 'string' && projectId.trim() !== '' ? projectId.trim() : null
+    if (!ownedProjectId) {
+      return NextResponse.json(
+        { error: 'A project is required for a contour export.', code: 'PROJECT_REQUIRED' },
+        { status: 400 },
+      )
+    }
+    const ownership = await requireProjectOwnership(ownedProjectId, String(userId))
+    if (!ownership.ok) {
+      if (!ownership.error) throw new Error('Ownership check failed without an error response')
+      return ownership.error
+    }
+
+    /**
+     * SW-006: a contour shapefile is a final exchange file — a ZIP of binary
+     * shapefile parts has nowhere to carry an unambiguous in-file draft
+     * notice — so it is fail-closed. Every applicable gate must carry an
+     * explicit, current, successful result before the file is produced.
+     */
+    const { readiness } = await loadExportReadiness(ownedProjectId, { crsDeclared: true })
+    const decision = decideExportRequest({ mode: 'final', readiness })
+    if (!decision.allowed) {
+      return NextResponse.json(
+        {
+          error: 'This export is blocked until the current evidence passes every required gate.',
+          code: 'EXPORT_NOT_READY',
+          blockers: readiness.blockers,
+        },
+        { status: 409 },
+      )
     }
 
     const contourFeatures = contours.flatMap((contour) =>
@@ -68,7 +105,7 @@ export async function POST(req: NextRequest) {
     }
 
     const zipResult = await shpwrite.zip(geojson, {
-      folder: `contours_${projectId ?? 'export'}`,
+      folder: `contours_${ownedProjectId}`,
       types: {
         point: 'spot_heights',
         line: 'contours',
@@ -85,9 +122,9 @@ export async function POST(req: NextRequest) {
     try {
       const { currentDesignRevision } = await import('@/lib/engineering/designRevisions')
       const { registerDeliverable } = await import('@/lib/deliverables/deliverableRegister')
-      const design = await currentDesignRevision(String(projectId), 'surface')
+      const design = await currentDesignRevision(ownedProjectId, 'surface')
       const registered = await registerDeliverable({
-        projectId: String(projectId),
+        projectId: ownedProjectId,
         documentType: 'other',
         content: zipBuffer,
         title: 'Topographic contours shapefile',
@@ -109,7 +146,7 @@ export async function POST(req: NextRequest) {
     return new NextResponse(zipBuffer as unknown as BodyInit, {
       headers: {
         'Content-Type': 'application/zip',
-        'Content-Disposition': `attachment; filename="contours_${projectId ?? 'export'}.zip"`,
+        'Content-Disposition': `attachment; filename="contours_${ownedProjectId}.zip"`,
         ...(registerWarning ? { 'X-Metardu-Register-Warning': registerWarning } : {}),
       },
     })

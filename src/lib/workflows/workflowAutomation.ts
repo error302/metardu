@@ -48,6 +48,11 @@
  */
 
 import type { SurveyType } from '@/types/project'
+import {
+  evaluateExportReadiness,
+  type ExportReadiness,
+  type ExportReadinessInput,
+} from './exportReadiness'
 
 export type AutomationTrigger =
   | 'fieldbook_saved'
@@ -267,18 +272,18 @@ export function getAutomationSummary(surveyType: SurveyType): string {
 }
 
 /**
- * Check if a project is ready for export based on automation status.
+ * Check if a project is ready for a FINAL export.
+ *
+ * SW-006: the previous helper compared only the automation steps it was
+ * handed, so an empty list, a running step or a skipped step all read as
+ * "ready" — an export could be issued with no evidence behind it. The
+ * decision now comes from the measured evidence, through the same fail-closed
+ * layer the export routes use: every applicable gate needs an explicit,
+ * current, successful result.
+ *
+ * Callers assemble the evidence (see `exportReadinessLoader.ts`); this
+ * function only decides.
  */
-export function checkExportReady(
-  surveyType: SurveyType,
-  stepResults: AutomationStep[],
-): { ready: boolean; blockingIssues: AutomationStep[] } {
-  const exportSteps = stepResults.filter(s =>
-    getBlockingSteps(surveyType, 'pre_export').some(bs => bs.id === s.id)
-  )
-  const blockingIssues = exportSteps.filter(s => s.status === 'failed' || s.status === 'pending')
-  return {
-    ready: blockingIssues.length === 0,
-    blockingIssues,
-  }
+export function checkExportReady(input: ExportReadinessInput): ExportReadiness {
+  return evaluateExportReadiness(input)
 }

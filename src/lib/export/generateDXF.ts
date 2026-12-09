@@ -36,10 +36,16 @@ export interface DXFExportOptions {
   includeElevations?: boolean
   /** Optional editable map geometry already transformed into the project CRS. */
   mapEntities?: MapDxfEntity[]
+  /**
+   * Notes written onto a dedicated DRAFT_REFERENCE layer below the drawing
+   * (SW-006). A draft export states its status inside the file, so the
+   * notice survives copying, emailing and opening in another CAD tool.
+   */
+  notes?: string[]
 }
 
 export function generateDXF(options: DXFExportOptions): string {
-  const { points, traverseLegs = [], includeElevations = true, mapEntities = [] } = options
+  const { points, traverseLegs = [], includeElevations = true, mapEntities = [], notes = [] } = options
 
   const drawing = new Drawing()
   initialiseSokDXFLayers(drawing)
@@ -108,6 +114,23 @@ export function generateDXF(options: DXFExportOptions): string {
       drawing.setActiveLayer(DXF_LAYERS.NOTES_TXT.name)
       drawing.drawText(x + 0.5, y + 0.5, 1.5, 0, entity.label)
     }
+  }
+
+  // Draft / status notes (SW-006). Written inside the drawing so a copied
+  // file still states what it is.
+  if (notes.length > 0) {
+    const eastings = points.map(p => p.easting)
+    const northings = points.map(p => p.northing)
+    const minE = eastings.length > 0 ? Math.min(...eastings) : 0
+    const minN = northings.length > 0 ? Math.min(...northings) : 0
+    const maxE = eastings.length > 0 ? Math.max(...eastings) : minE
+    const span = Math.max(maxE - minE, 1)
+    const textHeight = Math.max(span * 0.012, 0.1)
+    drawing.addLayer('DRAFT_REFERENCE', Drawing.ACI.RED, 'CONTINUOUS')
+    drawing.setActiveLayer('DRAFT_REFERENCE')
+    notes.forEach((note, index) => {
+      drawing.drawText(minE, minN - (index + 2) * textHeight * 1.6, textHeight, 0, note)
+    })
   }
 
   // Traverse lines (if coordinates can be resolved)
