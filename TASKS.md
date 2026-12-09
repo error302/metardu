@@ -949,6 +949,49 @@ SW-008"). Narrowed scope; full offline convergence is recorded open there.
 - [ ] Promotion requires the normal backup pair, rehearsal, candidate
       build, migration review, preflight and `docker:verify`. No migration.
 
+## Survey-type resolution completeness (SW-001) — 2026-12-09 (implemented and verified in source, not promoted)
+
+On `feature/collect-merge-2026-12-08`, on top of SW-008. Full narrative in
+`docs/SURVEYORS_WORKSPACE_PROGRESS.md` ("Survey-type resolution
+completeness — SW-001").
+
+### Measured before changing anything
+
+- [x] Already in place: fail-closed `resolveSurveyType`, workspace page
+      membership/role gate, real metadata + reference-system loading,
+      resolution gate UI. No topographic-by-default remains there.
+- [x] Gap: resolver did not map the long-form legacy/API values the
+      validation schemas accept (`cadastral_subdivision`, `engineering_road`,
+      `drone_uav`, …), so established projects hit the gate needlessly.
+- [x] Gap: `validateSubmission` defaulted unknown subtypes to the cadastral
+      precision standard (`|| 'cadastral'`, two sites).
+
+### Implemented
+
+- [x] Explicit long-form mappings in `resolveSurveyType` (15 values with
+      unambiguous canonical homes). `mining`/`hydrographic` stay unresolved
+      by design — no canonical workflow type exists; the gate asks the owner.
+- [x] `validateSubmission` blocks unknown subtypes
+      (`UNKNOWN_SURVEY_SUBTYPE`, no invented precision verdict);
+      `getSubmissionChecklist` omits PRECISION when no standard exists.
+- [x] Tests: mapping table + unresolved cases; new `validateSubmission`
+      suite (pass / unknown block / recognised precision failure /
+      checklist).
+
+### Verified
+
+- [x] `surveyTypeResolution` + `src/lib/submission`: 4 suites, 32/32.
+- [x] `src/lib/workflows src/app/project` + SW-006 route suites:
+      23 suites, 143/143.
+- [x] `typecheck:app` + `typecheck:tests` clean; full lint clean (see commit).
+
+### Implemented but unverified / blocked
+
+- [ ] `mining`/`hydrographic` projects still need owner resolution;
+      extending the canonical union is a separate product decision.
+- [ ] Promotion requires the normal backup pair, rehearsal, candidate
+      build, migration review, preflight and `docker:verify`. No migration.
+
 ### Remaining program order
 
 Resume the master directive after the promotion decision: MAP-01–04 and the

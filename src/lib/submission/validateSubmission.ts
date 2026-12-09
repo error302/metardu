@@ -70,16 +70,25 @@ export function validateSubmission(pkg: SubmissionPackage): QAGateResult {
     })
   }
 
-  const surveyType = SUBTYPE_TO_SURVEY_TYPE[pkg.subtype] || 'cadastral'
-  const requiredPrecision = TRAVERSE_PRECISION_STANDARDS[surveyType]
-  const precisionParts = pkg.traverse.precisionRatio.split(':')
-  const denominator = parseInt(precisionParts[1], 10)
-
-  if (isNaN(denominator) || denominator < requiredPrecision) {
+  // Fail closed on an unrecognised subtype (SW-001): never silently apply
+  // the cadastral precision standard to a submission whose type is unknown.
+  const surveyType = SUBTYPE_TO_SURVEY_TYPE[pkg.subtype]
+  if (!surveyType) {
     blockers.push({
-      code: 'PRECISION_FAILURE',
-      message: `Traverse precision ${pkg.traverse.precisionRatio} does not meet minimum 1:${requiredPrecision} required for ${pkg.subtype}.`
+      code: 'UNKNOWN_SURVEY_SUBTYPE',
+      message: `The submission subtype "${pkg.subtype}" is not recognised, so no precision standard can be applied. Resolve the survey type before submitting.`
     })
+  } else {
+    const requiredPrecision = TRAVERSE_PRECISION_STANDARDS[surveyType]
+    const precisionParts = pkg.traverse.precisionRatio.split(':')
+    const denominator = parseInt(precisionParts[1], 10)
+
+    if (isNaN(denominator) || denominator < requiredPrecision) {
+      blockers.push({
+        code: 'PRECISION_FAILURE',
+        message: `Traverse precision ${pkg.traverse.precisionRatio} does not meet minimum 1:${requiredPrecision} required for ${pkg.subtype}.`
+      })
+    }
   }
 
   if (pkg.traverse.points.length < 3) {
@@ -138,9 +147,11 @@ export function validateSubmission(pkg: SubmissionPackage): QAGateResult {
 }
 
 export function getSubmissionChecklist(subtype: string): { code: string; label: string; required: boolean }[] {
-  const surveyType = SUBTYPE_TO_SURVEY_TYPE[subtype] || 'cadastral'
-  const minPrecision = TRAVERSE_PRECISION_STANDARDS[surveyType]
-  
+  // Unknown subtype: no precision standard exists to promise, so the
+  // PRECISION item is omitted instead of borrowing the cadastral one.
+  const surveyType = SUBTYPE_TO_SURVEY_TYPE[subtype]
+  const minPrecision = surveyType ? TRAVERSE_PRECISION_STANDARDS[surveyType] : undefined
+
   const base = [
     { code: 'COORD_SYS', label: 'Coordinate system specified (Arc 1960 / UTM Zone 37S)', required: true },
     { code: 'SURVEYOR_PROFILE', label: 'Licensed surveyor profile complete (ISK Reg. No.)', required: true },
@@ -148,7 +159,9 @@ export function getSubmissionChecklist(subtype: string): { code: string; label: 
     { code: 'COUNTY', label: 'County specified', required: true },
     { code: 'DISTRICT', label: 'District specified', required: true },
     { code: 'AREA_COMPUTED', label: 'Parcel area computed and > 0', required: true },
-    { code: 'PRECISION', label: `Traverse precision meets 1:${minPrecision}`, required: true },
+    ...(minPrecision !== undefined
+      ? [{ code: 'PRECISION', label: `Traverse precision meets 1:${minPrecision}`, required: true }]
+      : []),
     { code: 'BEACONS', label: 'Beacon types and positions verified', required: true },
     { code: 'FORM_NO4', label: 'Form No. 4 (Mutation Form) generated', required: true },
     { code: 'DXF_PLAN', label: 'DXF plan with TitleBlock generated', required: true },

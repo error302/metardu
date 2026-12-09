@@ -479,6 +479,65 @@ convergence remains open (below).
   migration compatibility review, preflight and post-promotion
   `docker:verify`. No migration in this slice.
 
+## Survey-type resolution completeness — SW-001 (2026-12-09, source implemented and verified, not promoted)
+
+Branch `feature/collect-merge-2026-12-08`, on top of the SW-008 commit.
+
+### Measured before changing anything
+
+- Most of SW-001 was already implemented by earlier work and verified in
+  place: `resolveSurveyType` fails closed (unknown/empty → unresolved, never
+  a topographic default), the workspace page enforces login + project role,
+  loads real metadata columns, resolves the project reference system, and
+  renders `SurveyTypeResolutionGate` for unresolved types.
+- Gap 1: the resolver recognised only short canonical tokens and a few
+  aliases, but not the long-form legacy/API values that the validation
+  schemas themselves accept (`cadastral_subdivision`, `engineering_road`,
+  `drone_uav`, `deformation_monitoring`, …). A project stored with one of
+  those established values hit the resolution gate even though its type was
+  never ambiguous.
+- Gap 2: `validateSubmission` silently applied the cadastral precision
+  standard to any unrecognised subtype (`SUBTYPE_TO_SURVEY_TYPE[x] ||
+  'cadastral'`, twice), so an unknown submission type could pass or fail
+  against a standard that was never its own.
+
+### Implemented
+
+- `surveyTypeResolution.ts` now explicitly maps the long-form values with
+  unambiguous canonical homes (4 cadastral_*, 6 engineering_* road/bridge/
+  dam/pipeline/railway/tunnel, engineering_building → construction,
+  topographic_site/corridor, geodetic_control, drone_uav,
+  deformation_monitoring). `mining` and `hydrographic` deliberately remain
+  unresolved — no canonical workflow type exists for them, so the gate asks
+  the owner to choose rather than inventing a mapping.
+- `validateSubmission` blocks unknown subtypes with
+  `UNKNOWN_SURVEY_SUBTYPE` and applies no precision verdict to them;
+  `getSubmissionChecklist` omits the PRECISION item when no standard exists
+  for the subtype. Recognised subtypes behave exactly as before.
+- Tests: long-form mapping table + mining/hydrographic unresolved cases in
+  `surveyTypeResolution.test.ts`; new `validateSubmission.test.ts` covering
+  pass, unknown-subtype block (and absence of an invented precision
+  failure), recognised-subtype precision failure, and checklist behaviour.
+
+### Verified
+
+- `npx jest src/lib/workflows/__tests__/surveyTypeResolution.test.ts
+  src/lib/submission`: 4 suites, 32/32.
+- `npx jest src/lib/workflows src/app/project
+  tests/export-readiness-gates.test.ts
+  tests/project-export-declaration.test.ts`: 23 suites, 143/143.
+- `npm run typecheck:app` + `typecheck:tests` clean; full `npm run lint`
+  clean (see commit receipt).
+
+### Not verified / still open
+
+- Projects stored as `mining`/`hydrographic` still require owner resolution
+  in settings by design; extending the canonical type union is a separate
+  product decision (workflow registry, labels, defaults).
+- No promotion: normal backup pair, recovery rehearsal, candidate build,
+  migration compatibility review, preflight and post-promotion
+  `docker:verify`. No migration in this slice.
+
 ## Verified Phase 0 promotion receipt (2026-12-07)
 
 - The broad-merge lint-gate correction was committed as `cf5bdfe7`. For more

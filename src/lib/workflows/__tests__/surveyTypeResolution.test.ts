@@ -21,6 +21,35 @@ describe('resolveSurveyType', () => {
     expect(resolveSurveyType('monitor')).toEqual({ status: 'resolved', surveyType: 'deformation', raw: 'monitor' })
   })
 
+  it('resolves the long-form legacy/API survey-type values explicitly (SW-001)', () => {
+    const cases: Array<[string, string]> = [
+      ['cadastral_subdivision', 'cadastral'],
+      ['cadastral_amalgamation', 'cadastral'],
+      ['cadastral_resurvey', 'cadastral'],
+      ['cadastral_mutation', 'cadastral'],
+      ['engineering_road', 'engineering'],
+      ['engineering_bridge', 'engineering'],
+      ['engineering_dam', 'engineering'],
+      ['engineering_pipeline', 'engineering'],
+      ['engineering_railway', 'engineering'],
+      ['engineering_tunnel', 'engineering'],
+      ['engineering_building', 'construction'],
+      ['topographic_site', 'topographic'],
+      ['topographic_corridor', 'topographic'],
+      ['geodetic_control', 'geodetic'],
+      ['drone_uav', 'drone'],
+      ['deformation_monitoring', 'deformation'],
+    ]
+    for (const [raw, surveyType] of cases) {
+      expect(resolveSurveyType(raw)).toEqual({ status: 'resolved', surveyType, raw })
+    }
+  })
+
+  it('leaves mining and hydrographic unresolved — no canonical workflow type exists to map them to', () => {
+    expect(resolveSurveyType('mining')).toEqual({ status: 'unresolved', raw: 'mining', reason: 'unknown' })
+    expect(resolveSurveyType('hydrographic')).toEqual({ status: 'unresolved', raw: 'hydrographic', reason: 'unknown' })
+  })
+
   it('never defaults: empty values are unresolved', () => {
     expect(resolveSurveyType('')).toEqual({ status: 'unresolved', raw: '', reason: 'empty' })
     expect(resolveSurveyType('   ')).toEqual({ status: 'unresolved', raw: '   ', reason: 'empty' })
