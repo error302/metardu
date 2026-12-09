@@ -1158,6 +1158,44 @@ runner core — SW-005").
       Post-promotion `docker:verify` passed; `origin/main` fast-forwarded
       to `132b9233`. Full narrative: progress doc promotion receipt.
 
+## Exact split/merge/reshape geometry (MAP-02/03) — 2026-12-10 (implemented and verified in source, not promoted)
+
+On `feature/collect-merge-2026-12-08`, on top of promoted `132b9233`.
+Full narrative in `docs/SURVEYORS_WORKSPACE_PROGRESS.md` ("Exact
+split/merge/reshape geometry — MAP-02/03").
+
+### Measured before changing anything
+
+- [x] Split core already a genuine planar partitioner (no sliver strip);
+      gaps were untyped null refusals and missing known-answer coverage.
+- [x] Merge silently dropped union holes (filled geometry invented).
+- [x] Reshape snapped to nearest vertices and inserted exterior tails.
+
+### Implemented
+
+- [x] Typed `ParcelSplitError` codes for every refusal class; wrapper logs
+      the code and keeps the null UI contract; never partial output.
+- [x] Merge refuses hole-forming unions explicitly instead of filling.
+- [x] Reshape splices at exact junctions (located on ring edges and line
+      legs), interior vertices only, exterior tails excluded.
+- [x] MAP-QA-01/02 tests: exact halves + shared-junction identity, exact
+      reshape junctions/areas (independent shoelace), typed refusals,
+      merge hole refusal.
+
+### Verified
+
+- [x] Editing/split suites: 57/57. `src/lib/map src/lib/surveyMapEngine
+      src/app/map`: 53 suites, 620/620.
+- [x] `typecheck:app` + `typecheck:tests` clean; full lint clean
+      (3,618 files, 0/0).
+
+### Implemented but unverified / blocked
+
+- [ ] Holed/multipart results stay outside these single-ring APIs
+      (explicitly refused upstream); needs API/caller redesign.
+- [ ] Promotion requires the normal backup pair, rehearsal, candidate
+      build, preflight and `docker:verify`. No migration.
+
 ### Remaining program order
 
 Resume the master directive after the promotion decision: MAP-01–04 and the

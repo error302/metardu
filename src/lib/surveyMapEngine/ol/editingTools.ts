@@ -16,7 +16,7 @@ import { logger } from '@/lib/logger'
 import * as turf from '@turf/turf'
 import type { Feature, Polygon as GeoPolygon } from 'geojson'
 import { assertProjectedCrs, surveyArea } from '@/lib/spatial/projectCrs'
-import { splitSimpleParcel } from '../core/parcelSplit'
+import { splitSimpleParcel, ParcelSplitError } from '../core/parcelSplit'
 
 export interface SplitResult {
   polygon1: [number, number][]
@@ -37,7 +37,14 @@ export function splitPolygonWithLine(
   try {
     return splitSimpleParcel(polygonCoords, lineCoords, projectCrs)
   } catch (err) {
-    logger.error('[editingTools] splitPolygonWithLine failed:', { error: err })
+    // Typed rejections (MAP-02) are logged with their code so the refusal
+    // reason is distinguishable from an unexpected failure; the UI contract
+    // (null = no split) is unchanged.
+    if (err instanceof ParcelSplitError) {
+      logger.error('[editingTools] splitPolygonWithLine refused:', { code: err.code, error: err.message })
+    } else {
+      logger.error('[editingTools] splitPolygonWithLine failed:', { error: err })
+    }
     return null
   }
 }
@@ -57,7 +64,15 @@ export function mergePolygons(
       const next = turf.polygon([ensureClosed(polygons[i])])
       const union = turf.union(turf.featureCollection([result, next]))
       if (union && union.geometry?.type === 'Polygon') {
-        result = turf.polygon((union.geometry as GeoPolygon).coordinates) as Feature<GeoPolygon>
+        const geometry = union.geometry as GeoPolygon
+        // Explicit rejection instead of silent hole loss (MAP-03): this
+        // single-ring API cannot represent interior rings, so a union that
+        // encloses a hole must refuse rather than fill it.
+        if (geometry.coordinates.length > 1) {
+          logger.error('[editingTools] mergePolygons refused: union encloses an interior ring that a single-ring result cannot preserve')
+          return null
+        }
+        result = turf.polygon(geometry.coordinates) as Feature<GeoPolygon>
       } else if (union && union.geometry?.type === 'MultiPolygon') {
         return null
       }
@@ -187,36 +202,69 @@ export function reshapePolygon(
       return area0 > area1 ? splitResult.polygon1 : splitResult.polygon2
     }
 
-    const pt0 = ixns.features[0].geometry.coordinates as [number, number]
-    const pt1 = ixns.features[1].geometry.coordinates as [number, number]
+    // Exact-intersection splice (MAP-03): junctions are the true crossing
+    // points located on their ring edges and new-line legs — never snapped
+    // to the nearest original vertex, and the new line's exterior tails
+    // beyond the junctions are not inserted into the ring.
+    const ringOpen = stripClosingCoordinate(closed)
+    const ringLength = ringOpen.length
+    if (ringLength < 3) return null
 
-    let idx0 = 0
-    let idx1 = 0
-    let minD0 = Infinity
-    let minD1 = Infinity
-
-    for (let i = 0; i < closed.length; i++) {
-      const d0 = squaredDistance(closed[i], pt0)
-      const d1 = squaredDistance(closed[i], pt1)
-      if (d0 < minD0) { minD0 = d0; idx0 = i }
-      if (d1 < minD1) { minD1 = d1; idx1 = i }
+    const locateOnPolyline = (point: [number, number], polyline: [number, number][]): number | null => {
+      let bestPosition: number | null = null
+      let bestDistance = Infinity
+      for (let i = 0; i < polyline.length - 1; i++) {
+        const [ax, ay] = polyline[i]
+        const [bx, by] = polyline[i + 1]
+        const dx = bx - ax
+        const dy = by - ay
+        const lengthSq = dx * dx + dy * dy
+        if (lengthSq === 0) continue
+        const t = Math.min(1, Math.max(0, ((point[0] - ax) * dx + (point[1] - ay) * dy) / lengthSq))
+        const px = ax + t * dx
+        const py = ay + t * dy
+        const distSq = (point[0] - px) ** 2 + (point[1] - py) ** 2
+        if (distSq < bestDistance) {
+          bestDistance = distSq
+          bestPosition = i + t
+        }
+      }
+      return bestPosition
     }
 
-    const result: [number, number][] = []
-    const start = Math.min(idx0, idx1)
-    const end = Math.max(idx0, idx1)
+    interface Junction { coordinate: [number, number]; boundaryPosition: number; linePosition: number }
+    const junctions: Junction[] = []
+    for (const feature of ixns.features) {
+      const coordinate = feature.geometry.coordinates as [number, number]
+      if (junctions.some(j => Math.hypot(j.coordinate[0] - coordinate[0], j.coordinate[1] - coordinate[1]) <= 1e-7)) continue
+      const boundaryPosition = locateOnPolyline(coordinate, [...ringOpen, ringOpen[0]])
+      const linePosition = locateOnPolyline(coordinate, newSegmentCoords)
+      if (boundaryPosition === null || linePosition === null) return null
+      junctions.push({ coordinate: [...coordinate], boundaryPosition, linePosition })
+    }
+    if (junctions.length < 2) return null
 
-    for (let i = 0; i <= start; i++) {
-      result.push([...closed[i]])
-    }
-    for (const pt of newSegmentCoords) {
-      result.push([...pt])
-    }
-    for (let i = end; i < closed.length; i++) {
-      result.push([...closed[i]])
+    const byBoundary = [...junctions].sort((a, b) => a.boundaryPosition - b.boundaryPosition)
+    const first = byBoundary[0]
+    const second = byBoundary[byBoundary.length - 1]
+    if (first.boundaryPosition === second.boundaryPosition) return null
+
+    // Interior new-line vertices between the junctions, oriented first→second.
+    const lineLo = Math.min(first.linePosition, second.linePosition)
+    const lineHi = Math.max(first.linePosition, second.linePosition)
+    const lineInterior: [number, number][] = []
+    for (let v = Math.floor(lineLo) + 1; v < lineHi; v++) lineInterior.push([...newSegmentCoords[v]])
+    if (first.linePosition > second.linePosition) lineInterior.reverse()
+
+    // Kept boundary arc: second → first going forward (wrapping).
+    const keptInterior: [number, number][] = []
+    const startVertex = Math.floor(second.boundaryPosition) + 1
+    const endVertex = Math.floor(first.boundaryPosition) + ringLength
+    for (let v = startVertex; v <= endVertex; v++) {
+      keptInterior.push([...ringOpen[v % ringLength]])
     }
 
-    const reshaped = ensureClosed(result)
+    const reshaped = ensureClosed([first.coordinate, ...lineInterior, second.coordinate, ...keptInterior])
     if (reshaped.length < 4 || !turf.booleanValid(turf.polygon([reshaped]))) return null
     if (surveyArea(reshaped, projectCrs) <= 0) return null
     return reshaped
@@ -344,8 +392,3 @@ function ensureClosed(coords: [number, number][]): [number, number][] {
   return [...coords, coords[0]]
 }
 
-function squaredDistance(a: [number, number], b: [number, number]): number {
-  const dx = a[0] - b[0]
-  const dy = a[1] - b[1]
-  return dx * dx + dy * dy
-}

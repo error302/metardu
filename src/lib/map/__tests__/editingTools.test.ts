@@ -72,6 +72,20 @@ describe('splitPolygonWithLine', () => {
   })
 })
 
+/** Independent shoelace area (not the module under test) for known answers. */
+function ringArea(ring: [number, number][]): number {
+  const open = ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]
+    ? ring.slice(0, -1)
+    : ring
+  let sum = 0
+  for (let i = 0; i < open.length; i++) {
+    const [x1, y1] = open[i]
+    const [x2, y2] = open[(i + 1) % open.length]
+    sum += x1 * y2 - x2 * y1
+  }
+  return Math.abs(sum / 2)
+}
+
 describe('mergePolygons', () => {
   it('merges two adjacent squares into one rectangle', () => {
     const poly1: [number, number][] = [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]
@@ -95,6 +109,16 @@ describe('mergePolygons', () => {
     const poly1: [number, number][] = [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]
     expect(mergePolygons([poly1])).toBeNull()
     expect(mergePolygons([])).toBeNull()
+  })
+
+  it('refuses a union that encloses a hole instead of silently filling it (MAP-03)', () => {
+    // Four bars around a 40..60 × 40..60 gap; sequential unions stay a
+    // single polygon until the final bar closes the frame around the hole.
+    const bottom: [number, number][] = [[0, 0], [100, 0], [100, 40], [0, 40]]
+    const left: [number, number][] = [[0, 40], [40, 40], [40, 60], [0, 60]]
+    const right: [number, number][] = [[60, 40], [100, 40], [100, 60], [60, 60]]
+    const top: [number, number][] = [[0, 60], [100, 60], [100, 100], [0, 100]]
+    expect(mergePolygons([bottom, left, right, top])).toBeNull()
   })
 })
 
@@ -212,6 +236,36 @@ describe('reshapePolygon', () => {
     const newSegment: [number, number][] = [[-10, 50], [0, 50]]
     const result = reshapePolygon(square, newSegment, fixtureCrs21037)
     expect(result).toBeNull()
+  })
+
+  it('MAP-QA-02: uses exact intersection points, never nearest vertices or exterior tails', () => {
+    const newSegment: [number, number][] = [[-10, 50], [110, 50]]
+    const result = reshapePolygon(square, newSegment, fixtureCrs21037)
+    expect(result).not.toBeNull()
+    if (!result) return
+    // Exact junctions on the left/right edges…
+    expect(result).toContainEqual([0, 50])
+    expect(result).toContainEqual([100, 50])
+    // …and never the drawn line's exterior tails beyond the polygon.
+    expect(result).not.toContainEqual([-10, 50])
+    expect(result).not.toContainEqual([110, 50])
+    // Known answer: the retained boundary is the bottom half, exactly 5000 m².
+    expect(ringArea(result)).toBeCloseTo(5000, 7)
+  })
+
+  it('MAP-QA-02: a bent segment splices its interior vertices at the exact junctions', () => {
+    const newSegment: [number, number][] = [[-10, 25], [50, 25], [50, 75], [110, 75]]
+    const result = reshapePolygon(square, newSegment, fixtureCrs21037)
+    expect(result).not.toBeNull()
+    if (!result) return
+    expect(result).toContainEqual([0, 25])
+    expect(result).toContainEqual([50, 25])
+    expect(result).toContainEqual([50, 75])
+    expect(result).toContainEqual([100, 75])
+    expect(result).not.toContainEqual([-10, 25])
+    expect(result).not.toContainEqual([110, 75])
+    // Independent shoelace: bottom strip 100×25 plus the 50×50 notch = 5000.
+    expect(ringArea(result)).toBeCloseTo(5000, 7)
   })
 
   it('produces a valid polygon with positive area', () => {

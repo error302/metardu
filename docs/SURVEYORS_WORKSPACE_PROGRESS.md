@@ -820,6 +820,67 @@ Branch `feature/collect-merge-2026-12-08`, on top of the SW-004 commit.
   the field/operator acceptances (real devices, NTRIP, serial/BLE, RTK,
   airplane-mode sync, controller-file import, plan-sheet paper check).
 
+## Exact split/merge/reshape geometry — MAP-02/03 (2026-12-10, source implemented and verified, not promoted)
+
+Branch `feature/collect-merge-2026-12-08`, on top of the promoted
+`132b9233` (+ docs receipt `853bebe4`).
+
+### Measured before changing anything
+
+- Split already delegated to the genuine planar partitioner
+  (`splitSimpleParcel`): no cutter strip, exact junction path, authority
+  areas, integrity tests for bent/translated/rotated cuts. Remaining
+  MAP-02 gaps: every unsupported configuration collapsed to the same
+  untyped `null`, so callers could not distinguish "line does not cross"
+  from "complex cut refused"; holes/multipart remain outside the
+  single-ring contract (the digitizing caller already refuses
+  interior-ring polygons explicitly with a user-facing reason).
+- Merge silently discarded holes: a union enclosing an interior ring
+  returned only the outer ring, inventing filled geometry. Disjoint
+  (MultiPolygon) unions already refused via `null`.
+- Reshape snapped junctions to the nearest original vertices and inserted
+  the drawn line's exterior tails into the ring — coordinates off the true
+  intersections, with geometry outside the parent.
+
+### Implemented
+
+- `splitSimpleParcel` now throws typed `ParcelSplitError` codes
+  (`junction-count`, `multiple-junctions`, `invalid-cut`,
+  `boundary-overlapping-cut`, `ill-conditioned-junction`,
+  `non-simple-parent`, `cut-outside-parent`, `non-simple-result`,
+  `area-not-conserved`, `invalid-geometry`, `invalid-parent`) and never
+  returns partial output; `splitPolygonWithLine` logs the code and keeps
+  its `null` UI contract.
+- `mergePolygons` explicitly refuses (null + logged reason) a union that
+  encloses an interior ring, instead of filling the hole.
+- `reshapePolygon` splices at exact junctions: crossings located on ring
+  edges and line legs, interior line vertices between junctions inserted
+  in traversal order, exterior tails excluded; orientation and validity
+  checks unchanged.
+- MAP-QA-01/02 known-answer tests: exact 5,000/5,000 m² midpoint split at
+  realistic UTM magnitudes with vertex-identical shared junctions;
+  reshape straight and bent segments asserting exact junction coordinates,
+  absence of exterior tails, and independently computed shoelace areas;
+  typed-code assertions for the five refusal classes; merge hole refusal.
+
+### Verified
+
+- `npx jest` editing/split suites (editingTools,
+  digitizingHandlerContract, parcelSplitIntegrity): 57/57.
+- `npx jest src/lib/map src/lib/surveyMapEngine src/app/map`:
+  53 suites, 620/620.
+- `npm run typecheck:app` + `typecheck:tests` clean; full `npm run lint`
+  clean (3,618 files, 0/0).
+
+### Not verified / still open
+
+- Holes/multipart geometry remains outside the split/merge/reshape APIs
+  (single-ring contract, explicitly refused at the digitizing caller);
+  representing holed results needs an API/caller redesign, recorded here.
+- No browser proof in this slice; real-device touch editing remains a
+  field acceptance. No promotion yet — next promotion needs the usual
+  backup pair, rehearsal, candidate build, preflight and verify cycle.
+
 ## Verified Phase 0 promotion receipt (2026-12-07)
 
 - The broad-merge lint-gate correction was committed as `cf5bdfe7`. For more

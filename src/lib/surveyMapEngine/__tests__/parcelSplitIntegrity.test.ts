@@ -1,4 +1,5 @@
 import { splitPolygonWithLine } from '../ol/editingTools'
+import { splitSimpleParcel, ParcelSplitError } from '../core/parcelSplit'
 import { DISPLAY_CRS } from '@/lib/spatial/projectCrs'
 
 jest.mock('@/lib/logger', () => ({ logger: { error: jest.fn() } }))
@@ -62,6 +63,46 @@ test('degenerate or non-finite geometry cannot produce parcel areas', () => {
   expect(splitPolygonWithLine([], [[50, -10], [50, 110]], crs)).toBeNull()
   expect(splitPolygonWithLine(square, [[NaN, -10], [50, 110]], crs)).toBeNull()
   expect(splitPolygonWithLine(square, [[50, 50], [50, 50]], crs)).toBeNull()
+})
+
+test('MAP-QA-01: a midpoint split at realistic UTM magnitudes halves exactly and shares one identical cut path', () => {
+  const parent: [number, number][] = [[500000, 9900000], [500100, 9900000], [500100, 9900100], [500000, 9900100], [500000, 9900000]]
+  const result = splitPolygonWithLine(parent, [[500050, 9899990], [500050, 9900110]], crs)
+  expect(result).not.toBeNull()
+  expect(result?.area1).toBeCloseTo(5000, 7)
+  expect(result?.area2).toBeCloseTo(5000, 7)
+  expect((result?.area1 ?? 0) + (result?.area2 ?? 0)).toBeCloseTo(10000, 7)
+  // The shared cut boundary is vertex-identical in both children: the two
+  // junctions appear in both polygons with exactly the same coordinates.
+  for (const junction of [[500050, 9900000], [500050, 9900100]] as [number, number][]) {
+    expect(result?.polygon1).toContainEqual(junction)
+    expect(result?.polygon2).toContainEqual(junction)
+  }
+})
+
+test('MAP-02: unsupported cuts are refused with typed codes, never partial output', () => {
+  const codeOf = (fn: () => unknown): string => {
+    try {
+      fn()
+    } catch (error) {
+      if (error instanceof ParcelSplitError) return error.code
+      throw error
+    }
+    throw new Error('expected a ParcelSplitError')
+  }
+
+  // Line never crosses the parent.
+  expect(codeOf(() => splitSimpleParcel(square, [[200, 200], [300, 300]], crs))).toBe('junction-count')
+  // U-shape cut creates a third face.
+  const uShape: [number, number][] = [[0, 0], [100, 0], [100, 100], [75, 100], [75, 25], [25, 25], [25, 100], [0, 100], [0, 0]]
+  expect(codeOf(() => splitSimpleParcel(uShape, [[-10, 50], [110, 50]], crs))).toBe('multiple-junctions')
+  // Self-crossing cut.
+  expect(codeOf(() => splitSimpleParcel(square, [[0, 50], [80, 80], [20, 80], [80, 20], [20, 20], [100, 50]], crs))).toBe('invalid-cut')
+  // Cut overlapping the parent boundary instead of crossing it.
+  expect(codeOf(() => splitSimpleParcel(square, [[0, 0], [100, 0], [100, 50]], crs))).toBe('boundary-overlapping-cut')
+  // Bowtie parent is not a simple ring.
+  const bowtie: [number, number][] = [[0, 0], [100, 100], [100, 0], [0, 100], [0, 0]]
+  expect(codeOf(() => splitSimpleParcel(bowtie, [[50, -10], [50, 110]], crs))).toBe('non-simple-parent')
 })
 
 test('bent-cut areas survive rotation, reversal and grid translation without replacing the drawn path', () => {
