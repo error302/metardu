@@ -4,7 +4,9 @@
  * Types for parcel subdivision operations — splitting a parent parcel
  * boundary into smaller child parcels (lots) using various methods.
  *
- * Coordinates are in EPSG:21037 (Kenya Arc 1960 / UTM 37S), meters.
+ * Coordinates are planar grid coordinates in the project's declared
+ * calculation frame, in metres. The frame is stated by the caller
+ * (see useSubdivision/MapReactContext) and never assumed here.
  * Bearings are WCB (whole circle bearing) 0-360° clockwise from North.
  */
 

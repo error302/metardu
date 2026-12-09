@@ -1,4 +1,18 @@
 import { generatePRJ } from './shapefile'
+import { transformPoint, WGS84_CRS } from '@/lib/spatial/projectCrs'
+import { horizontalCrsFor } from '@/lib/spatial/projectReferenceSystem'
+
+/**
+ * RFC 7946 GeoJSON coordinates are WGS84 longitude/latitude (SW-007).
+ * The declared project grid (datum + UTM zone + hemisphere) is transformed
+ * through the CRS authority; projected easting/northing values remain
+ * available in feature properties. An undeclared or unregistered grid
+ * throws instead of mislabelling projected metres as degrees.
+ */
+function toLonLat(easting: number, northing: number, sourceCrs: string): [number, number] {
+  const [lon, lat] = transformPoint(easting, northing, sourceCrs, WGS84_CRS)
+  return [lon, lat]
+}
 
 export interface BeaconData {
   id: string
@@ -42,6 +56,7 @@ export async function generateShapefileZip(
   // projection.prj is the CRS declaration for the whole package; generatePRJ
   // throws when the datum is undeclared instead of mislabelling it WGS 84.
   const prjContent = generatePRJ({ zone: utmZone, hemisphere, datum, ellipsoid: '' })
+  const sourceCrs = horizontalCrsFor(datum, utmZone, hemisphere)
 
   const parts: Array<{ name: string; blob: Blob }> = []
 
@@ -50,7 +65,7 @@ export async function generateShapefileZip(
       type: 'FeatureCollection' as const,
       features: beacons.map((b: BeaconData) => ({
         type: 'Feature' as const,
-        geometry: { type: 'Point' as const, coordinates: [b.easting, b.northing] },
+        geometry: { type: 'Point' as const, coordinates: toLonLat(b.easting, b.northing, sourceCrs) },
         properties: {
           STATION: b.name,
           CLASS: b.type,
@@ -73,8 +88,8 @@ export async function generateShapefileZip(
         geometry: {
           type: 'LineString' as const,
           coordinates: [
-            [b.fromEasting, b.fromNorthing],
-            [b.toEasting, b.toNorthing],
+            toLonLat(b.fromEasting, b.fromNorthing, sourceCrs),
+            toLonLat(b.toEasting, b.toNorthing, sourceCrs),
           ]
         },
         properties: {
@@ -97,7 +112,7 @@ export async function generateShapefileZip(
         type: 'Feature' as const,
         geometry: {
           type: 'Polygon' as const,
-          coordinates: [p.boundaryPoints.map((pt: { easting: number; northing: number }) => [pt.easting, pt.northing])]
+          coordinates: [p.boundaryPoints.map((pt: { easting: number; northing: number }) => toLonLat(pt.easting, pt.northing, sourceCrs))]
         },
         properties: {
           PARCEL_ID: p.id,
