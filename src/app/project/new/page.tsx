@@ -65,6 +65,12 @@ export default function NewProjectPage() {
     }
   }
   const [error, setError] = useState('')
+  const errorRef = useRef<HTMLDivElement>(null)
+  // Mobile: a failed submit must bring its error into view — the banner sits
+  // above the long form, off-screen by the time the thumb reaches Create.
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [error])
   const [planLimitReached, setPlanLimitReached] = useState(false)
   const [loading, setLoading] = useState(false)
   const [detecting, setDetecting] = useState(false)
@@ -212,7 +218,7 @@ export default function NewProjectPage() {
                   setProjectType('scheme')
                   setName(name || 'Cadastral Parcel Subdivision')
                 }}
-                className="px-3 py-2 text-xs font-medium bg-cyan-500/10 text-cyan-400 border border-cyan-500/30 rounded-lg hover:bg-cyan-500/20 text-left transition"
+                className="px-3 py-2 min-h-11 text-xs font-medium bg-cyan-500/10 text-cyan-400 border border-cyan-500/30 rounded-lg hover:bg-cyan-500/20 text-left transition"
               >
                 <Landmark className="w-3.5 h-3.5 inline mr-1 -mt-0.5" /> <strong>Cadastral Subdivision</strong>
                 <span className="block text-[10px] opacity-70 mt-0.5">Parcel layout, areas and review</span>
@@ -225,7 +231,7 @@ export default function NewProjectPage() {
                   setProjectType('small')
                   setName(name || 'Road Corridor Alignment')
                 }}
-                className="px-3 py-2 text-xs font-medium bg-amber-500/10 text-amber-400 border border-amber-500/30 rounded-lg hover:bg-amber-500/20 text-left transition"
+                className="px-3 py-2 min-h-11 text-xs font-medium bg-amber-500/10 text-amber-400 border border-amber-500/30 rounded-lg hover:bg-amber-500/20 text-left transition"
               >
 <Route className="w-3.5 h-3.5 inline mr-1 -mt-0.5" /> <strong>Road Engineering</strong>
                 <span className="block text-[10px] opacity-70 mt-0.5">Alignment, profiles and sections</span>
@@ -238,7 +244,7 @@ export default function NewProjectPage() {
                   setProjectType('small')
                   setName(name || 'Topographic Site Survey')
                 }}
-                className="px-3 py-2 text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 rounded-lg hover:bg-emerald-500/20 text-left transition"
+                className="px-3 py-2 min-h-11 text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 rounded-lg hover:bg-emerald-500/20 text-left transition"
               >
 <Mountain className="w-3.5 h-3.5 inline mr-1 -mt-0.5" /> <strong>Topographic Survey</strong>
                 <span className="block text-[10px] opacity-70 mt-0.5">TIN Contours, Point cloud, DXF Plot</span>
@@ -249,7 +255,7 @@ export default function NewProjectPage() {
 
         {/* Error / Info Banner */}
         {error && (
-          <div className={`mb-6 p-3.5 border rounded-lg text-sm flex items-start gap-2 ${
+          <div ref={errorRef} role="alert" className={`mb-6 p-3.5 border rounded-lg text-sm flex items-start gap-2 ${
             error.startsWith('Detected')
               ? 'bg-green-900/20 border-green-500/30 text-green-400'
               : 'bg-red-900/20 border-red-500/30 text-red-400'
@@ -352,7 +358,7 @@ export default function NewProjectPage() {
               </div>
               <div>
                 <label htmlFor="planned-parcels" className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Planned Parcels</label>
-                <input id="planned-parcels" type="number" value={plannedParcels} onChange={e => setPlannedParcels(e.target.value)}
+                <input id="planned-parcels" type="number" inputMode="numeric" value={plannedParcels} onChange={e => setPlannedParcels(e.target.value)}
                   className={inputClass} min={1} placeholder="e.g., 250" />
               </div>
             </div>
@@ -371,12 +377,12 @@ export default function NewProjectPage() {
           <div>
             <label htmlFor="utm-zone" className={labelClass}>UTM Zone (1–60)</label>
             <div className="grid grid-cols-2 gap-4">
-              <input id="utm-zone" type="number" value={utmZone} onChange={e => setUtmZone(e.target.value)}
+              <input id="utm-zone" type="number" inputMode="numeric" value={utmZone} onChange={e => setUtmZone(e.target.value)}
                 className={inputClass} min={1} max={60} required={Boolean(datum)} placeholder="Enter declared zone" />
               <div className="flex rounded-lg border border-[var(--border-color)] overflow-hidden">
                 {(['N', 'S'] as const).map(h => (
                   <button key={h} type="button" aria-pressed={hemisphere === h} onClick={() => setHemisphere(h)}
-                    className={`flex-1 py-3 text-sm font-medium transition-colors ${
+                    className={`flex-1 py-3 min-h-11 text-sm font-medium transition-colors ${
                       hemisphere === h ? 'bg-[var(--accent)] text-black' : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}>
                     {h === 'N' ? <><span className="sm:hidden">N</span><span className="hidden sm:inline">N — Northern</span></> : <><span className="sm:hidden">S</span><span className="hidden sm:inline">S — Southern</span></>}
@@ -441,7 +447,7 @@ export default function NewProjectPage() {
               <MapPinned className="h-4 w-4" aria-hidden="true" /> Site sketch (optional)
               <ChevronDown className={showSketch ? 'ml-auto h-4 w-4 rotate-180' : 'ml-auto h-4 w-4'} aria-hidden="true" />
             </button>
-            <p className="mt-2 text-xs text-[var(--text-muted)]">Add an approximate site outline if useful. You can create the project and import measured points without drawing one.</p>
+            <p className="mt-2 text-xs text-[var(--text-muted)]">Add an approximate site outline if useful. You can create the project and import measured points without drawing one. On the map, drag to draw the outline; scroll this page by swiping outside the map.</p>
             <div id="site-sketch-panel" hidden={!showSketch}>
               {sketchOpened && <div className="mt-4">
                 <BoundarySelectorMap className="w-full h-64 mb-2" onBoundaryChange={(coords, area, center) => {
@@ -455,14 +461,15 @@ export default function NewProjectPage() {
             </div>
           </section>
 
-          {/* Actions */}
-          <div className="flex items-center gap-3 pt-4 border-t border-[var(--border-color)]">
+          {/* Actions — sticky on mobile so Create stays reachable with the
+              keyboard open and after scrolling the long form (P0 mobile). */}
+          <div className="sticky bottom-0 z-10 -mx-4 flex items-center gap-3 border-t border-[var(--border-color)] bg-[var(--bg-primary)]/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm">
             <Link href="/projects"
-              className="px-5 py-2.5 text-sm text-[var(--text-secondary)] border border-[var(--border-color)] rounded-lg hover:border-[var(--border-hover)] transition-colors">
+              className="inline-flex min-h-11 items-center px-5 py-2.5 text-sm text-[var(--text-secondary)] border border-[var(--border-color)] rounded-lg hover:border-[var(--border-hover)] transition-colors">
               Cancel
             </Link>
             <button type="submit" disabled={loading || !name.trim()}
-              className="flex-1 sm:flex-none sm:px-8 py-2.5 bg-[var(--accent)] hover:bg-[var(--accent-dim)] text-black text-sm font-semibold rounded-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed">
+              className="flex-1 sm:flex-none sm:px-8 py-2.5 min-h-11 bg-[var(--accent)] hover:bg-[var(--accent-dim)] text-black text-sm font-semibold rounded-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed">
               {loading ? 'Creating...' : projectType === 'scheme' ? 'Create Scheme Project' : 'Create Project'}
             </button>
           </div>

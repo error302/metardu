@@ -174,7 +174,16 @@ export function MobileFieldbookShell({
   const [showForm, setShowForm] = useState(false)
   const [editingRow, setEditingRow] = useState<Row | undefined>(undefined)
   useEffect(() => { if (entryRequest > 0) { setEditingRow(undefined); setShowForm(true) } }, [entryRequest])
-  const [setupOpen, setSetupOpen] = useState(false)
+  // Manual entry starts with setup visible until the required opening
+  // values exist — a collapsed panel hid where coordinates are entered (P0 mobile).
+  const setupIncomplete = surveyType === 'leveling'
+    ? !openingRL.trim()
+    : surveyType === 'traverse'
+      ? !(startStation.trim() && startE.trim() && startN.trim())
+      : surveyType === 'control'
+        ? !(controlStation.name.trim() && controlStation.e.trim() && controlStation.n.trim())
+        : false
+  const [setupOpen, setSetupOpen] = useState(setupIncomplete)
   // Rejection is a decision with a reason; it never deletes the observation.
   const [rejectTarget, setRejectTarget] = useState<string | null>(null)
   const [rejectReason, setRejectReason] = useState('')
@@ -335,7 +344,7 @@ export function MobileFieldbookShell({
           <button
             aria-expanded={setupOpen}
               onClick={() => setSetupOpen(!setupOpen)}
-            className="w-full flex items-center justify-between px-4 py-3 bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] text-sm font-semibold text-[var(--text-primary)]"
+            className="w-full flex min-h-12 items-center justify-between px-4 py-3 bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] text-sm font-semibold text-[var(--text-primary)]"
           >
             <span className="flex items-center gap-2">
               <Settings className="w-4 h-4 text-[var(--accent)]" />
