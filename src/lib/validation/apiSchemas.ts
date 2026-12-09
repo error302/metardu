@@ -1,16 +1,19 @@
 /**
  * Zod schemas for all API route validation.
- * Kenya bounding box (Arc 1960 / UTM Zone 37S, SRID 21037).
+ * Projected coordinates are checked in their explicitly declared CRS through
+ * the shared authority; no country or zone is inferred when SRID is absent.
  * CRITICAL INVARIANT: Levelling closure tolerance is 10√K mm (RDM 1.1, Table 5.1).
  */
 import { z } from 'zod'
 import { parcelStatusSchema as ParcelStatusEnum, schemeStatusSchema as SchemeStatusEnum } from './scheme'
 import { EngineeringPayloadSchema } from './engineeringPayload'
+import {
+  projectedCoordinateShape,
+  refineProjectedCoordinate,
+} from './projectedCoordinate'
 
 export { ParcelStatusEnum, SchemeStatusEnum }
 
-const KENYA_EASTING = { min: 166000, max: 1066000 }
-const KENYA_NORTHING = { min: 9140000, max: 10200000 }
 export const SurveyTypeEnum = z.enum([
   'cadastral_subdivision', 'cadastral_amalgamation', 'cadastral_resurvey', 'cadastral_mutation',
   'engineering_road', 'engineering_bridge', 'engineering_dam', 'engineering_pipeline',
@@ -70,20 +73,35 @@ export const TraverseObservationSchema = z.object({
 export const ComputeTraverseSchema = z.object({
   parcel_id: z.string().guid(),
   backsight_bearing: z.number().min(0).max(360),
-  opening_easting: z.number().min(KENYA_EASTING.min).max(KENYA_EASTING.max),
-  opening_northing: z.number().min(KENYA_NORTHING.min).max(KENYA_NORTHING.max),
+  opening_easting: z.number().finite(),
+  opening_northing: z.number().finite(),
   opening_rl: z.number().min(-100).max(6000).optional(),
+  srid: projectedCoordinateShape.srid,
   observations: z.array(TraverseObservationSchema).min(2, 'At least 2 observations required'),
+}).superRefine((value, ctx) => {
+  refineProjectedCoordinate(
+    {
+      easting: value.opening_easting,
+      northing: value.opening_northing,
+      srid: value.srid,
+    },
+    ctx,
+    {
+      easting: 'opening_easting',
+      northing: 'opening_northing',
+      srid: 'srid',
+    },
+  )
 })
 
 // ─── Coordinate Schemas ──────────────────────────────────────────────────────
 
 export const CoordinateSchema = z.object({
   point_id: z.string().max(50),
-  easting: z.number().min(KENYA_EASTING.min).max(KENYA_EASTING.max),
-  northing: z.number().min(KENYA_NORTHING.min).max(KENYA_NORTHING.max),
+  ...projectedCoordinateShape,
   elevation: z.number().min(-100).max(6000).optional(),
-  srid: z.literal(21037).prefault(21037),
+}).superRefine((value, ctx) => {
+  refineProjectedCoordinate(value, ctx)
 })
 
 export const CoordinateArraySchema = z.array(CoordinateSchema).min(1)
@@ -176,11 +194,12 @@ export const CreateTraverseObservationSchema = z.object({
   parcel_id: z.number().int().positive(),
   opening_station: z.string().min(1),
   closing_station: z.string().optional(),
-  opening_easting: z.number().min(KENYA_EASTING.min).max(KENYA_EASTING.max),
-  opening_northing: z.number().min(KENYA_NORTHING.min).max(KENYA_NORTHING.max),
+  opening_easting: z.number().finite(),
+  opening_northing: z.number().finite(),
   opening_rl: z.number().min(-100).max(6000).optional(),
-  closing_easting: z.number().min(KENYA_EASTING.min).max(KENYA_EASTING.max).optional(),
-  closing_northing: z.number().min(KENYA_NORTHING.min).max(KENYA_NORTHING.max).optional(),
+  closing_easting: z.number().finite().optional(),
+  closing_northing: z.number().finite().optional(),
+  srid: projectedCoordinateShape.srid,
   backsight_bearing_deg: z.number().min(0).max(360).optional(),
   backsight_bearing_min: z.number().min(0).max(59).optional(),
   backsight_bearing_sec: z.number().min(0).max(59.999).optional(),
@@ -202,6 +221,44 @@ export const CreateTraverseObservationSchema = z.object({
     th: z.number().min(0).max(100).prefault(0),
     remarks: z.string().max(200).trim().optional(),
   })).min(1, 'At least one observation is required'),
+}).superRefine((value, ctx) => {
+  refineProjectedCoordinate(
+    {
+      easting: value.opening_easting,
+      northing: value.opening_northing,
+      srid: value.srid,
+    },
+    ctx,
+    {
+      easting: 'opening_easting',
+      northing: 'opening_northing',
+      srid: 'srid',
+    },
+  )
+
+  const hasClosingEasting = value.closing_easting !== undefined
+  const hasClosingNorthing = value.closing_northing !== undefined
+  if (hasClosingEasting !== hasClosingNorthing) {
+    ctx.addIssue({
+      code: 'custom',
+      path: [hasClosingEasting ? 'closing_northing' : 'closing_easting'],
+      message: 'A closing coordinate requires both easting and northing',
+    })
+  } else if (hasClosingEasting && hasClosingNorthing) {
+    refineProjectedCoordinate(
+      {
+        easting: value.closing_easting as number,
+        northing: value.closing_northing as number,
+        srid: value.srid,
+      },
+      ctx,
+      {
+        easting: 'closing_easting',
+        northing: 'closing_northing',
+        srid: 'srid',
+      },
+    )
+  }
 })
 
 // ─── Leveling Observation Schema ────────────────────────────────────────────

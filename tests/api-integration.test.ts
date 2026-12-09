@@ -13,8 +13,8 @@ import { describe, it, expect } from '@jest/globals'
 
 // ─── Test Suite: Zod schemas for Kenya coordinates ──────────────────────────
 
-describe('Coordinate Validation (SRID 21037)', () => {
-  it('should accept valid Kenya UTM Zone 37S coordinates', async () => {
+describe('Coordinate Validation (declared projected CRS)', () => {
+  it('should accept valid coordinates in their declared CRS', async () => {
     const { CoordinateSchema } = await import('@/lib/validation/apiSchemas')
 
     const result = CoordinateSchema.safeParse({
@@ -28,13 +28,27 @@ describe('Coordinate Validation (SRID 21037)', () => {
     expect(result.success).toBe(true)
   })
 
-  it('should reject coordinates outside Kenya bounds', async () => {
+  it('should accept coordinates validated against a different declared CRS, not a country bbox', async () => {
     const { CoordinateSchema } = await import('@/lib/validation/apiSchemas')
 
     const result = CoordinateSchema.safeParse({
       point_id: 'BM1',
-      easting: 500000,   // Outside Kenya easting range
-      northing: 5000000, // Way outside Kenya
+      easting: 500000,
+      northing: 5000000,
+      elevation: 1650.5,
+      srid: 32736,
+    })
+
+    expect(result.success).toBe(true)
+  })
+
+  it('should reject coordinates outside the declared CRS domain', async () => {
+    const { CoordinateSchema } = await import('@/lib/validation/apiSchemas')
+
+    const result = CoordinateSchema.safeParse({
+      point_id: 'BM1',
+      easting: 500000,
+      northing: 11000000, // Above the southern-zone domain (10,000,000 m)
       elevation: 1650.5,
       srid: 21037,
     })
@@ -42,7 +56,7 @@ describe('Coordinate Validation (SRID 21037)', () => {
     expect(result.success).toBe(false)
   })
 
-  it('should default srid to 21037 when not provided', async () => {
+  it('should reject a coordinate with no srid — there is no silent 21037 default', async () => {
     const { CoordinateSchema } = await import('@/lib/validation/apiSchemas')
 
     const result = CoordinateSchema.safeParse({
@@ -52,10 +66,7 @@ describe('Coordinate Validation (SRID 21037)', () => {
       elevation: 1650.5,
     })
 
-    expect(result.success).toBe(true)
-    if (result.success) {
-      expect(result.data.srid).toBe(21037)
-    }
+    expect(result.success).toBe(false)
   })
 
   it('should reject negative elevation below -100m', async () => {
@@ -160,6 +171,7 @@ describe('Traverse Validation', () => {
       backsight_bearing: 180,
       opening_easting: 276000,
       opening_northing: 9850000,
+      srid: 21037,
       observations: [
         { station: 'A', target: 'B' },
       ],

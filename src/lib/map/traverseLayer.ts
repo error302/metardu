@@ -1,6 +1,6 @@
 'use client';
 
-import { to3857, SRID_21037 } from '@/lib/map/projection';
+import { to3857 } from '@/lib/map/projection';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -8,20 +8,21 @@ import { to3857, SRID_21037 } from '@/lib/map/projection';
 
 /**
  * Represents a single traverse leg in a cadastral survey.
- * All coordinates are in EPSG:21037 (Arc 1960 / UTM zone 37S).
+ * All coordinates are expressed in the project's own calculation frame
+ * (see {@link TraverseLayerOptions.epsg}).
  */
 interface TraverseLeg {
   /** Starting station name, e.g. "A" */
   fromStation: string;
   /** Ending station name, e.g. "B" */
   toStation: string;
-  /** Easting of the starting station (EPSG:21037) */
+  /** Easting of the starting station (project frame) */
   fromE: number;
-  /** Northing of the starting station (EPSG:21037) */
+  /** Northing of the starting station (project frame) */
   fromN: number;
-  /** Easting of the ending station (EPSG:21037) */
+  /** Easting of the ending station (project frame) */
   toE: number;
-  /** Northing of the ending station (EPSG:21037) */
+  /** Northing of the ending station (project frame) */
   toN: number;
   /** Mean horizontal distance in metres (computed from coords when omitted) */
   meanDistance?: number;
@@ -35,6 +36,15 @@ interface TraverseLeg {
  * Configuration options for the traverse overlay layer.
  */
 interface TraverseLayerOptions {
+  /**
+   * The project's own calculation frame (e.g. `'EPSG:21037'`, `'EPSG:32736'`).
+   *
+   * Contract (MAP-01): every leg coordinate above is stated in THIS frame and
+   * is transformed from it explicitly. There is no default — a layer that
+   * remembered a single grid would draw a project in another zone (or on
+   * another continent) at the wrong place, silently.
+   */
+  epsg: string;
   /** Show distance labels at leg midpoints (default `true`) */
   showDistances?: boolean;
   /** Misclosure in seconds for orange "warning" colour (default `15`) */
@@ -105,10 +115,10 @@ function calcBearing(
 }
 
 /**
- * Planar (Euclidean) distance between two EPSG:21037 points, in metres.
+ * Planar (Euclidean) distance between two project-frame points, in metres.
  *
  * This is sufficiently accurate for the short legs typical of cadastral
- * traverses under a UTM projection.
+ * traverses under a conformal projected (UTM-style) frame.
  */
 function planarDistance(
   fromE: number,
@@ -138,23 +148,25 @@ function planarDistance(
  * **Station labels** are placed once per unique station name (white halo,
  * dark text, offset above the point).
  *
- * All coordinates are converted from EPSG:21037 → EPSG:3857 before rendering.
+ * All coordinates are converted from the project frame (`options.epsg`)
+ * → EPSG:3857 before rendering.
  *
- * @param legs   - Array of traverse leg definitions
- * @param options - Optional configuration (thresholds, arrow size, z-index …)
+ * @param legs   - Array of traverse leg definitions (project-frame coordinates)
+ * @param options - Required frame (`epsg`) plus optional thresholds, arrow size, z-index …
  * @returns A `VectorLayer` ready to add to an OpenLayers map
  */
 export async function createTraverseLayer(
   legs: TraverseLeg[],
-  options?: TraverseLayerOptions,
+  options: TraverseLayerOptions,
 ): Promise<import('ol/layer/Vector').default> {
   const {
+    epsg,
     showDistances = true,
     misclosureWarningThreshold = 15,
     misclosureErrorThreshold = 30,
     arrowSize = 8,
     zIndex = 15,
-  } = options ?? {};
+  } = options;
 
   // ── Dynamic OpenLayers imports (SSR-safe) ─────────────────────────────────
   const [
@@ -200,15 +212,15 @@ export async function createTraverseLayer(
       leg.meanDistance ??
       planarDistance(leg.fromE, leg.fromN, leg.toE, leg.toN);
 
-    // Midpoint in EPSG:21037
+    // Midpoint in the project frame
     const midE = (leg.fromE + leg.toE) / 2;
     const midN = (leg.fromN + leg.toN) / 2;
 
     // Batch the three coordinate transforms for this leg
     const [fromCoord, toCoord, midCoord] = await Promise.all([
-      to3857(leg.fromE, leg.fromN, SRID_21037),
-      to3857(leg.toE, leg.toN, SRID_21037),
-      to3857(midE, midN, SRID_21037),
+      to3857(leg.fromE, leg.fromN, epsg),
+      to3857(leg.toE, leg.toN, epsg),
+      to3857(midE, midN, epsg),
     ]);
 
     // ── 1. Leg line (dashed) ───────────────────────────────────────────────
@@ -299,7 +311,7 @@ export async function createTraverseLayer(
   // ── Station labels ────────────────────────────────────────────────────────
   const stationTransforms = await Promise.all(
     Array.from(stations.entries()).map(async ([name, coord]) => {
-      const pos = await to3857(coord.e, coord.n, SRID_21037);
+      const pos = await to3857(coord.e, coord.n, epsg);
       return { name, pos };
     }),
   );

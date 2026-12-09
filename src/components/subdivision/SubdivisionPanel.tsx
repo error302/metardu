@@ -36,7 +36,9 @@ import { usePrint, PrintHeader } from '@/hooks/usePrint'
 import type Map from 'ol/Map'
 
 interface SubdivisionPanelProps {
-  /** Parent parcel vertices (EPSG:21037) */
+  /** Project calculation frame. Required by MAP-01; never inferred by the panel. */
+  epsg: string
+  /** Parent parcel vertices (project frame) */
   parentVertices: Point2D[]
   /** OpenLayers map instance */
   map: Map | null
@@ -91,6 +93,7 @@ function formatPerimeter(m: number): string {
 }
 
 export default function SubdivisionPanel({
+  epsg,
   parentVertices,
   map,
   projectName = 'METARDU_Subdivision',
@@ -123,6 +126,7 @@ export default function SubdivisionPanel({
     clearRoadReservePreview,
     toggleRoadReserveEdge,
   } = useSubdivision({
+    epsg,
     parentVertices,
     map,
     projectName,

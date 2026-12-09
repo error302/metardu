@@ -1,25 +1,23 @@
 /**
  * Coordinate & survey data validation with Zod.
- * Kenya bounding box (Arc 1960 / UTM Zone 37S, SRID 21037).
- * 
+ * Coordinates are range-checked against their explicitly declared projected
+ * CRS through the shared CRS authority, never against a remembered country.
+ *
  * CRITICAL INVARIANT: Levelling closure tolerance is 10√K mm (RDM 1.1, Table 5.1, 2025).
  * 12√K is WRONG and must never appear in computation modules.
  */
 import { z } from 'zod'
-
-const KENYA_EASTING_RANGE = { min: 166000, max: 1066000 }
-const KENYA_NORTHING_RANGE = { min: 9140000, max: 10200000 }
+import {
+  projectedCoordinateShape,
+  refineProjectedCoordinate,
+} from './projectedCoordinate'
 
 export const CoordinateSchema = z.object({
   point_id: z.string().max(50),
-  easting: z.number()
-    .min(KENYA_EASTING_RANGE.min, `Easting must be >= ${KENYA_EASTING_RANGE.min} (Kenya bounds)`)
-    .max(KENYA_EASTING_RANGE.max, `Easting must be <= ${KENYA_EASTING_RANGE.max} (Kenya bounds)`),
-  northing: z.number()
-    .min(KENYA_NORTHING_RANGE.min, `Northing must be >= ${KENYA_NORTHING_RANGE.min} (Kenya bounds)`)
-    .max(KENYA_NORTHING_RANGE.max, `Northing must be <= ${KENYA_NORTHING_RANGE.max} (Kenya bounds)`),
+  ...projectedCoordinateShape,
   elevation: z.number().min(-100).max(6000).optional(),
-  srid: z.literal(21037).prefault(21037),
+}).superRefine((value, ctx) => {
+  refineProjectedCoordinate(value, ctx)
 })
 
 export const CreateProjectSchema = z.object({

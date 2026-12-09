@@ -1,24 +1,30 @@
 /**
- * Tests for nativeProjectionView module
+ * Tests for nativeProjectionView module (MAP-01).
  *
- * getProjectionConfig() is a pure function — tested directly.
- * registerExtendedProjections() depends on OL and proj4 — tested with mocks.
- * createNativeView() and switchMapView() require heavy OL mocking —
- * tested for basic contract (no throw, returns expected shape).
+ * getProjectionConfig() resolves through the shared CRS authority — no
+ * private Kenya registry. createNativeView() requires an explicit centre;
+ * there is no silent Nairobi fallback. autoDetectUtmZone tests are retained
+ * from the previous suite (they live in projectionConstants).
  */
 
 import { autoDetectUtmZone } from '../projectionConstants'
 
 import {
+  createArc1960View,
+  createNativeView,
   getProjectionConfig,
   registerExtendedProjections,
+  switchMapView,
 } from '../nativeProjectionView'
+import { registerProjectProjection } from '@/lib/map/projection'
+import { transform } from 'ol/proj'
 
 // ---------------------------------------------------------------------------
 // Mock @/lib/map/projection
 // ---------------------------------------------------------------------------
 
 jest.mock('@/lib/map/projection', () => ({
+  registerProjectProjection: jest.fn(async (_code: string) => {}),
   registerProjections: jest.fn(async () => {}),
   EPSG_21037_DEF: '+proj=utm +zone=37 +south +ellps=clrk80 +towgs84=-160,-6,-302,0,0,0,0 +units=m +no_defs',
   SRID_21037: 'EPSG:21037',
@@ -36,12 +42,25 @@ jest.mock('proj4', () => ({
 }))
 
 // ---------------------------------------------------------------------------
-// Mock ol/proj/proj4 and ol/proj
+// Mock ol/proj/proj4, ol/proj and ol/View
 // ---------------------------------------------------------------------------
 
 jest.mock('ol/proj/proj4', () => ({
   register: jest.fn((_p4: string) => {}),
 }))
+
+jest.mock('ol/View', () => {
+  const V = class View {
+    opts: Record<string, unknown>
+    constructor(opts?: Record<string, unknown>) { this.opts = opts ?? {} }
+    getProjection() { return this.opts.projection }
+    getCenter() { return this.opts.center }
+    getZoom() { return this.opts.zoom }
+    getMinZoom() { return this.opts.minZoom }
+    getMaxZoom() { return this.opts.maxZoom }
+  }
+  return { __esModule: true, default: V }
+})
 
 const mockProjection = {
   setExtent: jest.fn(),
@@ -64,24 +83,24 @@ const EPSG_32736 = 'EPSG:32736'
 const EPSG_32735 = 'EPSG:32735'
 const EPSG_32637 = 'EPSG:32637'
 const EPSG_32636 = 'EPSG:32636'
+const EPSG_32610 = 'EPSG:32610'
+const EPSG_99999 = 'EPSG:99999'
 const EPSG_2103 = 'EPSG:2103'
 
 // ---------------------------------------------------------------------------
-// getProjectionConfig
+// getProjectionConfig — resolved through the CRS authority
 // ---------------------------------------------------------------------------
 
 describe('getProjectionConfig', () => {
   it('returns config for EPSG:21037 (Arc 1960 / UTM 37S)', () => {
     const cfg = getProjectionConfig(EPSG_21037)
     expect(cfg).toBeDefined()
-    expect(cfg).not.toBeUndefined()
     if (cfg) {
       expect(cfg.code).toBe(EPSG_21037)
       expect(cfg.name).toContain('Arc 1960')
       expect(cfg.datum).toBe('Arc 1960')
       expect(cfg.zone).toBe(37)
       expect(cfg.hemisphere).toBe('S')
-      expect(cfg.extent).toHaveLength(4)
       expect(cfg.proj4def).toContain('zone=37')
     }
   })
@@ -90,104 +109,88 @@ describe('getProjectionConfig', () => {
     const cfg = getProjectionConfig(EPSG_21036)
     expect(cfg).toBeDefined()
     if (cfg) {
-      expect(cfg.code).toBe('EPSG:21036')
+      expect(cfg.code).toBe(EPSG_21036)
       expect(cfg.datum).toBe('Arc 1960')
       expect(cfg.zone).toBe(36)
       expect(cfg.hemisphere).toBe('S')
     }
   })
 
-  it('returns config for EPSG:21035 (Arc 1960 / UTM 35S)', () => {
-    const cfg = getProjectionConfig(EPSG_21035)
-    expect(cfg).toBeDefined()
-    if (cfg) {
-      expect(cfg.code).toBe('EPSG:21035')
-      expect(cfg.datum).toBe('Arc 1960')
-      expect(cfg.zone).toBe(35)
-      expect(cfg.hemisphere).toBe('S')
-    }
+  it('returns undefined for EPSG:21035 — the authority does not register it and no private registry invents it', () => {
+    expect(getProjectionConfig(EPSG_21035)).toBeUndefined()
   })
 
-  it('returns config for EPSG:32736 (WGS84 / UTM 36S)', () => {
+  it('returns config for EPSG:32736 (WGS 84 / UTM 36S)', () => {
     const cfg = getProjectionConfig(EPSG_32736)
     expect(cfg).toBeDefined()
     if (cfg) {
-      expect(cfg.datum).toBe('WGS84')
+      expect(cfg.datum).toBe('WGS 84')
       expect(cfg.zone).toBe(36)
       expect(cfg.hemisphere).toBe('S')
+      expect(cfg.proj4def).toContain('zone=36')
     }
   })
 
-  it('returns config for EPSG:32735 (WGS84 / UTM 35S)', () => {
+  it('returns config for EPSG:32735 (WGS 84 / UTM 35S)', () => {
     const cfg = getProjectionConfig(EPSG_32735)
     expect(cfg).toBeDefined()
     if (cfg) {
-      expect(cfg.datum).toBe('WGS84')
+      expect(cfg.datum).toBe('WGS 84')
       expect(cfg.zone).toBe(35)
       expect(cfg.hemisphere).toBe('S')
     }
   })
 
-  it('returns config for EPSG:32637 (WGS84 / UTM 37N)', () => {
+  it('returns config for EPSG:32637 (WGS 84 / UTM 37N)', () => {
     const cfg = getProjectionConfig(EPSG_32637)
     expect(cfg).toBeDefined()
     if (cfg) {
       expect(cfg.code).toBe(EPSG_32637)
-      expect(cfg.datum).toBe('WGS84')
+      expect(cfg.datum).toBe('WGS 84')
       expect(cfg.zone).toBe(37)
       expect(cfg.hemisphere).toBe('N')
     }
   })
 
-  it('returns config for EPSG:32636 (WGS84 / UTM 36N)', () => {
+  it('returns config for EPSG:32636 (WGS 84 / UTM 36N)', () => {
     const cfg = getProjectionConfig(EPSG_32636)
     expect(cfg).toBeDefined()
     if (cfg) {
       expect(cfg.code).toBe(EPSG_32636)
-      expect(cfg.datum).toBe('WGS84')
+      expect(cfg.datum).toBe('WGS 84')
       expect(cfg.zone).toBe(36)
       expect(cfg.hemisphere).toBe('N')
     }
   })
 
-  it('returns undefined for unknown CRS code', () => {
-    const cfg = getProjectionConfig('EPSG:99999')
-    expect(cfg).toBeUndefined()
-  })
-
-  it('returns undefined for empty string', () => {
-    const cfg = getProjectionConfig('')
-    expect(cfg).toBeUndefined()
-  })
-
-  it('returns undefined for partially matching code', () => {
-    const cfg = getProjectionConfig(EPSG_2103)
-    expect(cfg).toBeUndefined()
-  })
-
-  it('all configs have a valid 4-element extent', () => {
-    const codes = [
-      EPSG_21037, EPSG_21036, EPSG_21035,
-      EPSG_32736, EPSG_32735,
-      EPSG_32637, EPSG_32636,
-    ]
-    for (const code of codes) {
-      const cfg = getProjectionConfig(code)
-      expect(cfg).toBeDefined()
-      if (cfg) {
-        expect(cfg.extent).toHaveLength(4)
-        const [w, s, e, n] = cfg.extent
-        expect(e).toBeGreaterThan(w)
-        expect(n).toBeGreaterThan(s)
-      }
+  it('resolves a non-Kenya UTM zone through the authority (EPSG:32610)', () => {
+    const cfg = getProjectionConfig(EPSG_32610)
+    expect(cfg).toBeDefined()
+    if (cfg) {
+      expect(cfg.code).toBe(EPSG_32610)
+      expect(cfg.zone).toBe(10)
+      expect(cfg.hemisphere).toBe('N')
+      expect(cfg.proj4def).toContain('zone=10')
     }
   })
 
-  it('all configs have a proj4def string', () => {
+  it('returns undefined for unknown CRS code', () => {
+    expect(getProjectionConfig(EPSG_99999)).toBeUndefined()
+  })
+
+  it('returns undefined for empty string', () => {
+    expect(getProjectionConfig('')).toBeUndefined()
+  })
+
+  it('returns undefined for partially matching code', () => {
+    expect(getProjectionConfig(EPSG_2103)).toBeUndefined()
+  })
+
+  it('every registered config carries an authority proj4 definition and no invented extent', () => {
     const codes = [
-      EPSG_21037, EPSG_21036, EPSG_21035,
+      EPSG_21037, EPSG_21036,
       EPSG_32736, EPSG_32735,
-      EPSG_32637, EPSG_32636,
+      EPSG_32637, EPSG_32636, EPSG_32610,
     ]
     for (const code of codes) {
       const cfg = getProjectionConfig(code)
@@ -195,43 +198,145 @@ describe('getProjectionConfig', () => {
       if (cfg) {
         expect(typeof cfg.proj4def).toBe('string')
         expect(cfg.proj4def.length).toBeGreaterThan(0)
-      }
-    }
-  })
-
-  it('Southern hemisphere zones use KENYA_EXTENT_S', () => {
-    const codes = [EPSG_21037, EPSG_21036, EPSG_21035, EPSG_32736, EPSG_32735]
-    for (const code of codes) {
-      const cfg = getProjectionConfig(code)
-      if (cfg) {
-        // Southern hemisphere: northing around 10,000,000 (false northing)
-        expect(cfg.extent[1]).toBeGreaterThan(9_000_000)
-      }
-    }
-  })
-
-  it('Northern hemisphere zones use KENYA_EXTENT_N', () => {
-    const codes = ['EPSG:32637', 'EPSG:32636']
-    for (const code of codes) {
-      const cfg = getProjectionConfig(code)
-      if (cfg) {
-        // Northern hemisphere: northing around 0–600,000
-        expect(cfg.extent[3]).toBeLessThanOrEqual(600_000)
+        expect(cfg).not.toHaveProperty('extent')
       }
     }
   })
 })
 
 // ---------------------------------------------------------------------------
-// registerExtendedProjections
+// registerExtendedProjections — registers exactly the declared projection
 // ---------------------------------------------------------------------------
 
 describe('registerExtendedProjections', () => {
-  it('does not throw and calls registerProjections', async () => {
-    // Note: due to module-level extendedRegistered flag, only the first call
-    // in a process lifetime actually executes the registration. We test that
-    // the function completes without error.
-    await expect(registerExtendedProjections()).resolves.not.toThrow()
+  it('hands the declared projection to OpenLayers registration exactly once', async () => {
+    const mockRegister = registerProjectProjection as jest.MockedFunction<typeof registerProjectProjection>
+    mockRegister.mockClear()
+
+    await registerExtendedProjections(EPSG_32610)
+    expect(mockRegister).toHaveBeenCalledTimes(1)
+    expect(mockRegister).toHaveBeenCalledWith(EPSG_32610)
+
+    // Repeat calls are no-ops for the same code.
+    await registerExtendedProjections(EPSG_32610)
+    expect(mockRegister).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects an unregistered projection instead of guessing one', async () => {
+    await expect(registerExtendedProjections(EPSG_99999)).rejects.toThrow(/unregistered/)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// createNativeView / createArc1960View — explicit centre, no fallback
+// ---------------------------------------------------------------------------
+
+describe('createNativeView centre contract', () => {
+  it('rejects a view with no centre — there is no Nairobi fallback', async () => {
+    const missing = undefined as unknown as [number, number]
+    await expect(
+      createNativeView({ projection: EPSG_21037, center: missing }),
+    ).rejects.toThrow(/explicit finite/)
+  })
+
+  it('rejects a view with a non-finite centre', async () => {
+    await expect(
+      createNativeView({ projection: EPSG_21037, center: [Number.NaN, 9800000] }),
+    ).rejects.toThrow(/explicit finite/)
+  })
+
+  it('rejects an unregistered projection', async () => {
+    await expect(
+      createNativeView({ projection: EPSG_99999, center: [500000, 9800000] }),
+    ).rejects.toThrow(/unregistered/)
+  })
+
+  it('creates a view in the declared projection at the declared centre', async () => {
+    const view = await createNativeView({
+      projection: EPSG_32610,
+      center: [500000, 4000000],
+      zoom: 12,
+    })
+    const opts = (view as unknown as { opts: Record<string, unknown> }).opts
+    expect(opts.projection).toBe(EPSG_32610)
+    expect(opts.center).toEqual([500000, 4000000])
+    expect(opts.zoom).toBe(12)
+  })
+
+  it('createArc1960View also requires an explicit centre', async () => {
+    const missing = undefined as unknown as [number, number]
+    await expect(createArc1960View(missing)).rejects.toThrow(/explicit finite/)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// switchMapView — transforms from the actual source CRS to the target
+// ---------------------------------------------------------------------------
+
+describe('switchMapView', () => {
+  it('transforms the current centre into the explicit target projection', async () => {
+    const mockTransform = transform as jest.MockedFunction<typeof transform>
+    mockTransform.mockClear()
+
+    const currentView = {
+      getProjection: () => EPSG_21037,
+      getCenter: () => [500000, 9840000] as [number, number],
+      getZoom: () => 15,
+      getMinZoom: () => 4,
+      getMaxZoom: () => 22,
+    }
+    const setView = jest.fn()
+    const map = {
+      getView: () => currentView,
+      setView,
+    }
+
+    const newView = await switchMapView(
+      map as unknown as Parameters<typeof switchMapView>[0],
+      EPSG_32610,
+    )
+
+    expect(mockTransform).toHaveBeenCalledWith(
+      [500000, 9840000],
+      EPSG_21037,
+      EPSG_32610,
+    )
+    expect(newView.getProjection()).toBe(EPSG_32610)
+    expect(setView).toHaveBeenCalledWith(newView)
+  })
+
+  it('fails when the current view has no centre instead of inventing a location', async () => {
+    const currentView = {
+      getProjection: () => EPSG_21037,
+      getCenter: () => undefined,
+      getZoom: () => 15,
+      getMinZoom: () => 4,
+      getMaxZoom: () => 22,
+    }
+    const map = {
+      getView: () => currentView,
+      setView: jest.fn(),
+    }
+
+    await expect(
+      switchMapView(
+        map as unknown as Parameters<typeof switchMapView>[0],
+        EPSG_32610,
+      ),
+    ).rejects.toThrow(/no centre/)
+  })
+
+  it('rejects an unregistered target projection', async () => {
+    const map = {
+      getView: () => null,
+      setView: jest.fn(),
+    }
+    await expect(
+      switchMapView(
+        map as unknown as Parameters<typeof switchMapView>[0],
+        EPSG_99999,
+      ),
+    ).rejects.toThrow(/unregistered/)
   })
 })
 

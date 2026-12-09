@@ -1,321 +1,189 @@
 'use client';
 
 // ---------------------------------------------------------------------------
-// nativeProjectionView.ts — Native Kenyan CRS view support for Metardu
+// nativeProjectionView.ts — Native project-CRS view support for Metardu
 // ---------------------------------------------------------------------------
-// Provides EPSG:21037 (Arc 1960 / UTM 37S) and related Kenyan projections so
-// surveyors can view the map in Eastings/Northings instead of Web Mercator.
+// Creates OpenLayers views in the project's declared calculation/display frame
+// so surveyors can work in Eastings/Northings instead of Web Mercator.
+//
+// The CRS authority in spatial/projectCrs.ts is the only source of projection
+// metadata and proj4 definitions. There is no private country registry and no
+// fallback centre: a view without an explicit centre is an input error.
 //
 // All OpenLayers imports use dynamic import() for SSR safety.
 // No `import type` used (Jest 30 + Babel constraint).
 // ---------------------------------------------------------------------------
 
-// ---- Imports from sibling projection module --------------------------------
 import {
-  registerProjections,
-  EPSG_21037_DEF,
+  registerProjectProjection,
   SRID_21037,
 } from '@/lib/map/projection';
+import {
+  describeCrs,
+  getRegisteredCrsDefinition,
+} from '@/lib/spatial/projectCrs';
 
 // ---- Interfaces -----------------------------------------------------------
 
 /** Options for creating a native projection view. */
 interface NativeViewOptions {
-  /** EPSG code of the target projection, e.g. 'EPSG:21037'. */
+  /** Explicit target projection, e.g. the project's declared EPSG code. */
   projection: string;
-  /** Center coordinates in the projection's CRS [Easting, Northing]. */
-  center?: [number, number];
+  /** Required centre in the target projection [Easting, Northing]. */
+  center: [number, number];
   /** Initial zoom level (default 14). */
   zoom?: number;
   /** Minimum allowed zoom level (default 4). */
   minZoom?: number;
   /** Maximum allowed zoom level (default 22). */
   maxZoom?: number;
-  /** Optional extent constraint [west, south, east, north]. */
+  /** Optional caller-supplied extent [west, south, east, north]. */
   extent?: [number, number, number, number];
 }
 
-/** Metadata about a registered Kenyan projection. */
+/** Metadata about a projection registered with the CRS authority. */
 interface ProjectionConfig {
-  /** EPSG code, e.g. 'EPSG:21037'. */
+  /** Canonical EPSG code, e.g. 'EPSG:21037'. */
   code: string;
   /** Human-readable projection name. */
   name: string;
-  /** Geodetic datum — 'Arc 1960' or 'WGS84'. */
+  /** Datum reported by the authority; never inferred locally. */
   datum: string;
-  /** UTM zone number. */
-  zone: number;
-  /** Hemisphere — 'N' or 'S'. */
-  hemisphere: 'N' | 'S';
-  /** Valid extent [west, south, east, north] in projected metres. */
-  extent: [number, number, number, number];
-  /** Full proj4 definition string. */
+  /** UTM zone number when the authority describes one. */
+  zone?: number;
+  /** Hemisphere when applicable. */
+  hemisphere?: 'N' | 'S';
+  /** Full proj4 definition string from the authority. */
   proj4def: string;
 }
 
-// ---- Internal registry -----------------------------------------------------
+// ---- Internal registration state ------------------------------------------
 
-/** Flag ensuring projections are only registered once per session. */
-let extendedRegistered = false;
+/** Canonical codes already handed to OpenLayers in this session. */
+const extendedRegistered = new Set<string>();
 
-// -- Approximate Kenya-wide extents per zone ---------------------------------
-// Southern-hemisphere zones cover Kenya ~5°N to ~5°S (false northing 10 000 000).
-// Northern-hemisphere zones cover Kenya ~0° to ~5°N.
-const KENYA_EXTENT_S: [number, number, number, number] = [
-  100_000, 9_400_000, 900_000, 10_600_000,
-];
-const KENYA_EXTENT_N: [number, number, number, number] = [
-  100_000, 0, 900_000, 600_000,
-];
-
-// -- Arc 1960 (Clarke 1880) projections --------------------------------------
-const ARC1960_DEFS: Array<{
-  code: string;
-  name: string;
-  datum: string;
-  zone: number;
-  hemisphere: 'N' | 'S';
-  proj4def: string;
-  extent: [number, number, number, number];
-}> = [
-  {
-    code: 'EPSG:21037',
-    name: 'Arc 1960 / UTM zone 37S',
-    datum: 'Arc 1960',
-    zone: 37,
-    hemisphere: 'S',
-    proj4def: EPSG_21037_DEF,
-    extent: KENYA_EXTENT_S,
-  },
-  {
-    code: 'EPSG:21036',
-    name: 'Arc 1960 / UTM zone 36S',
-    datum: 'Arc 1960',
-    zone: 36,
-    hemisphere: 'S',
-    proj4def:
-      '+proj=utm +zone=36 +south +ellps=clrk80 +towgs84=-160,-6,-302,0,0,0,0 +units=m +no_defs',
-    extent: KENYA_EXTENT_S,
-  },
-  {
-    code: 'EPSG:21035',
-    name: 'Arc 1960 / UTM zone 35S',
-    datum: 'Arc 1960',
-    zone: 35,
-    hemisphere: 'S',
-    proj4def:
-      '+proj=utm +zone=35 +south +ellps=clrk80 +towgs84=-160,-6,-302,0,0,0,0 +units=m +no_defs',
-    extent: KENYA_EXTENT_S,
-  },
-];
-
-// -- WGS 84 projections -----------------------------------------------------
-const WGS84_DEFS: Array<{
-  code: string;
-  name: string;
-  datum: string;
-  zone: number;
-  hemisphere: 'N' | 'S';
-  proj4def: string;
-  extent: [number, number, number, number];
-}> = [
-  {
-    code: 'EPSG:32736',
-    name: 'WGS 84 / UTM zone 36S',
-    datum: 'WGS84',
-    zone: 36,
-    hemisphere: 'S',
-    proj4def: '+proj=utm +zone=36 +south +datum=WGS84 +units=m +no_defs',
-    extent: KENYA_EXTENT_S,
-  },
-  {
-    code: 'EPSG:32735',
-    name: 'WGS 84 / UTM zone 35S',
-    datum: 'WGS84',
-    zone: 35,
-    hemisphere: 'S',
-    proj4def: '+proj=utm +zone=35 +south +datum=WGS84 +units=m +no_defs',
-    extent: KENYA_EXTENT_S,
-  },
-  {
-    code: 'EPSG:32637',
-    name: 'WGS 84 / UTM zone 37N',
-    datum: 'WGS84',
-    zone: 37,
-    hemisphere: 'N',
-    proj4def: '+proj=utm +zone=37 +north +datum=WGS84 +units=m +no_defs',
-    extent: KENYA_EXTENT_N,
-  },
-  {
-    code: 'EPSG:32636',
-    name: 'WGS 84 / UTM zone 36N',
-    datum: 'WGS84',
-    zone: 36,
-    hemisphere: 'N',
-    proj4def: '+proj=utm +zone=36 +north +datum=WGS84 +units=m +no_defs',
-    extent: KENYA_EXTENT_N,
-  },
-];
-
-/** Combined lookup of all Kenyan projection definitions. */
-const ALL_DEFS = [...ARC1960_DEFS, ...WGS84_DEFS];
+function unknownProjectionError(code: string): Error {
+  return new Error(
+    `Unknown or unregistered projection "${code}". Register the project CRS ` +
+      'explicitly with the CRS authority before creating a map view.',
+  );
+}
 
 // ---- Exported functions ----------------------------------------------------
 
 /**
- * Registers all Kenyan UTM projections with OpenLayers via proj4.
+ * Register one explicitly declared projection with OpenLayers.
  *
- * Calls {@link registerProjections} first (which registers EPSG:21037),
- * then adds the remaining six Kenyan CRS definitions.  Each projection
- * is registered with its proj4 string, a Kenya-wide extent, and
- * `metersPerUnit: 1`.
- *
- * Safe to call multiple times — subsequent calls are no-ops.
- *
- * @returns {Promise<void>} Resolves when all projections are ready.
+ * Unlike the old country-specific registry, this does not enumerate Kenyan
+ * zones or invent extents. The shared authority resolves the exact definition
+ * and rejects display-only, geographic, or unknown frames. Safe to repeat.
  */
-export async function registerExtendedProjections(): Promise<void> {
-  if (extendedRegistered || typeof window === 'undefined') return;
+export async function registerExtendedProjections(
+  projection: string,
+): Promise<void> {
+  const config = getProjectionConfig(projection);
+  if (!config) throw unknownProjectionError(projection);
+  if (extendedRegistered.has(config.code)) return;
 
-  // Ensure the base EPSG:21037 registration from projection.ts is done first.
-  await registerProjections();
-
-  const [proj4Module, { register }, { get: getProjection }] = await Promise.all(
-    [import('proj4'), import('ol/proj/proj4'), import('ol/proj')],
-  );
-
-  const proj4 = proj4Module.default;
-
-  for (const def of ALL_DEFS) {
-    // Skip EPSG:21037 — already registered by projection.ts.
-    if (def.code === SRID_21037) continue;
-
-    proj4.defs(def.code, def.proj4def);
-  }
-
-  // Re-register so OL picks up the newly added defs.
-  register(proj4);
-
-  // Apply extents and metersPerUnit to each registered projection.
-  for (const def of ALL_DEFS) {
-    const proj = getProjection(def.code);
-    if (proj) {
-      proj.setExtent(def.extent);
-    }
-  }
-
-  extendedRegistered = true;
+  await registerProjectProjection(config.code);
+  extendedRegistered.add(config.code);
 }
 
 /**
- * Creates an OpenLayers View in a given Kenyan CRS.
+ * Creates an OpenLayers View in an explicitly declared projected CRS.
  *
- * @param {NativeViewOptions} options - View configuration.
- * @returns {Promise<import('ol/View').default>} The configured OL View.
+ * `center` is required. METARDU must never move a project to a remembered
+ * Nairobi (or any other) location merely because its centre was omitted.
  *
  * @example
  *   const view = await createNativeView({
- *     projection: 'EPSG:21037',
- *     center: [500000, 9840000],
+ *     projection: projectCrs,
+ *     center: projectCenter,
  *     zoom: 16,
  *   });
  */
 export async function createNativeView(
   options: NativeViewOptions,
 ): Promise<import('ol/View').default> {
-  await registerExtendedProjections();
+  const config = getProjectionConfig(options.projection);
+  if (!config) throw unknownProjectionError(options.projection);
 
+  const center = options.center;
+  if (
+    !Array.isArray(center) ||
+    center.length !== 2 ||
+    !center.every((ordinate) => Number.isFinite(ordinate))
+  ) {
+    throw new Error(
+      'createNativeView: an explicit finite [Easting, Northing] centre is required',
+    );
+  }
+
+  await registerExtendedProjections(config.code);
   const { default: View } = await import('ol/View');
 
-  const config = getProjectionConfig(options.projection);
-  const extent = options.extent ?? config?.extent;
-
   return new View({
-    projection: options.projection,
-    center: options.center ?? (config?.extent
-      ? [
-          (config.extent[0] + config.extent[2]) / 2,
-          (config.extent[1] + config.extent[3]) / 2,
-        ]
-      : [500000, 9840000]),
+    projection: config.code,
+    center,
     zoom: options.zoom ?? 14,
     minZoom: options.minZoom ?? 4,
     maxZoom: options.maxZoom ?? 22,
-    ...(extent ? { extent } : {}),
+    ...(options.extent ? { extent: options.extent } : {}),
   });
 }
 
 /**
- * Convenience function: creates a View in EPSG:21037 (Arc 1960 / UTM 37S).
- *
- * Defaults to a center near the Nairobi cadastral area at zoom 14.
- *
- * @param {number[]}  [center] - Optional [Easting, Northing] center.
- *   Defaults to [500000, 9840000].
- * @param {number}    [zoom]   - Optional zoom level. Defaults to 14.
- * @returns {Promise<import('ol/View').default>} The configured OL View.
- *
- * @example
- *   const view = await createArc1960View();
- *   const view2 = await createArc1960View([512345, 9834567], 16);
+ * Convenience function for an explicitly requested Arc 1960 / UTM zone 37S
+ * view. The centre remains mandatory; this helper supplies no location default.
  */
 export async function createArc1960View(
-  center?: [number, number],
+  center: [number, number],
   zoom?: number,
 ): Promise<import('ol/View').default> {
   return createNativeView({
     projection: SRID_21037,
-    center: center ?? [500_000, 9_840_000],
+    center,
     zoom: zoom ?? 14,
   });
 }
 
 /**
- * Returns metadata about a registered Kenyan projection.
- *
- * @param {string} code - EPSG code, e.g. 'EPSG:21037'.
- * @returns {ProjectionConfig | undefined} Configuration object, or
- *   `undefined` if the code is not recognised.
- *
- * @example
- *   const cfg = getProjectionConfig('EPSG:21037');
- *   // => { code: 'EPSG:21037', name: 'Arc 1960 / UTM zone 37S', ... }
+ * Return metadata from the shared CRS authority, or undefined when the code is
+ * not registered. WGS84 UTM zones are materialised by that authority on demand.
  */
 export function getProjectionConfig(code: string): ProjectionConfig | undefined {
-  const def = ALL_DEFS.find((d) => d.code === code);
-  if (!def) return undefined;
+  const info = describeCrs(code);
+  if (!info) return undefined;
 
-  return {
-    code: def.code,
-    name: def.name,
-    datum: def.datum,
-    zone: def.zone,
-    hemisphere: def.hemisphere,
-    extent: def.extent,
-    proj4def: def.proj4def,
-  };
+  try {
+    const { def } = getRegisteredCrsDefinition(code);
+    return {
+      code: info.code,
+      name: info.name,
+      datum: info.datum,
+      zone: info.zone,
+      hemisphere: info.hemisphere,
+      proj4def: def,
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 /**
- * Switches an existing map to a different projection.
+ * Switch an existing map to a different registered projection.
  *
- * Transforms the current view centre from the source CRS to the target CRS,
- * preserves the zoom level, and replaces the map's view.  The target
- * projection must be one of the registered Kenyan codes.
- *
- * @param {Object}   map              - An OpenLayers Map instance (must expose
- *   `getView()` and `setView()`).
- * @param {string}   targetProjection - EPSG code of the desired projection.
- * @returns {Promise<import('ol/View').default>} The newly created and applied view.
- *
- * @example
- *   await switchMapView(map, 'EPSG:21037');
+ * The current centre is transformed from the actual source CRS to the explicit
+ * target CRS. Zoom and caller-owned view limits are preserved. If the source
+ * view has no centre, switching fails rather than inventing a project location.
  */
 export async function switchMapView(
   map: { getView: () => import('ol/View').default | null; setView: (view: import('ol/View').default) => void },
   targetProjection: string,
 ): Promise<import('ol/View').default> {
-  await registerExtendedProjections();
+  const targetConfig = getProjectionConfig(targetProjection);
+  if (!targetConfig) throw unknownProjectionError(targetProjection);
+  await registerExtendedProjections(targetConfig.code);
 
   const { transform } = await import('ol/proj');
 
@@ -329,34 +197,27 @@ export async function switchMapView(
     throw new Error('switchMapView: current view has no projection');
   }
 
-  // Ensure the target projection is recognised.
-  const targetConfig = getProjectionConfig(targetProjection);
-  if (!targetConfig) {
+  const sourceCenter = currentView.getCenter();
+  if (!sourceCenter) {
     throw new Error(
-      `switchMapView: unknown projection "${targetProjection}". ` +
-        `Expected one of: ${ALL_DEFS.map((d) => d.code).join(', ')}`,
+      'switchMapView: current view has no centre; set an explicit project centre before switching CRS',
     );
   }
 
-  // Transform centre coordinates.
-  const sourceCenter = currentView.getCenter();
-  const targetCenter = sourceCenter
-    ? (transform(sourceCenter, sourceProjection, targetProjection) as [number, number])
-    : undefined;
-
-  // Preserve zoom. Since all Kenyan UTM projections use metres per unit = 1,
-  // the resolution-to-zoom mapping is practically identical.
-  const zoom = currentView.getZoom() ?? 14;
+  const targetCenter = transform(
+    sourceCenter,
+    sourceProjection,
+    targetConfig.code,
+  ) as [number, number];
 
   const newView = await createNativeView({
-    projection: targetProjection,
+    projection: targetConfig.code,
     center: targetCenter,
-    zoom,
+    zoom: currentView.getZoom() ?? 14,
     minZoom: currentView.getMinZoom() ?? 4,
     maxZoom: currentView.getMaxZoom() ?? 22,
   });
 
   map.setView(newView);
-
   return newView;
 }

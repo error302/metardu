@@ -21,10 +21,17 @@ import { subdivide, createRoadReserve } from '@/lib/engine/subdivision'
 import { downloadSubdivisionDXF } from '@/lib/export/subdivisionDXF'
 import { logger } from '@/lib/logger'
 import { createSubdivisionLayer, createSplitLineLayer, createRoadReservePreviewLayer } from '@/lib/map/subdivisionLayer'
-import { SRID_21037 } from '@/lib/map/projectionConstants'
 
 export interface UseSubdivisionOptions {
-  /** Parent parcel vertices (EPSG:21037) */
+  /**
+   * The project's own calculation frame (e.g. `'EPSG:21037'`).
+   *
+   * Contract (MAP-01): every parent vertex and every point picked off the map
+   * is expressed in THIS frame, and every layer is rendered from it. Required
+   * so a project in another zone can never be silently drawn on a Kenyan grid.
+   */
+  epsg: string
+  /** Parent parcel vertices (project frame) */
   parentVertices: Point2D[]
   /** OpenLayers map instance */
   map: Map | null
@@ -33,6 +40,7 @@ export interface UseSubdivisionOptions {
 }
 
 export function useSubdivision({
+  epsg,
   parentVertices,
   map,
   projectName = 'METARDU_Subdivision',
@@ -221,9 +229,9 @@ export function useSubdivision({
     const handleClick = async (evt: import('ol/MapBrowserEvent').default) => {
       const [x, y] = evt.coordinate as [number, number]
 
-      // Convert from EPSG:3857 to EPSG:21037
+      // Convert from EPSG:3857 to the project's own frame
       const { toProjectCrs } = await import('@/lib/map/projection')
-      const [e, n] = await toProjectCrs(x, y, SRID_21037)
+      const [e, n] = await toProjectCrs(x, y, epsg)
 
       const point: Point2D = { easting: e, northing: n }
       splitLinePointsRef.current = [...splitLinePointsRef.current, point]
@@ -252,7 +260,7 @@ export function useSubdivision({
         clickHandlerRef.current = null
       }
     }
-  }, [map, isDrawingSplitLine])
+  }, [map, isDrawingSplitLine, epsg])
 
   // ─── DXF export ──────────────────────────────────────────────────────
 
@@ -275,13 +283,13 @@ export function useSubdivision({
     removeSubdivisionLayerRef.current()
 
     try {
-      const layer = await createSubdivisionLayer(subResult)
+      const layer = await createSubdivisionLayer(subResult, epsg)
       map.addLayer(layer)
       subdivisionLayerRef.current = layer
     } catch (err) {
       logger.error('Failed to create subdivision layer:', { error: err })
     }
-  }, [map])
+  }, [map, epsg])
 
   const removeSplitLineLayer = useCallback(() => {
     if (mapRef.current && splitLineLayerRef.current) {
@@ -302,7 +310,7 @@ export function useSubdivision({
     removeSplitLineLayerRef.current()
 
     try {
-      const layer = await createSplitLineLayer(sLine)
+      const layer = await createSplitLineLayer(sLine, epsg)
       if (layer) {
         map.addLayer(layer)
         splitLineLayerRef.current = layer
@@ -310,7 +318,7 @@ export function useSubdivision({
     } catch (err) {
       logger.error('Failed to create split line layer:', { error: err })
     }
-  }, [map])
+  }, [map, epsg])
 
   const removeRoadReserveLayer = useCallback(() => {
     if (mapRef.current && roadReserveLayerRef.current) {
@@ -324,7 +332,7 @@ export function useSubdivision({
     removeRoadReserveLayerRef.current()
 
     try {
-      const layer = await createRoadReservePreviewLayer(rrInfo)
+      const layer = await createRoadReservePreviewLayer(rrInfo, epsg)
       if (layer) {
         map.addLayer(layer)
         roadReserveLayerRef.current = layer
@@ -332,7 +340,7 @@ export function useSubdivision({
     } catch (err) {
       logger.error('Failed to create road reserve layer:', { error: err })
     }
-  }, [map])
+  }, [map, epsg])
 
   // ─── Center point picking (for radial) ───────────────────────────────
 
@@ -359,7 +367,7 @@ export function useSubdivision({
     const handleMapClick = async (evt: import('ol/MapBrowserEvent').default) => {
       const [x, y] = evt.coordinate as [number, number]
       const { toProjectCrs } = await import('@/lib/map/projection')
-      const [e, n] = await toProjectCrs(x, y, SRID_21037)
+      const [e, n] = await toProjectCrs(x, y, epsg)
 
       const center: Point2D = { easting: e, northing: n }
       updateParams({ center })
@@ -372,7 +380,7 @@ export function useSubdivision({
 
     pickCenterPointHandlerRef.current = handleMapClick
     map.on('click', handleMapClick)
-  }, [map, updateParams])
+  }, [map, epsg, updateParams])
 
   // ─── Road reserve preview ───────────────────────────────────────────
 

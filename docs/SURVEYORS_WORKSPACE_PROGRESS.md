@@ -302,6 +302,110 @@ Branch `feature/collect-merge-2026-12-08` (from `origin/main` `569589c6…`).
   "issue with recorded exception" workflow would be a separate decision with
   its own audit trail.
 
+## Declared project CRS threading — MAP-01 (2026-12-09, source implemented and verified, not promoted)
+
+Branch `feature/collect-merge-2026-12-08`, on top of the SW-006 commit.
+
+### Measured before changing anything
+
+- `traverseLayer.ts` transformed every leg from hard-coded `SRID_21037`
+  (4 sites) and its options argument was optional.
+- `subdivisionLayer.ts` transformed lot/road/split geometry from the same
+  remembered Kenyan grid via private helpers with the SRID baked in.
+- `useSubdivision.ts` converted map picks with `toProjectCrs(x, y, SRID_21037)`
+  (2 sites) and called the layer factories with no frame at all.
+- `nativeProjectionView.ts` carried a private Kenya-only registry (Arc 1960
+  zones 35/36/37S + WGS84 35/36S/36/37N) and silently centred omitted views
+  near Nairobi (`[500000, 9840000]`).
+- `surveyData.ts` and `apiSchemas.ts` both defaulted `srid` to literal
+  `21037` (`z.literal(21037).prefault(21037)`) and range-checked coordinates
+  against a Kenya bounding box; `CreateTraverseObservationSchema` reused the
+  same Kenya bounds for opening/closing coordinates.
+- `PushToTraverse.tsx` initialised its target-CRS state to `SRID_21037`,
+  overriding the library's per-beacon zone detection.
+- Caller audit: none of `createTraverseLayer`, the subdivision layer
+  factories, `useSubdivision`/`SubdivisionPanel`, `nativeProjectionView`, or
+  either coordinate schema has a production caller today (tests only), so
+  making the frame a required argument breaks no live surface — but every
+  future caller is now forced to state it. Already-explicit files
+  (`annotations.ts`, `turfHelpers.ts`, `useVertexEditing.ts`,
+  `MapReactContext.tsx`, `useMapInteractions.ts`, `SurveyMap.tsx`,
+  `projection.ts`, `projectCrs.ts`) needed no change.
+
+### Implemented
+
+- Required frame, no defaults anywhere: `createTraverseLayer(legs, { epsg, … })`
+  with the options argument now mandatory; `createSubdivisionLayer(result, epsg)`,
+  `createSplitLineLayer(splitLine, epsg)`,
+  `createRoadReservePreviewLayer(roadReserve, epsg)`;
+  `useSubdivision({ epsg, … })` (threaded to both `toProjectCrs` picks and all
+  three layer factories, and into the affected `useCallback` deps);
+  `SubdivisionPanel` gained a required `epsg` prop passed straight to the hook.
+- `nativeProjectionView.ts` rewritten around the CRS authority: metadata and
+  proj4 definitions come from `describeCrs`/`getRegisteredCrsDefinition`, the
+  private Kenya registry and invented extents are gone, `registerExtendedProjections`
+  registers exactly one declared projection, `createNativeView` requires an
+  explicit finite centre, `createArc1960View` no longer supplies a Nairobi
+  centre, and `switchMapView` fails when the source view has no centre instead
+  of inventing a location. EPSG:21035 is no longer silently available — the
+  authority does not register it, so it reports undefined until registered
+  explicitly with verified parameters.
+- New shared `src/lib/validation/projectedCoordinate.ts`: numeric SRID is
+  required (no prefault), `assertProjectedCrs` rejects unregistered,
+  display-only (3857) and geographic (4326) frames, and
+  `validateCoordinateRange` checks the coordinate in its declared CRS.
+  Used by `surveyData.CoordinateSchema`, `apiSchemas.CoordinateSchema`,
+  `ComputeTraverseSchema` (new required `srid`), and
+  `CreateTraverseObservationSchema` (new required `srid`; opening validated
+  always, closing validated when both halves are present, half a closing
+  coordinate is an explicit error). The Kenya bounding boxes are deleted.
+- `PushToTraverse.tsx`: target CRS state now defaults to the explicit
+  "auto-detect zone from each beacon" choice; a fixed Arc 1960 zone is only
+  used when the surveyor selects it.
+- Tests: traverse tests pass a non-Kenya CRS (`EPSG:32736`) and assert every
+  transform receives it; `nativeProjectionView` tests rewritten for the
+  authority contract (non-Kenya zone 32610 resolves, 21035/99999/empty do
+  not, missing/non-finite centre rejected, switch transforms from the actual
+  source CRS); `surveyData`/`api-integration` tests now require the SRID,
+  accept coordinates outside the old Kenya bbox inside their declared CRS,
+  and reject unregistered/display-only/geographic SRIDs and out-of-domain
+  coordinates; `projectionCrsDefaults.test.ts` gained MAP-01 source-contract
+  guards for all of the above.
+- Incidental repair (pre-existing on the clean SW-006 baseline, reproduced
+  with this slice stashed): `npm run typecheck:tests` failed on
+  `tests/export-readiness-gates.test.ts` (stale handler-context shape) and
+  `tests/project-export-declaration.test.ts` (untyped spread). Fixed with the
+  patterns sibling suites already use (`as never` context cast, typed mock
+  args); runtime behaviour unchanged, both suites still pass.
+
+### Verified
+
+- `npx jest` focused MAP-01 sweep (traverseLayer, nativeProjectionView,
+  projectionCrsDefaults, surveyData, api-integration): 5 suites, 107/107.
+- `npx jest src/lib/validation src/lib/map src/lib/spatial
+  tests/api-integration.test.ts tests/declared-utm-api.test.ts`:
+  34 suites, 650/650.
+- `npx jest src/lib/map/__tests__/projectionCrsDefaults.test.ts src/lib/field`
+  (after the PushToTraverse change): 23 suites, 186/186.
+- Repaired SW-006 suites (`tests/export-readiness-gates.test.ts`,
+  `tests/project-export-declaration.test.ts`): 21/21.
+- `npm run typecheck` (app, tests, tools) clean; `npm run lint` clean
+  (3,613 files, 0 errors, 0 warnings, 0 a11y).
+
+### Not verified / still open
+
+- No production caller renders `SubdivisionPanel`, `createTraverseLayer` or
+  `nativeProjectionView` today, so there is no browser proof for this slice;
+  the threading is proven by unit tests (mocked transforms asserting the
+  declared CRS argument) and source-contract guards.
+- `annotations.ts` still names its input `stations21037`; the value is
+  required-explicit alongside `epsg`, so this is a naming debt, not a silent
+  default. Renaming is left for the MAP-02/03 editing-tools work to avoid
+  churn across its callers in the same commit.
+- No promotion: needs the normal fresh backup pair, recovery rehearsal,
+  candidate build, migration compatibility review, preflight and
+  post-promotion `docker:verify`. This slice adds no migration.
+
 ## Verified Phase 0 promotion receipt (2026-12-07)
 
 - The broad-merge lint-gate correction was committed as `cf5bdfe7`. For more

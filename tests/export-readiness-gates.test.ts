@@ -100,7 +100,10 @@ beforeEach(() => {
 test('the IFC export refuses to produce a file while the evidence is incomplete', async () => {
   mockLoadReadiness.mockResolvedValue(blockedReadiness)
   const request = new NextRequest(`http://localhost/api/project/${projectId}/export/ifc?format=ifc4`)
-  const response = await IFC_GET(request, { params: { id: projectId }, userId: ownerId })
+  // apiHandler is mocked as identity, so the handler receives this context
+  // directly; `as never` bridges the Next promised-params type (see
+  // civil-surface-export-api.test.ts for the same pattern).
+  const response = await IFC_GET(request, { params: { id: projectId }, userId: ownerId } as never)
   expect(response.status).toBe(409)
   const body = await response.json() as { code: string; blockers: Array<{ id: string }> }
   expect(body.code).toBe('EXPORT_NOT_READY')
@@ -109,7 +112,7 @@ test('the IFC export refuses to produce a file while the evidence is incomplete'
 
 test('the IFC export issues the file once every gate has a current successful result', async () => {
   const request = new NextRequest(`http://localhost/api/project/${projectId}/export/ifc?format=ifc4`)
-  const response = await IFC_GET(request, { params: { id: projectId }, userId: ownerId })
+  const response = await IFC_GET(request, { params: { id: projectId }, userId: ownerId } as never)
   expect(response.status).toBe(200)
   expect(response.headers.get('content-type')).toBe('application/x-step')
   expect(mockLoadReadiness).toHaveBeenCalledWith(projectId, { crsDeclared: true })

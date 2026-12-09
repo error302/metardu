@@ -67,3 +67,73 @@ describe('measurement uses the authority path (plan F1)', () => {
     expect(src).toMatch(/crs:\s*string\s*\|\s*null/);
   });
 });
+
+describe('MAP-01: the declared project CRS reaches every operation', () => {
+  test('traverseLayer.ts: no remembered SRID_21037; epsg is a required option', () => {
+    const src = read('src/lib/map/traverseLayer.ts');
+    expect(src).not.toMatch(/SRID_21037/);
+    expect(src).toMatch(/epsg:\s*string;/);
+    expect(src).not.toMatch(/epsg\s*=\s*'EPSG/);
+    expect(src).not.toMatch(/options\?:/);
+    expect(src).toMatch(/to3857\([^)]*,\s*epsg\)/);
+  });
+
+  test('subdivisionLayer.ts: no remembered SRID_21037; factories take a required epsg', () => {
+    const src = read('src/lib/map/subdivisionLayer.ts');
+    expect(src).not.toMatch(/SRID_21037/);
+    expect(src).toMatch(/createSubdivisionLayer\(\s*\n?\s*result: SubdivisionResult,\s*\n?\s*epsg: string/);
+    expect(src).toMatch(/createSplitLineLayer\(\s*\n?\s*splitLine: SplitLine \| null,\s*\n?\s*epsg: string/);
+    expect(src).toMatch(/createRoadReservePreviewLayer\(\s*\n?\s*roadReserve: RoadReserveInfo,\s*\n?\s*epsg: string/);
+    expect(src).not.toMatch(/epsg\s*=\s*'EPSG/);
+  });
+
+  test('useSubdivision.ts: epsg is required and threaded to transforms and layers', () => {
+    const src = read('src/hooks/useSubdivision.ts');
+    expect(src).not.toMatch(/SRID_21037/);
+    expect(src).toMatch(/epsg:\s*string/);
+    expect(src).not.toMatch(/epsg\s*=\s*'EPSG/);
+    expect(src).toMatch(/toProjectCrs\(x,\s*y,\s*epsg\)/);
+    expect(src).toMatch(/createSubdivisionLayer\(subResult,\s*epsg\)/);
+    expect(src).toMatch(/createSplitLineLayer\(sLine,\s*epsg\)/);
+    expect(src).toMatch(/createRoadReservePreviewLayer\(rrInfo,\s*epsg\)/);
+  });
+
+  test('SubdivisionPanel.tsx: epsg prop is required, has no default, and reaches the hook', () => {
+    const src = read('src/components/subdivision/SubdivisionPanel.tsx');
+    expect(src).toMatch(/epsg:\s*string/);
+    expect(src).not.toMatch(/epsg\s*=\s*'EPSG/);
+    expect(src).not.toMatch(/epsg\s*=\s*SRID/);
+    expect(src).toMatch(/useSubdivision\(\{\s*\n?\s*epsg,/);
+  });
+
+  test('nativeProjectionView.ts: authority-backed, no private Kenya registry, no fallback centre', () => {
+    const src = read('src/lib/map/nativeProjectionView.ts');
+    expect(src).not.toMatch(/ALL_DEFS/);
+    expect(src).not.toMatch(/KENYA_EXTENT/);
+    expect(src).not.toMatch(/\[500_?000,\s*9_?840_?000\]/);
+    expect(src).not.toMatch(/9840000/);
+    expect(src).toMatch(/describeCrs/);
+    expect(src).toMatch(/getRegisteredCrsDefinition/);
+    expect(src).toMatch(/center:\s*\[number,\s*number\];/);
+  });
+
+  test('PushToTraverse.tsx: no fixed zone in component state; detection is the explicit empty choice', () => {
+    const src = read('src/components/field/PushToTraverse.tsx');
+    expect(src).not.toMatch(/useState<[^>]*>\(SRID_21037\)/);
+    expect(src).toMatch(/Auto-detect zone from each beacon/);
+  });
+
+  test('surveyData.ts + apiSchemas.ts: no literal-SRID default, no Kenya bbox validation', () => {
+    const survey = read('src/lib/validation/surveyData.ts');
+    const api = read('src/lib/validation/apiSchemas.ts');
+    const shared = read('src/lib/validation/projectedCoordinate.ts');
+    for (const src of [survey, api]) {
+      expect(src).not.toMatch(/z\.literal\(21037\)/);
+      expect(src).not.toMatch(/prefault\(21037\)/);
+      expect(src).not.toMatch(/KENYA_EASTING|KENYA_NORTHING/);
+    }
+    expect(shared).toMatch(/assertProjectedCrs/);
+    expect(shared).toMatch(/validateCoordinateRange/);
+    expect(shared).not.toMatch(/prefault/);
+  });
+});

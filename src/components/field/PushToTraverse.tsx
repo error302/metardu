@@ -12,7 +12,9 @@ interface Props {
 
 export default function PushToTraverse({ beacons }: Props) {
   const router = useRouter();
-  const [crs, setCRS] = useState<typeof SRID_21036 | typeof SRID_21037>(SRID_21037);
+  // No silent zone default (MAP-01): '' means "detect the Arc 1960 zone from
+  // each beacon's longitude"; a zone is only forced when the surveyor picks it.
+  const [crs, setCRS] = useState<typeof SRID_21036 | typeof SRID_21037 | ''>('');
   const [error, setError] = useState<string | null>(null);
 
   if (beacons.length < 2) {
@@ -26,7 +28,9 @@ export default function PushToTraverse({ beacons }: Props) {
 
   function handlePush() {
     try {
-      const stations = beaconsToTraverseStations(beacons, crs);
+      const stations = crs === ''
+        ? beaconsToTraverseStations(beacons)
+        : beaconsToTraverseStations(beacons, crs);
       const url = buildTraverseURL(stations);
       router.push(url);
     } catch (err) {
@@ -41,8 +45,9 @@ export default function PushToTraverse({ beacons }: Props) {
         <label className="text-xs text-gray-400 block mb-1" htmlFor="target-coordinate-system">Target coordinate system</label>
         <select
            id="target-coordinate-system" value={crs}
-          onChange={e => setCRS(e.target.value as typeof SRID_21036 | typeof SRID_21037)}
+          onChange={e => setCRS(e.target.value as typeof SRID_21036 | typeof SRID_21037 | '')}
           className="bg-gray-700 text-sm px-3 py-1.5 rounded border border-gray-600 text-white w-full">
+          <option value="">Auto-detect zone from each beacon (Arc 1960)</option>
           <option value="EPSG:21037">Arc 1960 / UTM Zone 37S (East Kenya — Nairobi, Coast, Eastern)</option>
           <option value="EPSG:21036">Arc 1960 / UTM Zone 36S (West Kenya — Rift Valley, Nyanza, Western)</option>
         </select>

@@ -1,10 +1,11 @@
 /**
- * Tests for surveyData — Kenya-specific coordinate and project validation.
+ * Tests for surveyData — declared-CRS coordinate and project validation.
  *
  * Critical invariants tested:
- *   - Kenya bounding box (Arc 1960 / UTM 37S)
+ *   - Coordinates are validated in their explicitly declared projected CRS
+ *     through the CRS authority — never against a remembered country bbox
+ *   - SRID is required; there is no silent 21037 default (MAP-01)
  *   - Levelling closure tolerance uses 10√K (RDM 1.1), not 12√K
- *   - Coordinate SRID is always 21037 (Kenya default)
  */
 
 import {
@@ -21,17 +22,60 @@ describe('CoordinateSchema', () => {
     point_id: 'PT001',
     easting: 500000,
     northing: 9800000,
+    srid: 21037,
   }
 
-  it('accepts a coordinate inside Kenya bounds', () => {
+  it('accepts a coordinate inside its declared CRS domain', () => {
     const result = CoordinateSchema.safeParse(validCoord)
     expect(result.success).toBe(true)
   })
 
-  it('defaults the SRID to 21037 (Kenya Arc 1960 UTM 37S)', () => {
+  it('keeps the explicitly declared SRID and never invents one', () => {
     const result = CoordinateSchema.safeParse(validCoord)
     if (!result.success) throw new Error('should have parsed')
     expect(result.data.srid).toBe(21037)
+  })
+
+  it('rejects a coordinate with no SRID — there is no silent 21037 default', () => {
+    const result = CoordinateSchema.safeParse({
+      point_id: 'PT001',
+      easting: 500000,
+      northing: 9800000,
+    })
+    expect(result.success).toBe(false)
+    if (!result.success) {
+      expect(result.error.issues.some((issue) => issue.path.join('.') === 'srid')).toBe(true)
+    }
+  })
+
+  it('accepts the same grid values in a different declared projected CRS', () => {
+    // 500000 / 9800000 is ordinary southern-hemisphere UTM in zone 36S too;
+    // the schema must validate against the declared frame, not Kenya.
+    const result = CoordinateSchema.safeParse({ ...validCoord, srid: 32736 })
+    expect(result.success).toBe(true)
+    if (result.success) expect(result.data.srid).toBe(32736)
+  })
+
+  it('accepts a northing outside the old Kenya bbox when it fits the declared CRS', () => {
+    // 9,000,000 m is below the retired Kenya minimum (9,140,000) but is a
+    // valid southern-zone UTM northing. The country bbox must not return.
+    const result = CoordinateSchema.safeParse({ ...validCoord, northing: 9000000 })
+    expect(result.success).toBe(true)
+  })
+
+  it('rejects an unregistered SRID', () => {
+    const result = CoordinateSchema.safeParse({ ...validCoord, srid: 99999 })
+    expect(result.success).toBe(false)
+  })
+
+  it('rejects the display-only CRS EPSG:3857 for survey coordinates', () => {
+    const result = CoordinateSchema.safeParse({ ...validCoord, srid: 3857 })
+    expect(result.success).toBe(false)
+  })
+
+  it('rejects the geographic CRS EPSG:4326 for projected coordinates', () => {
+    const result = CoordinateSchema.safeParse({ ...validCoord, srid: 4326 })
+    expect(result.success).toBe(false)
   })
 
   it('accepts an optional elevation between -100 and 6000', () => {
@@ -39,33 +83,34 @@ describe('CoordinateSchema', () => {
     expect(result.success).toBe(true)
   })
 
-  it('rejects an elevation above 6000m (Mount Kenya is 5199m)', () => {
+  it('rejects an elevation above 6000m', () => {
     const result = CoordinateSchema.safeParse({ ...validCoord, elevation: 7000 })
     expect(result.success).toBe(false)
   })
 
-  it('rejects an easting below the Kenya minimum (166000)', () => {
-    const result = CoordinateSchema.safeParse({ ...validCoord, easting: 100000 })
+  it('rejects an easting below the UTM domain (degrees loaded as metres)', () => {
+    const result = CoordinateSchema.safeParse({ ...validCoord, easting: 100 })
     expect(result.success).toBe(false)
+    if (!result.success) {
+      expect(result.error.issues.some((issue) => issue.path.join('.') === 'easting')).toBe(true)
+    }
   })
 
-  it('rejects an easting above the Kenya maximum (1066000)', () => {
+  it('rejects an easting above the UTM domain (1,000,000 m)', () => {
     const result = CoordinateSchema.safeParse({ ...validCoord, easting: 1100000 })
     expect(result.success).toBe(false)
   })
 
-  it('rejects a northing below the Kenya minimum (9140000)', () => {
-    const result = CoordinateSchema.safeParse({ ...validCoord, northing: 9000000 })
-    expect(result.success).toBe(false)
-  })
-
-  it('rejects a northing above the Kenya maximum (10200000)', () => {
+  it('rejects a northing above the southern-zone domain (10,000,000 m)', () => {
     const result = CoordinateSchema.safeParse({ ...validCoord, northing: 11000000 })
     expect(result.success).toBe(false)
+    if (!result.success) {
+      expect(result.error.issues.some((issue) => issue.path.join('.') === 'northing')).toBe(true)
+    }
   })
 
   it('rejects a missing point_id', () => {
-    const result = CoordinateSchema.safeParse({ easting: 500000, northing: 9800000 })
+    const result = CoordinateSchema.safeParse({ easting: 500000, northing: 9800000, srid: 21037 })
     expect(result.success).toBe(false)
   })
 
@@ -76,11 +121,12 @@ describe('CoordinateSchema', () => {
 })
 
 describe('validateCoordinates (convenience wrapper)', () => {
-  it('returns success=true for valid input', () => {
+  it('returns success=true for valid input in the declared CRS', () => {
     const result = validateCoordinates({
       point_id: 'BM1',
       easting: 600000,
       northing: 9900000,
+      srid: 32736,
     })
     expect(result.success).toBe(true)
   })
@@ -88,7 +134,17 @@ describe('validateCoordinates (convenience wrapper)', () => {
   it('returns success=false for invalid input', () => {
     const result = validateCoordinates({
       point_id: 'BM1',
-      easting: 100, // below Kenya bounds
+      easting: 100, // below the UTM easting domain
+      northing: 9900000,
+      srid: 21037,
+    })
+    expect(result.success).toBe(false)
+  })
+
+  it('returns success=false when the CRS is not declared', () => {
+    const result = validateCoordinates({
+      point_id: 'BM1',
+      easting: 600000,
       northing: 9900000,
     })
     expect(result.success).toBe(false)

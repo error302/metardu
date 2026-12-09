@@ -13,7 +13,7 @@ jest.mock('@/lib/db', () => ({ db: { query: (...args: [string, unknown[]?]) => m
 jest.mock('@/lib/auth/ownership', () => ({ requireProjectOwnership: jest.fn().mockResolvedValue({ ok: true }) }))
 jest.mock('@/lib/deliverables/deliverableRegister', () => ({ registerDeliverable: (input: unknown) => mockRegister(input) }))
 jest.mock('@/lib/workflows/exportReadinessLoader', () => ({
-  loadExportReadiness: (...args: unknown[]) => mockLoadReadiness(...args),
+  loadExportReadiness: (...args: [string, { crsDeclared: boolean }]) => mockLoadReadiness(...args),
 }))
 import { GET } from '@/app/api/project/[id]/export/route'
 

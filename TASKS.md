@@ -829,6 +829,78 @@ Branch `feature/collect-merge-2026-12-08` (from `origin/main` `569589c6…`).
       need a recorded, explicit "issue with exception" workflow, which would
       be a new decision with its own audit trail.
 
+## Declared project CRS threading (MAP-01) — 2026-12-09 (implemented and verified in source, not promoted)
+
+On `feature/collect-merge-2026-12-08`, on top of the SW-006 commit. Full
+narrative in `docs/SURVEYORS_WORKSPACE_PROGRESS.md` ("Declared project CRS
+threading — MAP-01").
+
+### Measured before changing anything
+
+- [x] `traverseLayer.ts`: every leg transformed from hard-coded `SRID_21037`
+      (4 sites); options argument optional.
+- [x] `subdivisionLayer.ts`: lot/road/split geometry transformed from the same
+      remembered Kenyan grid via private helpers with the SRID baked in.
+- [x] `useSubdivision.ts`: map picks converted with
+      `toProjectCrs(x, y, SRID_21037)` (2 sites); layer factories called with
+      no frame.
+- [x] `nativeProjectionView.ts`: private Kenya-only registry, invented
+      extents, silent Nairobi `[500000, 9840000]` fallback centre.
+- [x] `surveyData.ts` + `apiSchemas.ts`: `srid` defaulted to literal `21037`,
+      coordinates range-checked against a Kenya bounding box (also in
+      `CreateTraverseObservationSchema`).
+- [x] `PushToTraverse.tsx`: target-CRS state initialised to `SRID_21037`.
+- [x] Caller audit: none of the changed APIs has a production caller today
+      (tests only), so a required frame breaks no live surface.
+
+### Implemented
+
+- [x] Required `epsg` with no default: `createTraverseLayer(legs, { epsg, … })`
+      (options now mandatory), the three subdivision layer factories,
+      `useSubdivision({ epsg, … })` (threaded to both pick conversions, all
+      three factories, and callback deps), and a required `SubdivisionPanel`
+      `epsg` prop.
+- [x] `nativeProjectionView.ts` rewritten on the CRS authority
+      (`describeCrs`/`getRegisteredCrsDefinition`): no private registry, no
+      invented extents, explicit finite centre required, `switchMapView`
+      fails without a source centre. EPSG:21035 now reports unregistered
+      until explicitly registered with verified parameters.
+- [x] New `src/lib/validation/projectedCoordinate.ts` shared by
+      `surveyData`, `apiSchemas` (`CoordinateSchema`, `ComputeTraverseSchema`,
+      `CreateTraverseObservationSchema`): SRID required, projected-CRS gate
+      (rejects unregistered/3857/4326), declared-CRS range validation.
+      Kenya bounding boxes deleted.
+- [x] `PushToTraverse.tsx` defaults to explicit per-beacon zone detection;
+      a fixed zone applies only when selected.
+- [x] Tests rewritten/added: non-Kenya CRS threading asserted in traverse
+      tests, authority contract in nativeProjectionView tests, declared-CRS
+      accept/reject cases in surveyData + api-integration, MAP-01
+      source-contract guards in `projectionCrsDefaults.test.ts`.
+- [x] Incidental repair of pre-existing `typecheck:tests` failures in the
+      SW-006 route tests (reproduced on the clean baseline): established
+      `as never` context cast + typed mock args; suites pass unchanged.
+
+### Verified
+
+- [x] Focused MAP-01 sweep: 5 suites, 107/107.
+- [x] `src/lib/validation src/lib/map src/lib/spatial` + api-integration +
+      declared-utm-api: 34 suites, 650/650.
+- [x] `projectionCrsDefaults` + `src/lib/field`: 23 suites, 186/186.
+- [x] Repaired SW-006 suites: 21/21.
+- [x] `npm run typecheck` (app + tests + tools) clean; `npm run lint` clean
+      (3,613 files, 0 errors, 0 warnings, 0 a11y).
+
+### Implemented but unverified / blocked
+
+- [ ] No production caller renders the changed components today, so browser
+      proof is not claimed; threading is proven by unit tests and
+      source-contract guards.
+- [ ] `annotations.ts` input name `stations21037` is a naming debt (the
+      `epsg` beside it is required); rename belongs with MAP-02/03.
+- [ ] Promotion requires the normal fresh backup pair, recovery rehearsal,
+      candidate build, migration compatibility review, preflight and
+      post-promotion `docker:verify`. No migration in this slice.
+
 ### Remaining program order
 
 Resume the master directive after the promotion decision: MAP-01–04 and the

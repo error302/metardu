@@ -9,6 +9,9 @@
 import { createTraverseLayer } from '../traverseLayer'
 
 import { defined } from '@/test-utils/defined'
+import { to3857 } from '@/lib/map/projection'
+
+const PROJECT_CRS = 'EPSG:32736'
 
 // ---------------------------------------------------------------------------
 // Mock @/lib/map/projection — to3857 returns identity (pass-through)
@@ -138,7 +141,7 @@ interface MockFeatureLike {
 
 describe('createTraverseLayer', () => {
   it('returns a VectorLayer instance', async () => {
-    const layer = await createTraverseLayer([])
+    const layer = await createTraverseLayer([], { epsg: PROJECT_CRS })
     const mockLayer = layer as unknown as { opts: { source: unknown } }
     expect(layer).toBeDefined()
     expect(mockLayer.opts).toBeDefined()
@@ -146,7 +149,7 @@ describe('createTraverseLayer', () => {
   })
 
   it('with empty legs returns a layer with no features', async () => {
-    const layer = await createTraverseLayer([])
+    const layer = await createTraverseLayer([], { epsg: PROJECT_CRS })
     const source = defined(layer.getSource())
     expect(source.getFeatures().length).toBe(0)
   })
@@ -164,7 +167,7 @@ describe('createTraverseLayer', () => {
       },
     ]
 
-    const layer = await createTraverseLayer(legs)
+    const layer = await createTraverseLayer(legs, { epsg: PROJECT_CRS })
     const source = defined(layer.getSource())
     const features = source.getFeatures()
     // 1 leg line + 1 arrow + 1 distance label + 2 station labels = 5
@@ -191,7 +194,7 @@ describe('createTraverseLayer', () => {
       },
     ]
 
-    const layer = await createTraverseLayer(legs)
+    const layer = await createTraverseLayer(legs, { epsg: PROJECT_CRS })
     const features = defined(layer.getSource()).getFeatures()
     // 2 legs × 3 features each (line, arrow, distance) + 3 unique stations = 9
     expect(features.length).toBe(9)
@@ -217,7 +220,7 @@ describe('createTraverseLayer', () => {
       },
     ]
 
-    const layer = await createTraverseLayer(legs)
+    const layer = await createTraverseLayer(legs, { epsg: PROJECT_CRS })
     const features = defined(layer.getSource()).getFeatures()
     // 2 legs × 3 + 2 unique stations = 8
     expect(features.length).toBe(8)
@@ -235,7 +238,7 @@ describe('createTraverseLayer', () => {
       },
     ]
 
-    const layer = await createTraverseLayer(legs)
+    const layer = await createTraverseLayer(legs, { epsg: PROJECT_CRS })
     const features = defined(layer.getSource()).getFeatures()
 
     // First feature is the leg line
@@ -261,7 +264,7 @@ describe('createTraverseLayer', () => {
 
     const layer = await createTraverseLayer(
       legs,
-      { misclosureWarningThreshold: 15, misclosureErrorThreshold: 30 },
+      { epsg: PROJECT_CRS, misclosureWarningThreshold: 15, misclosureErrorThreshold: 30 },
     )
     const features = defined(layer.getSource()).getFeatures()
     const lineFeature = features[0] as unknown as MockFeatureLike
@@ -285,7 +288,7 @@ describe('createTraverseLayer', () => {
 
     const layer = await createTraverseLayer(
       legs,
-      { misclosureWarningThreshold: 15, misclosureErrorThreshold: 30 },
+      { epsg: PROJECT_CRS, misclosureWarningThreshold: 15, misclosureErrorThreshold: 30 },
     )
     const features = defined(layer.getSource()).getFeatures()
     const lineFeature = features[0] as unknown as MockFeatureLike
@@ -311,7 +314,7 @@ describe('createTraverseLayer', () => {
       },
     ]
 
-    const layer = await createTraverseLayer(legs, { showDistances: false })
+    const layer = await createTraverseLayer(legs, { epsg: PROJECT_CRS, showDistances: false })
     const features = defined(layer.getSource()).getFeatures()
     // 1 leg line + 1 arrow + 2 station labels = 4 (no distance label)
     expect(features.length).toBe(4)
@@ -330,7 +333,38 @@ describe('createTraverseLayer', () => {
     ]
 
     // Should not throw with custom arrow size
-    const layer = await createTraverseLayer(legs, { arrowSize: 12 })
+    const layer = await createTraverseLayer(legs, { epsg: PROJECT_CRS, arrowSize: 12 })
     expect(layer).toBeDefined()
+  })
+
+  it('transforms every coordinate from the declared project CRS, never a remembered grid', async () => {
+    const mockTo3857 = to3857 as jest.MockedFunction<typeof to3857>
+    mockTo3857.mockClear()
+    const legs = [
+      {
+        fromStation: 'A',
+        toStation: 'B',
+        fromE: 100,
+        fromN: 200,
+        toE: 200,
+        toN: 200,
+      },
+      {
+        fromStation: 'B',
+        toStation: 'A',
+        fromE: 200,
+        fromN: 200,
+        toE: 100,
+        toN: 200,
+      },
+    ]
+
+    await createTraverseLayer(legs, { epsg: PROJECT_CRS })
+
+    // 3 transforms per leg (from/to/midpoint) + 2 unique station labels.
+    expect(mockTo3857).toHaveBeenCalledTimes(8)
+    for (const call of mockTo3857.mock.calls) {
+      expect(call[2]).toBe(PROJECT_CRS)
+    }
   })
 })
