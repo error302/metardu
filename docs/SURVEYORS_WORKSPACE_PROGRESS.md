@@ -652,6 +652,63 @@ Branch `feature/collect-merge-2026-12-08`, on top of the SW-002 commit.
   migration compatibility review, preflight and post-promotion
   `docker:verify`. No migration in this slice.
 
+## Project-scoped workflow review pages — SW-004 (2026-12-10, source implemented and verified, not promoted)
+
+Branch `feature/collect-merge-2026-12-08`, on top of the SW-003 commit.
+
+### Measured before changing anything
+
+- The topographic page was already converted by earlier work: signed-in
+  gate, `ProjectPicker` project selection, saved-reference display, and
+  device review notes scoped by account + project + reference hash, with
+  explicit wording that notes do not establish computed results or
+  approval. No `metardu_topo_pipeline` key remains in use.
+- The engineering page still contradicted SW-004: it read/wrote the generic
+  unscoped localStorage key `metardu_road_pipeline`, let anyone tick steps
+  done with no account or project chosen, presented the tick count as
+  pipeline completion (“X of 6 steps complete”, progress %), and stored a
+  `projectId` it never selected or used. A tick on a shared device followed
+  the browser, not a project.
+
+### Implemented
+
+- `engineering-workflow/page.tsx` rewritten on the topographic pattern:
+  session gate with sign-in prompt (`next=/engineering-workflow`), project
+  selection via `ProjectPicker`, saved project reference loaded from the
+  project context endpoint (with retry on failure), and the workspace link /
+  Change project affordance. The URL is preserved as the entry point.
+- Checklist state is now device review notes under
+  `metardu:road-review:v1:{userId}:{projectId}:{referenceHash}` (Zod-checked
+  on read, invalid saved data reported and kept). Copy throughout now says
+  notes checked on this device, with the explicit disclaimer that notes do
+  not establish computed results, field verification or approval. Tool links
+  are labelled standalone tools whose source data is reviewed inside the
+  tool; no fake project parameter is attached.
+- The old generic key is deliberately not migrated: it was unscoped manual
+  ticks, and attributing them to a chosen project/account would fabricate
+  provenance. Reset now clears only the scoped notes.
+- New `page.test.tsx`: project required before notes, scoped-key recording
+  (and absence of the legacy key), restoration of scoped notes, and the
+  unauthenticated sign-in state.
+
+### Verified
+
+- `npx jest src/app/engineering-workflow src/app/topographic-workflow`:
+  2 suites, 14/14.
+- `npm run typecheck:app` + `typecheck:tests` clean; changed files lint
+  clean after typing the session mock; full `npm run lint` clean
+  (3,617 files, 0/0).
+
+### Not verified / still open
+
+- Road tool pages remain standalone tools: they do not yet consume the
+  selected project automatically. The page now scopes review notes and
+  labels that boundary honestly; wiring project context into every road
+  tool is separate work.
+- No promotion: normal backup pair, recovery rehearsal, candidate build,
+  migration compatibility review, preflight and post-promotion
+  `docker:verify`. No migration in this slice.
+
 ## Verified Phase 0 promotion receipt (2026-12-07)
 
 - The broad-merge lint-gate correction was committed as `cf5bdfe7`. For more

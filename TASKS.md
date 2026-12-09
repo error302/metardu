@@ -1066,6 +1066,45 @@ supported-mode reconciliation — SW-003").
 - [ ] Promotion requires the normal backup pair, rehearsal, candidate
       build, migration review, preflight and `docker:verify`. No migration.
 
+## Project-scoped workflow review pages (SW-004) — 2026-12-10 (implemented and verified in source, not promoted)
+
+On `feature/collect-merge-2026-12-08`, on top of SW-003. Full narrative in
+`docs/SURVEYORS_WORKSPACE_PROGRESS.md` ("Project-scoped workflow review
+pages — SW-004").
+
+### Measured before changing anything
+
+- [x] Topographic page already follows the required pattern (auth, project
+      picker, account+project+reference-scoped notes labelled as notes).
+- [x] Engineering page still used generic `metardu_road_pipeline`, manual
+      done-ticks with no account/project, and presented ticks as pipeline
+      completion %.
+
+### Implemented
+
+- [x] Engineering page rebuilt on the topographic pattern: sign-in gate,
+      `ProjectPicker`, saved-reference loading with retry, workspace link.
+- [x] Notes scoped by `userId + projectId + referenceHash`, Zod-validated on
+      read; copy states notes never establish computed results/approval.
+- [x] Legacy generic key intentionally not migrated (unscoped ticks have no
+      trustworthy provenance); tools labelled standalone, links unchanged.
+- [x] New page tests: project-required, scoped-key recording, restoration,
+      unauthenticated state.
+
+### Verified
+
+- [x] `src/app/engineering-workflow src/app/topographic-workflow`:
+      2 suites, 14/14.
+- [x] `typecheck:app` + `typecheck:tests` clean; full lint clean
+      (3,617 files, 0/0).
+
+### Implemented but unverified / blocked
+
+- [ ] Road tools remain standalone (no automatic project context); page now
+      scopes notes and labels the boundary instead of implying integration.
+- [ ] Promotion requires the normal backup pair, rehearsal, candidate
+      build, migration review, preflight and `docker:verify`. No migration.
+
 ### Remaining program order
 
 Resume the master directive after the promotion decision: MAP-01–04 and the
