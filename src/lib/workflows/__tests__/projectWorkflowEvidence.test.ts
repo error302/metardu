@@ -34,6 +34,7 @@ function fakeQuery(options: {
   qualityRows?: Array<Record<string, unknown>>
   outcomeRows?: Array<Record<string, unknown>>
   failQuality?: boolean
+  failFieldbookCount?: boolean
   counts?: Record<string, number>
 } = {}): { query: WorkflowQuery; calls: Array<{ text: string; params?: unknown[] }> } {
   const calls: Array<{ text: string; params?: unknown[] }> = []
@@ -51,7 +52,10 @@ function fakeQuery(options: {
       return { rows: (options.project === null ? [] : [options.project ?? projectRow()]) as unknown as T[] }
     }
     if (text.includes('FROM survey_points')) return { rows: [{ cnt: counts.points }] as unknown as T[] }
-    if (text.includes('FROM project_fieldbook_entries')) return { rows: [{ cnt: counts.fieldbook }] as unknown as T[] }
+    if (text.includes('FROM project_fieldbook_entries')) {
+      if (options.failFieldbookCount) throw new Error('project_fieldbook_entries unavailable')
+      return { rows: [{ cnt: counts.fieldbook }] as unknown as T[] }
+    }
     if (text.includes('FROM computations')) return { rows: [{ cnt: counts.computations }] as unknown as T[] }
     if (text.includes("document_id = 'deed-plan'")) return { rows: [{ cnt: counts.deedPlan }] as unknown as T[] }
     if (text.includes("document_id = 'full-package'")) return { rows: [{ cnt: counts.submission }] as unknown as T[] }
@@ -185,6 +189,26 @@ describe('loadProjectWorkflowEvidence', () => {
     expect(loaded?.data.toleranceCheckPassed).toBe(false)
     expect(loaded?.data.toleranceAcknowledged).toBe(true)
     expect(loaded?.reviewOutcome?.outcome).toBe('failed_acknowledged')
+  })
+
+  it('reports a failed count read as unavailable instead of a confident zero (SW-002)', async () => {
+    const { query } = fakeQuery({ failFieldbookCount: true })
+
+    const loaded = await loadProjectWorkflowEvidence(projectId, query)
+
+    expect(loaded?.data.fieldbookEntryCount).toBe(0)
+    expect(loaded?.data.countsUnavailable).toEqual(['fieldbook entries'])
+    // Counts that did read successfully are unaffected.
+    expect(loaded?.data.pointCount).toBe(8)
+  })
+
+  it('omits countsUnavailable when every count read succeeds', async () => {
+    const { query } = fakeQuery({})
+
+    const loaded = await loadProjectWorkflowEvidence(projectId, query)
+
+    expect(loaded?.data.countsUnavailable).toBeUndefined()
+    expect(loaded?.data.fieldbookEntryCount).toBe(3)
   })
 
   it('returns null when the project does not exist', async () => {

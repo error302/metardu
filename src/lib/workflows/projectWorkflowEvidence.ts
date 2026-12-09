@@ -241,35 +241,46 @@ export async function loadProjectWorkflowEvidence(
   const project = rows[0]
   if (!project) return null
 
-  const emptyCount = { rows: [{ cnt: 0 }] }
-  const [pointsRes, fieldbookRes, computationsRes, deedPlanRes, submissionRes] = await Promise.all([
-    query<CountRow>('SELECT COUNT(*)::int AS cnt FROM survey_points WHERE project_id = $1', [projectId]),
-    query<CountRow>(
+  // A failed count read is reported in `countsUnavailable` (SW-002): the
+  // count then reads 0 by necessity, but callers must be able to tell
+  // "read failed" apart from "known to be zero" instead of being shown a
+  // guessed count as fact.
+  const countsUnavailable: string[] = []
+  const countOrUnavailable = async (label: string, promise: Promise<{ rows: CountRow[] }>): Promise<number> => {
+    try {
+      const res = await promise
+      return res.rows[0]?.cnt ?? 0
+    } catch {
+      countsUnavailable.push(label)
+      return 0
+    }
+  }
+
+  const [pointCount, fieldbookEntryCount, computationCount, deedPlanCount, submissionCount] = await Promise.all([
+    query<CountRow>('SELECT COUNT(*)::int AS cnt FROM survey_points WHERE project_id = $1', [projectId])
+      .then(res => res.rows[0]?.cnt ?? 0),
+    countOrUnavailable('fieldbook entries', query<CountRow>(
       'SELECT COUNT(*)::int AS cnt FROM project_fieldbook_entries WHERE project_id = $1 AND deleted_at IS NULL',
       [projectId],
-    ).catch(() => emptyCount),
-    query<CountRow>("SELECT COUNT(*)::int AS cnt FROM computations WHERE project_id = $1 AND status = 'completed'", [projectId]).catch(() => emptyCount),
-    query<CountRow>(
+    )),
+    countOrUnavailable('computations', query<CountRow>("SELECT COUNT(*)::int AS cnt FROM computations WHERE project_id = $1 AND status = 'completed'", [projectId])),
+    countOrUnavailable('deed plans', query<CountRow>(
       "SELECT COUNT(*)::int AS cnt FROM submission_documents WHERE project_id = $1 AND document_id = 'deed-plan' AND status = 'ready' AND file_url IS NOT NULL",
       [projectId],
-    ).catch(() => emptyCount),
-    query<CountRow>(
+    )),
+    countOrUnavailable('submission packages', query<CountRow>(
       "SELECT COUNT(*)::int AS cnt FROM submission_documents WHERE project_id = $1 AND document_id = 'full-package' AND status = 'ready' AND file_url IS NOT NULL",
       [projectId],
-    ).catch(() => emptyCount),
+    )),
   ])
-
-  const pointCount = pointsRes.rows[0]?.cnt ?? 0
-  const fieldbookEntryCount = fieldbookRes.rows[0]?.cnt ?? 0
-  const computationCount = computationsRes.rows[0]?.cnt ?? 0
   const adjustedStationsCount = Array.isArray(project.boundary_data?.adjustedStations)
     ? project.boundary_data.adjustedStations.length
     : 0
   const hasComputationResults = project.survey_type === 'cadastral'
     ? project.boundary_data?.computation?.source === 'field-observations' && adjustedStationsCount >= 3
     : computationCount > 0
-  const hasDeedPlan = (deedPlanRes.rows[0]?.cnt ?? 0) > 0
-  const hasSubmissionPackage = (submissionRes.rows[0]?.cnt ?? 0) > 0
+  const hasDeedPlan = deedPlanCount > 0
+  const hasSubmissionPackage = submissionCount > 0
 
   let qualityCheck: QualityCheckRow | null = null
   let qualityReadFailed = false
@@ -322,6 +333,7 @@ export async function loadProjectWorkflowEvidence(
     toleranceAcknowledged: reviewOutcome?.outcome === 'failed_acknowledged',
     hasDeedPlan,
     hasSubmissionPackage,
+    ...(countsUnavailable.length > 0 ? { countsUnavailable } : {}),
   }
 
   return { data, quality, reviewOutcome, workflowStep: project.workflow_step }

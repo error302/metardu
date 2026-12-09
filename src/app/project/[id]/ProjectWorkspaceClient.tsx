@@ -137,7 +137,8 @@ export default function ProjectWorkspaceClient({ project, workflow, boundaryData
   const [workflowData, setWorkflowData] = useState<ProjectWorkflowData | null>(null);
   const [workflowQuality, setWorkflowQuality] = useState<QualityEvidence | null>(null);
   const [workflowReviewOutcome, setWorkflowReviewOutcome] = useState<WorkflowReviewOutcome | null>(null);
-  const [, setWorkflowLoading] = useState(true);
+  const [workflowLoading, setWorkflowLoading] = useState(true);
+  const [workflowError, setWorkflowError] = useState<string | null>(null);
 
   // Quality gate state
   const [qualityGateTarget, setQualityGateTarget] = useState<string | null>(null);
@@ -174,37 +175,30 @@ export default function ProjectWorkspaceClient({ project, workflow, boundaryData
       setWorkflowLoading(true);
       try {
         const res = await fetch(`/api/project/${project.id}/workflow`,{cache:'no-store'});
-        if (res.ok) {
-          const json: unknown = await res.json();
-          const projectData = readWorkflowData(json);
-          if (!cancelled && projectData) {
-            setWorkflowData({...projectData,currentStep,maxUnlocked});
-            setWorkflowQuality(readQualityEvidence(json));
-            setWorkflowReviewOutcome(readReviewOutcome(json));
+        if (!res.ok) {
+          // Unknown evidence is shown as unknown (SW-002): no fabricated
+          // zero counts or invented quality verdicts stand in for a load
+          // failure. Any previously loaded evidence stays visible.
+          if (!cancelled) {
+            setWorkflowError(`Workflow evidence could not be loaded (server responded ${res.status}). Progress below is unavailable until it loads.`);
           }
+          return;
+        }
+        const json: unknown = await res.json();
+        const projectData = readWorkflowData(json);
+        if (!cancelled && projectData) {
+          setWorkflowData({...projectData,currentStep,maxUnlocked});
+          setWorkflowQuality(readQualityEvidence(json));
+          setWorkflowReviewOutcome(readReviewOutcome(json));
+          setWorkflowError(null);
+        } else if (!cancelled) {
+          setWorkflowError('Workflow evidence could not be loaded (unexpected response). Progress below is unavailable until it loads.');
         }
       } catch {
-        // API may not be available in all environments — use local fallback
         if (!cancelled) {
           setWorkflowQuality(null);
           setWorkflowReviewOutcome(null);
-          setWorkflowData({
-            id: project.id,
-            name: project.name,
-            surveyType: project.surveyType,
-            location: null,
-            utmZone: null,
-            hemisphere: null,
-            currentStep,
-            maxUnlocked,
-            pointCount: 0,
-            fieldbookEntryCount: 0,
-            hasComputationResults: false,
-            toleranceCheckPassed: null,
-            toleranceAcknowledged: false,
-            hasDeedPlan: false,
-            hasSubmissionPackage: false,
-          });
+          setWorkflowError('Workflow evidence could not be loaded. Progress below is unavailable until it loads.');
         }
       } finally {
         if (!cancelled) setWorkflowLoading(false);
@@ -405,6 +399,29 @@ export default function ProjectWorkspaceClient({ project, workflow, boundaryData
           <div className="px-4 py-6 max-w-5xl mx-auto">
             {currentStepDef && (
               <p className="text-sm text-[var(--text-muted)] mb-4">{currentStepDef.description}</p>
+            )}
+
+            {/* Evidence availability (SW-002): unknown stays unknown — no
+                fabricated counts or quality verdicts stand in for failures. */}
+            {workflowLoading && !workflowData && (
+              <p role="status" className="mb-4 text-sm text-[var(--text-muted)]">Loading workflow evidence…</p>
+            )}
+            {workflowError && (
+              <div role="alert" className="mb-4 flex items-start justify-between gap-3 p-3 rounded-lg bg-red-500/5 border border-red-500/20 text-sm">
+                <p className="text-red-400">{workflowError}</p>
+                <button
+                  type="button"
+                  onClick={() => setRemoteRevision(value => value + 1)}
+                  className="shrink-0 min-h-9 px-3 py-1.5 text-xs font-medium rounded border border-red-400/40 text-red-300 hover:bg-red-500/10"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+            {workflowData?.countsUnavailable && workflowData.countsUnavailable.length > 0 && (
+              <p role="status" className="mb-4 p-3 rounded-lg bg-amber-500/5 border border-amber-500/20 text-xs text-amber-400">
+                Some evidence is unavailable ({workflowData.countsUnavailable.join(', ')}) and reads as zero below; progress may be understated until the read succeeds.
+              </p>
             )}
 
             {/* Blocker warnings from workflow engine */}

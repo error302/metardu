@@ -538,6 +538,65 @@ Branch `feature/collect-merge-2026-12-08`, on top of the SW-008 commit.
   migration compatibility review, preflight and post-promotion
   `docker:verify`. No migration in this slice.
 
+## No fabricated workflow evidence — SW-002 (2026-12-09, source implemented and verified, not promoted)
+
+Branch `feature/collect-merge-2026-12-08`, on top of the SW-001 commit.
+
+### Measured before changing anything
+
+- The directive's named fabrications (`pointCount`/`fieldbookEntryCount`
+  set to 3, `tolerancePassed: true` at 100% completion) no longer exist in
+  the tree — earlier work replaced them with the server evidence loader,
+  whose counts and tolerance verdicts come from real queries and recorded
+  quality evidence.
+- Remaining fabrication 1 (client): when the workflow fetch threw,
+  `ProjectWorkspaceClient` constructed a full `ProjectWorkflowData` with
+  null metadata and zero counts and presented it as the project's state.
+  A non-OK response silently left `workflowData` null with no visible
+  explanation, and the loading flag's value was discarded
+  (`const [, setWorkflowLoading]`), so "not yet loaded" and "loaded as
+  zero" were indistinguishable.
+- Remaining fabrication 2 (server): in `loadProjectWorkflowEvidence`,
+  failed reads for fieldbook-entry, computation, deed-plan and
+  submission-package counts were caught and replaced with a confident
+  `{cnt: 0}` — a guessed zero indistinguishable from a measured zero.
+
+### Implemented
+
+- Server: failed count reads are tracked by label and returned as
+  `ProjectWorkflowData.countsUnavailable` (absent when every read
+  succeeded); affected counts still read 0 by necessity, but callers can
+  now tell "read failed" from "known zero" and progress derived from them
+  stays fail-closed.
+- Client: the fabricated catch-fallback is deleted. Load failures (throw,
+  non-OK, unexpected shape) set an explicit `workflowError` rendered as an
+  alert with a Retry action; previously loaded evidence stays visible.
+  The loading flag is now consumed and renders "Loading workflow
+  evidence…". A `countsUnavailable` notice lists which counts are reading
+  as zero due to failed reads.
+- Tests: loader cases for failed-count reporting (labelled unavailable,
+  other counts unaffected) and for clean reads (field omitted).
+
+### Verified
+
+- `npx jest src/lib/workflows src/app/project`: 21 suites, 124/124.
+- `npm run typecheck:app` + `typecheck:tests` clean; changed files lint
+  clean; full `npm run lint` clean (3,616 files, 0/0).
+
+### Not verified / still open
+
+- No component/browser test renders `ProjectWorkspaceClient` (existing
+  suites mock it wholesale), so the new notices are proven by typecheck
+  and code inspection, not by a rendered-DOM assertion. A dedicated
+  client test with mocked fetch would need the collaboration/QA panel
+  surface mocked as well.
+- `survey_points` count read failure still propagates as a whole-loader
+  error (pre-existing behaviour; the client now surfaces it as an error
+  state instead of fabricated zeros).
+- No promotion: normal backup pair, recovery rehearsal, candidate build,
+  migration compatibility review, preflight and post-promotion
+  `docker:verify`. No migration in this slice.
+
 ## Verified Phase 0 promotion receipt (2026-12-07)
 
 - The broad-merge lint-gate correction was committed as `cf5bdfe7`. For more

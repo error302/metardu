@@ -69,6 +69,13 @@ export interface ProjectWorkflowData {
   hasDeedPlan: boolean
   /** Whether a submission package has been assembled */
   hasSubmissionPackage: boolean
+  /**
+   * Labels of evidence counts whose reads failed (SW-002). When present,
+   * the corresponding counts above read 0 because the read failed — not
+   * because the project is known to have none. Absent means every count
+   * was read successfully.
+   */
+  countsUnavailable?: string[]
 }
 
 export interface StepStatusInfo {

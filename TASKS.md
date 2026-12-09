@@ -992,6 +992,42 @@ completeness — SW-001").
 - [ ] Promotion requires the normal backup pair, rehearsal, candidate
       build, migration review, preflight and `docker:verify`. No migration.
 
+## No fabricated workflow evidence (SW-002) — 2026-12-09 (implemented and verified in source, not promoted)
+
+On `feature/collect-merge-2026-12-08`, on top of SW-001. Full narrative in
+`docs/SURVEYORS_WORKSPACE_PROGRESS.md` ("No fabricated workflow evidence —
+SW-002").
+
+### Measured before changing anything
+
+- [x] The directive's named `= 3` counts / forced tolerance pass are already
+      gone; server evidence loader uses real queries.
+- [x] Client catch fallback fabricated a zeroed `ProjectWorkflowData`;
+      non-OK loads were silent; loading state value was discarded.
+- [x] Server swallowed failed count reads into confident `{cnt: 0}`.
+
+### Implemented
+
+- [x] `countsUnavailable` labels on `ProjectWorkflowData` for failed count
+      reads (absent on clean reads); counts stay fail-closed at 0.
+- [x] Client: fabricated fallback deleted; explicit loading, error-with-
+      retry, and unavailable-count notices; prior evidence retained on
+      refetch failure.
+- [x] Loader tests for unavailable reporting and clean-read omission.
+
+### Verified
+
+- [x] `npx jest src/lib/workflows src/app/project`: 21 suites, 124/124.
+- [x] `typecheck:app` + `typecheck:tests` clean; full lint clean
+      (3,616 files, 0/0).
+
+### Implemented but unverified / blocked
+
+- [ ] No DOM-level test renders `ProjectWorkspaceClient` (suites mock it);
+      notices proven by typecheck/inspection, not rendered assertions.
+- [ ] Promotion requires the normal backup pair, rehearsal, candidate
+      build, migration review, preflight and `docker:verify`. No migration.
+
 ### Remaining program order
 
 Resume the master directive after the promotion decision: MAP-01–04 and the
