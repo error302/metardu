@@ -171,8 +171,6 @@ export const POST = apiHandler(
     const point = await db.transaction(async client => {
       const project = (await client.query<{ user_id: string | null }>('SELECT user_id FROM projects WHERE id=$1 FOR UPDATE', [id])).rows[0]
       if (project?.user_id !== ctx.userId) throw new AppError('An owned project is required', 403, 'POINT_REFERENCE')
-      const pointsLimitCheck = await checkPointsLimit(ctx.userId, ctx.session?.user?.email ?? undefined, id, 1, client)
-      if (!pointsLimitCheck.allowed) throw new AppError(pointsLimitCheck.reason ?? 'Point limit reached for this project', 403, 'PLAN_POINTS_LIMIT')
       const referenceRow = (await client.query<Record<string, unknown>>('SELECT * FROM project_reference_systems WHERE project_id=$1 FOR SHARE', [id])).rows[0]
       const reference = resolveStageReference(referenceRow, {})
       if (!reference.code || reference.source !== 'declared') throw new AppError('Declare the project reference before registering coordinates', 400, 'POINT_REFERENCE')
@@ -184,6 +182,8 @@ export const POST = apiHandler(
       const info = resolveEpsg(reference.code), range = validateCoordinateRange(body.easting, body.northing, reference.code)
       if (!range.valid) throw new AppError(range.errors.join('; '), 400, 'POINT_REFERENCE')
       if ((await client.query<{ '?column?': number }>('SELECT 1 FROM survey_points WHERE project_id=$1 AND point_name=$2 AND deleted_at IS NULL', [id, body.pointName])).rowCount) throw new AppError('This project already has a point with that name', 409, 'POINT_REFERENCE')
+      const pointsLimitCheck = await checkPointsLimit(ctx.userId, ctx.session?.user?.email ?? undefined, id, 1, client)
+      if (!pointsLimitCheck.allowed) throw new AppError(pointsLimitCheck.reason ?? 'Point limit reached for this project', 403, 'PLAN_POINTS_LIMIT')
       const [lon, lat] = transformPoint(body.easting, body.northing, info.code, 'EPSG:4326')
       const saved = (await client.query<SurveyPointFullRow>(`INSERT INTO survey_points(project_id,point_name,easting,northing,elevation,code,description,is_control,source,horizontal_crs,vertical_datum,datum,projection,utm_zone,hemisphere,geom)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,'manual',$9,$10,$11,$12,$13,$14,ST_SetSRID(ST_MakePoint($15,$16),4326))

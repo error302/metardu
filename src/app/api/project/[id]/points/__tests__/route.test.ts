@@ -8,6 +8,10 @@ jest.mock('@/lib/apiHandler', () => ({
   apiHandler: (_options: unknown, handler: unknown) => handler,
 }))
 jest.mock('@/lib/db', () => ({ db: { query: jest.fn(), transaction: jest.fn() } }))
+jest.mock('@/lib/subscription/subscriptionEngine', () => ({
+  checkPointsLimit: jest.fn(async () => ({ allowed: true })),
+}))
+import { checkPointsLimit } from '@/lib/subscription/subscriptionEngine'
 jest.mock('@/lib/auth/ownership', () => ({
   requireProjectOwnership: jest.fn(),
   requireProjectReadAccess: jest.fn(),
@@ -73,4 +77,22 @@ test.each([
   const body = { pointName: 'CREW-A-024', easting: 500000, northing: 9850000, elevation: 0, expectedReference }
   await expect(POST(request, { params: { id: 'project-1' }, userId: 'alice', body } as never)).rejects.toMatchObject({ code: 'POINT_REFERENCE_CHANGED' })
   expect(query).toHaveBeenCalledTimes(2)
+})
+
+test('rejects with PLAN_POINTS_LIMIT before any point write when the plan allowance is full', async () => {
+  jest.mocked(checkPointsLimit).mockResolvedValueOnce({
+    allowed: false,
+    reason: 'Point limit reached (50/50) for this project',
+    upgradeTo: 'pro',
+  })
+  const query = jest.fn()
+    .mockResolvedValueOnce({ rows: [{ user_id: 'alice' }] })
+    .mockResolvedValueOnce({ rows: [{ horizontal_crs: 'EPSG:' + 32737, horizontal_name: 'Synthetic grid', datum_name: 'WGS84', units: 'metres', zone: 37, hemisphere: 'S', distance_mode: 'grid', coordinate_precision: 3, vertical_datum: 'Current benchmark' }] })
+    .mockResolvedValueOnce({ rows: [], rowCount: 0 })
+  jest.mocked(db.transaction).mockImplementation(operation => operation({ query } as never))
+  const request = new NextRequest('http://localhost/api/project/project-1/points', { method: 'POST' })
+  const body = { pointName: 'CREW-A-024', easting: 500000, northing: 9850000, elevation: 0 }
+  await expect(POST(request, { params: { id: 'project-1' }, userId: 'alice', body } as never)).rejects.toMatchObject({ code: 'PLAN_POINTS_LIMIT' })
+  expect(query).toHaveBeenCalledTimes(3)
+  expect(query.mock.calls.some(([sql]) => String(sql).includes('INSERT INTO survey_points'))).toBe(false)
 })
