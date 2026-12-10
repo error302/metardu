@@ -1406,6 +1406,28 @@ TASKS.md remains the plan.
   (3), network defaults, login page — all passing; `typecheck:app`
   clean; scoped ESLint clean.
 
+## Promotion receipt — OAuth IPv4 fix + login sizing + billing entitlements (2026-12-10, LIVE)
+
+- Batch promoted from branch HEAD `3bd6a6c2` (source
+  `29802dc64ed1afda895eb937add8f1bc8bd506ce883834488eb6cff5b881a32b`,
+  release identity `9b517a7b4478c6da655607c0ea5920ff3e05901e`):
+  `375e54b1` IPv4-first outbound fix + proportional login,
+  `4d397eb8` billing entitlement slice, `3bd6a6c2` points-limit
+  ordering fix.
+- Fresh backup pair `20261210_123536` (pairId `3c70c5e6…`) bound in a
+  new source-scoped authorization record; candidate
+  `sha256:c28a525db4bac80de64ea721347e2b859f4fd3be21184b2232be2bbb3f433061`;
+  recovery proof **passed**; preflight passed (live was `91df2408…`);
+  promoted, 134/134 ledger, required services preserved.
+- Post-promotion `npm run docker:verify`: all healthy, one app
+  container on the candidate image. Live startup log confirms the
+  fix is active: `[net] IPv4-first outbound DNS configured` at
+  12:47:55Z. Final end-to-end proof is the owner's next
+  Continue-with-Google sign-in in Chrome (mechanism verified
+  in-container pre-promotion: default-family fetch ETIMEDOUT,
+  IPv4-first fetch 200).
+- `main` fast-forwarded `da3350f3..3bd6a6c2` (pre-push gates passed).
+
 ## Promotion receipt — MAP-03 hole-aware offset/reshape + Play track + auth fixes (2026-12-10, LIVE)
 
 - Batch promoted from branch HEAD `da3350f3` (source
