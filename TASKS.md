@@ -1337,20 +1337,39 @@ audit").
       `scripts/generate-android-icons.mjs` (`npm run mobile:icons`);
       verified in APK resource table + extracted PNGs; signed AAB
       rebuilt with logo in all densities (4,453,635 B).
-- [ ] **Premium billing — entitlement honesty:** Firm/Enterprise
-      promises (API access, white-label, bulk export, analytics) are
-      not enforced — tiers currently equal Team + seats. Add gate keys
-      + server enforcement or trim marketing; derive catalog features
-      from `featureGates` labels.
-- [ ] **Premium billing — gate audit:** verify every paid API route
-      has a server-side `requirePlan` gate (client tool gates cover
-      only 8 routes).
-- [ ] **Premium billing — self-serve page:** one coherent billing
-      surface (plan/period, upgrade/cancel, payment method, receipts,
-      trial-end + dunning mails, grace behaviour).
-- [ ] **Billing hygiene:** disposition the 5 failed / 7 pending legacy
-      `payment_history` rows; keep PayPal + M-Pesa as the two rails
-      (Stripe intentionally absent).
+- [x] **Premium billing — entitlement honesty (2026-12-10):** catalog
+      features now derive from `TIERS`/`FEATURE_LABELS`; `white_label`
+      enforced server-side (Firm+); dead drifting pricing copies in
+      `enterprise/index` and `surveyReport/subscription` removed.
+      Firm/Enterprise marketed-but-unbuilt items (API access, bulk
+      export, advanced analytics) were trimmed from pricing copy.
+- [x] **Premium billing — core gate audit (2026-12-10):**
+      `checkPointsLimit` (Free 50/project) wired into survey-points
+      POST + project points POST; `checkMemberLimit` wired into
+      member invites with corrected seat counting; survey-plan DXF
+      gated (`dxf_export` + trial reserve). Stateless quick-tool DXF
+      generators stay free by design.
+- [ ] **Premium billing — remaining export gates:** classify and gate
+      the remaining DB-backed export routes (survey-report PDF,
+      profile/setout/NLIMS/shapefile variants) the same way; routed
+      helpers (`surfaceExport`, `exportCommands`, SW-006 readiness)
+      already gate their paths.
+- [ ] **Premium billing — self-serve page:** `/account/billing`
+      exists (plan, history, provider-guarded mutations); remaining
+      polish is upgrade/cancel coherence, receipt downloads, and
+      trial-end + dunning mail verification.
+- [x] **Billing hygiene (2026-12-10, documented):** 12 legacy
+      `payment_history` rows are owner test attempts (Nov 25–30),
+      0 pending_review; left as history, owner may clear via admin UI.
+      PayPal + M-Pesa remain the two rails (Stripe intentionally absent).
+- [x] **Google sign-in outage (2026-12-10):** root cause was container
+      IPv6 egress (Happy Eyeballs abort on ENETUNREACH), not the
+      account. Fixed via IPv4-first outbound defaults in
+      `instrumentation.ts`; promotion follows this batch. Apply the
+      same defaults to the worker entrypoint when next rebuilt.
+- [x] **Login page proportional sizing (2026-12-10):** fluid card
+      width, clamp heading, breakpoint + short-screen spacing,
+      16px inputs.
 - [ ] **Android shell polish:** offline behaviour for hybrid mode
       (with SW-008), push notifications, App Links, allowBackup/Data
       safety review, Play listing graphics (owner).

@@ -1342,6 +1342,70 @@ actions), plus the billing and Android-shell items above. Nothing
 here requires a rewrite; it is a sequencing problem, and the order in
 TASKS.md remains the plan.
 
+## OAuth outage root cause + IPv4-first fix, proportional login, billing entitlement slice (2026-12-10)
+
+### Google sign-in rejection — container IPv6 egress (fixed in source, promotion follows)
+
+- Symptom after the previous promotion: "Continue with Google" still
+  rejected. Production logs: repeated NextAuth `SIGNIN_OAUTH_ERROR`
+  with an `AggregateError` (providerId google) — NextAuth could not
+  complete the discovery/token fetches.
+- Account state verified healthy (not the cause): session_version 1,
+  profile not suspended, Google subject linked, provider google.
+- Measured in-container: DNS resolves; raw TCP and TLS to Google IPs
+  succeed; Node `fetch` with default family aborts (`ENETUNREACH` on
+  the AAAA result — the Docker bridge has no IPv6 route — then
+  `ETIMEDOUT`), while forcing IPv4 (`family: 4`, or
+  `net.setDefaultAutoSelectFamily(false)` + `ipv4first` DNS order)
+  returns 200. Happy Eyeballs does not fall back here.
+- Fix: `src/lib/net/networkDefaults.ts` (`configureIpv4FirstOutbound`)
+  wired into `instrumentation.ts` register() for the Node runtime,
+  with a startup log line as deployment evidence. Unit-tested.
+  The worker container shares the same bridge trait; apply the same
+  defaults when it is next rebuilt (recorded in TASKS).
+
+### Login page proportional sizing
+
+- Fluid card width (`21rem → sm → md → 26rem`), clamp-scaled heading,
+  breakpoint spacing, short-screen compaction
+  (`@media (max-height: 720px)`), and `text-base` inputs (no iOS
+  zoom-on-focus). Layout-only; auth behaviour unchanged.
+
+### Billing entitlement slice (audit P0 items 1–2 + hygiene note)
+
+- `white_label` FeatureKey added (Firm/Enterprise); `/api/white-label`
+  PUT and logo/favicon POST now enforce it (reads remain open).
+- `PLAN_CATALOG.features` is now **derived** from `TIERS` +
+  `FEATURE_LABELS` — pricing copy cannot promise ungated capabilities.
+  Firm/Enterprise lists shrank to the enforced set (their extra
+  marketed items — API access, bulk export, advanced analytics,
+  account manager, contract terms — had no enforcement; white-label
+  is now real). Dead drifting pricing copies removed from
+  `lib/enterprise/index.ts` ($49/$199 plans) and
+  `reports/surveyReport/subscription.ts` (KES 4,999/12,999/29,999);
+  neither had any importer.
+- `checkPointsLimit` implemented (Free 50/project, batch-aware,
+  admin bypass) and wired into `POST /api/survey-points` (covers
+  field sync + imports) and `POST /api/project/[id]/points` (inside
+  the registration transaction).
+- `checkMemberLimit` wired into project member invites, charged to
+  the project owner's plan; `getUsage().memberCount` corrected to
+  invited-members-across-owned-projects + owner (it previously
+  counted memberships where the user was the invitee), and
+  `pointsUsage` now returns real per-project counts.
+- `GET /api/survey-plan/export/dxf` (DB-backed cadastral DXF) now
+  enforces `dxf_export` with trial-export reservation, matching
+  `surfaceExport`/civil-surface. Stateless posted-coordinate DXF
+  generators remain free quick tools by design (toolGates policy).
+- Legacy `payment_history`: 12 rows, all owner test attempts
+  2026-11-25…30 (KES 2,500 / USD 19 Pro tests, 5 failed / 7 stale
+  pending, 0 `pending_review`). No customers exist yet; rows left as
+  history (no mutation) — owner may clear via admin payments UI.
+- Tests: catalog derivation + white-label tiers, engine
+  points/seat limits (9), members seat denial, white-label gate
+  (3), network defaults, login page — all passing; `typecheck:app`
+  clean; scoped ESLint clean.
+
 ## Promotion receipt — MAP-03 hole-aware offset/reshape + Play track + auth fixes (2026-12-10, LIVE)
 
 - Batch promoted from branch HEAD `da3350f3` (source
