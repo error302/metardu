@@ -191,7 +191,7 @@ export default function NewProjectPage() {
   ]
 
   return (
-    <div className="min-h-[calc(100vh-8rem)] bg-[var(--bg-primary)]">
+    <div className="mobile-nav-spacer min-h-[calc(100vh-8rem)] bg-[var(--bg-primary)]">
       <main className="max-w-2xl mx-auto px-4 py-10">
 
         {/* Breadcrumb */}
@@ -378,7 +378,7 @@ export default function NewProjectPage() {
             <label htmlFor="utm-zone" className={labelClass}>UTM Zone (1–60)</label>
             <div className="grid grid-cols-2 gap-4">
               <input id="utm-zone" type="number" inputMode="numeric" value={utmZone} onChange={e => setUtmZone(e.target.value)}
-                className={inputClass} min={1} max={60} required={Boolean(datum)} placeholder="Enter declared zone" />
+                className={inputClass} min={1} max={60} required={Boolean(datum)} placeholder="e.g. 37" />
               <div className="flex rounded-lg border border-[var(--border-color)] overflow-hidden">
                 {(['N', 'S'] as const).map(h => (
                   <button key={h} type="button" aria-pressed={hemisphere === h} onClick={() => setHemisphere(h)}
@@ -463,7 +463,7 @@ export default function NewProjectPage() {
 
           {/* Actions — sticky on mobile so Create stays reachable with the
               keyboard open and after scrolling the long form (P0 mobile). */}
-          <div className="sticky bottom-0 z-10 -mx-4 flex items-center gap-3 border-t border-[var(--border-color)] bg-[var(--bg-primary)]/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm">
+          <div className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:bottom-0 z-10 -mx-4 flex items-center gap-3 border-t border-[var(--border-color)] bg-[var(--bg-primary)]/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm">
             <Link href="/projects"
               className="inline-flex min-h-11 items-center px-5 py-2.5 text-sm text-[var(--text-secondary)] border border-[var(--border-color)] rounded-lg hover:border-[var(--border-hover)] transition-colors">
               Cancel
