@@ -20,6 +20,7 @@ export type ParcelSplitErrorCode =
   | 'cut-outside-parent'
   | 'non-simple-result'
   | 'area-not-conserved'
+  | 'hole-crosses-cut'
 
 /**
  * Typed rejection for unsupported splits (MAP-02). Callers that historically
@@ -140,4 +141,126 @@ export function splitSimpleParcel(parent: Position2D[], cut: Position2D[], crs: 
     return reject('area-not-conserved', 'Split areas do not sum to the parent area within tolerance.')
   }
   return { polygon1, polygon2, area1, area2 }
+}
+
+export interface ParcelSplitWithHoles {
+  /** Child 1 rings: outer ring first, then its assigned interior rings. */
+  rings1: Position2D[][]
+  /** Child 2 rings: outer ring first, then its assigned interior rings. */
+  rings2: Position2D[][]
+  /** Net areas in grid square metres (outer minus assigned holes). */
+  area1: number
+  area2: number
+}
+
+const openRingOf = (ring: Position2D[]): Position2D[] => {
+  const copy = ring.map(([x, y]): Position2D => [x, y])
+  if (copy.length > 1 && distance(copy[0], copy[copy.length - 1]) === 0) copy.pop()
+  return copy
+}
+
+const closedRingOf = (ring: Position2D[]): Position2D[] =>
+  ring.length > 0 && distance(ring[0], ring[ring.length - 1]) === 0 ? ring : [...ring, [...ring[0]]]
+
+/**
+ * Split a parcel with interior rings (MAP-02 completion). The outer ring is
+ * partitioned by the exact path logic of {@link splitSimpleParcel}; every
+ * hole must lie strictly inside the outer ring, must not touch the outer
+ * ring, another hole, or the cut, and is assigned to the child containing
+ * it. A cut crossing a hole is refused with `hole-crosses-cut` — never a
+ * partial or hole-dropping result.
+ */
+export function splitParcelWithHoles(parentRings: Position2D[][], cut: Position2D[], crs: string): ParcelSplitWithHoles {
+  assertProjectedCrs(crs)
+  if (!Array.isArray(parentRings) || parentRings.length === 0) {
+    return reject('invalid-parent', 'Parent requires at least an outer ring.')
+  }
+  const rings = parentRings.map(openRingOf)
+  for (const ring of rings) {
+    if (ring.length < 3 || ring.some(p => p.length !== 2 || !p.every(Number.isFinite))) {
+      return reject('invalid-parent', 'Every parent ring needs at least 3 finite vertices.')
+    }
+    if (!isSimplePolygonRing(ring.map(point))) {
+      return reject('non-simple-parent', 'Parent outer ring or an interior ring is not simple.')
+    }
+  }
+  const [outer, ...holes] = rings
+  const outerPoints = outer.map(point)
+  const cutPoints = cut.map(point)
+
+  for (const hole of holes) {
+    const holePoints = hole.map(point)
+    for (const vertex of holePoints) {
+      if (!strictPointInRing(vertex, outerPoints)) {
+        return reject('invalid-parent', 'Interior ring vertex lies outside or on the outer ring.')
+      }
+    }
+    for (let e = 0; e < hole.length; e++) {
+      const a = holePoints[e]
+      const b = holePoints[(e + 1) % hole.length]
+      for (let o = 0; o < outer.length; o++) {
+        if (segmentsIntersect(a, b, outerPoints[o], outerPoints[(o + 1) % outer.length])) {
+          return reject('invalid-parent', 'Interior ring touches or crosses the outer ring.')
+        }
+      }
+      for (let c = 0; c < cut.length - 1; c++) {
+        if (segmentsIntersect(a, b, cutPoints[c], cutPoints[c + 1])) {
+          return reject('hole-crosses-cut', 'Cut crosses an interior ring.')
+        }
+      }
+    }
+    for (const cutVertex of cutPoints) {
+      if (strictPointInRing(cutVertex, holePoints)) {
+        return reject('hole-crosses-cut', 'Cut passes through an interior ring.')
+      }
+    }
+  }
+  for (let h = 0; h < holes.length; h++) {
+    for (let k = h + 1; k < holes.length; k++) {
+      const aPoints = holes[h].map(point)
+      const bPoints = holes[k].map(point)
+      for (const vertex of aPoints) {
+        if (strictPointInRing(vertex, bPoints)) return reject('invalid-parent', 'Interior rings overlap.')
+      }
+      for (let e = 0; e < aPoints.length; e++) {
+        for (let f = 0; f < bPoints.length; f++) {
+          if (segmentsIntersect(aPoints[e], aPoints[(e + 1) % aPoints.length], bPoints[f], bPoints[(f + 1) % bPoints.length])) {
+            return reject('invalid-parent', 'Interior rings intersect.')
+          }
+        }
+      }
+    }
+  }
+
+  const outerClosed = closedRingOf(outer)
+  const split = splitSimpleParcel(outerClosed, cut, crs)
+  const child1Points = split.polygon1.slice(0, -1).map(point)
+  const child2Points = split.polygon2.slice(0, -1).map(point)
+
+  const assigned: Position2D[][][] = [[], []]
+  for (const hole of holes) {
+    const probe = point(hole[0])
+    const inFirst = strictPointInRing(probe, child1Points)
+    const inSecond = strictPointInRing(probe, child2Points)
+    if (inFirst === inSecond) {
+      return reject('hole-crosses-cut', 'Interior ring straddles the cut or lies on it.')
+    }
+    assigned[inFirst ? 0 : 1].push(closedRingOf(hole))
+  }
+
+  const holeArea = (holeRings: Position2D[][]) => holeRings.reduce((sum, ring) => sum + surveyArea(ring, crs), 0)
+  const area1 = split.area1 - holeArea(assigned[0])
+  const area2 = split.area2 - holeArea(assigned[1])
+  const parentNetArea = surveyArea(outerClosed, crs) - holes.reduce((sum, hole) => sum + surveyArea(closedRingOf(hole), crs), 0)
+  const areaTolerance = Math.max(parentNetArea * Number.EPSILON * 128, 1e-6)
+  if (!(area1 > 0 && area2 > 0) || Math.abs(area1 + area2 - parentNetArea) > areaTolerance) {
+    return reject('area-not-conserved', 'Holed split areas do not sum to the net parent area within tolerance.')
+  }
+
+  return {
+    rings1: [split.polygon1, ...assigned[0]],
+    rings2: [split.polygon2, ...assigned[1]],
+    area1,
+    area2,
+  }
 }

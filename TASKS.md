@@ -1262,6 +1262,19 @@ honesty + hole-preserving merge — MAP-03 remainder").
       rehearsal + preflight + post-verify passed; see progress receipt).
 - [ ] Still open: hole-aware split/reshape/offset, MAP-04 browser QA.
 
+## Hole-aware split (MAP-02 completion) — 2026-12-10 (implemented and verified in source, not promoted)
+
+Full narrative in `docs/SURVEYORS_WORKSPACE_PROGRESS.md` ("Hole-aware split
+— MAP-02 completion").
+
+- [x] `splitParcelWithHoles`: strict hole validation, typed
+      `hole-crosses-cut` refusal, holes assigned to containing child, net
+      areas conserved; wrapper + digitizing caller carry all rings.
+- [x] Verified: 21 suites / 132 tests (editing + split integrity + app/map);
+      typecheck app+tests clean; full lint clean (3,623 files, 0/0).
+- [ ] Still open: hole-aware reshape/offset, multipart features, MAP-04
+      browser/device QA, promotion batch.
+
 ### Remaining program order
 
 Resume the master directive after the promotion decision: MAP-01–04 and the

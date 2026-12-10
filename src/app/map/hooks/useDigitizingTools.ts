@@ -130,10 +130,10 @@ export function useDigitizingTools({
             SRID_3857,
             currentSurveyCrs,
           )
-          const { reshapePolygon, splitPolygonWithLine } = await import('@/lib/surveyMapEngine/ol/editingTools')
+          const { reshapePolygon, splitPolygonWithLine, splitHoledPolygonWithLine } = await import('@/lib/surveyMapEngine/ol/editingTools')
           const candidates = getPolygonFeatures(drawSource)
           let targetFeature: Feature | null = null
-          let result: [number, number][] | import('@/lib/surveyMapEngine/ol/editingTools').SplitResult | null = null
+          let result: [number, number][] | import('@/lib/surveyMapEngine/ol/editingTools').SplitResult | import('@/lib/surveyMapEngine/ol/editingTools').HoledSplitResult | null = null
           let skippedInteriorRings = false
 
           for (const candidate of candidates) {
@@ -141,14 +141,20 @@ export function useDigitizingTools({
             if (!geometry || geometry.getType() !== 'Polygon') continue
             const rings = (geometry as import('ol/geom/Polygon').default).getCoordinates()
             if (rings.length === 0) continue
-            if (rings.length > 1) {
+            // Split preserves interior rings (MAP-02 completion); reshape
+            // still refuses holed polygons explicitly.
+            if (activeDigitizingTool === 'reshape' && rings.length > 1) {
               skippedInteriorRings = true
               continue
             }
-            const polygonCoordinates = await transformCoordinates(rings[0], SRID_3857, currentSurveyCrs)
+            const allRingsProject = await Promise.all(
+              rings.map((ring) => transformCoordinates(ring, SRID_3857, currentSurveyCrs)),
+            )
             const candidateResult = activeDigitizingTool === 'split'
-              ? splitPolygonWithLine(polygonCoordinates, lineCoordinates, currentSurveyCrs)
-              : reshapePolygon(polygonCoordinates, lineCoordinates, currentSurveyCrs)
+              ? (rings.length > 1
+                  ? splitHoledPolygonWithLine(allRingsProject, lineCoordinates, currentSurveyCrs)
+                  : splitPolygonWithLine(allRingsProject[0], lineCoordinates, currentSurveyCrs))
+              : reshapePolygon(allRingsProject[0], lineCoordinates, currentSurveyCrs)
             if (candidateResult) {
               targetFeature = candidate
               result = candidateResult
@@ -159,7 +165,7 @@ export function useDigitizingTools({
           if (cancelled) return
           if (!targetFeature || !result) {
             report(setSaveMsg, skippedInteriorRings
-              ? 'Split and reshape currently preserve simple polygons only; this polygon has interior rings.'
+              ? 'Reshape currently preserves simple polygons only; this polygon has interior rings.'
               : activeDigitizingTool === 'split'
                 ? 'Split failed — the line must cross one polygon at two points.'
                 : 'Reshape failed — the line must intersect a polygon boundary.')
@@ -172,12 +178,14 @@ export function useDigitizingTools({
           if (cancelled) return
 
           if (activeDigitizingTool === 'split') {
-            const split = result as import('@/lib/surveyMapEngine/ol/editingTools').SplitResult
-            const polygon1 = split.polygon1.map(([e, n]) => transform([e, n], currentSurveyCrs, SRID_3857))
-            const polygon2 = split.polygon2.map(([e, n]) => transform([e, n], currentSurveyCrs, SRID_3857))
+            const split = result as import('@/lib/surveyMapEngine/ol/editingTools').SplitResult | import('@/lib/surveyMapEngine/ol/editingTools').HoledSplitResult
+            const toOlRings = (rings: [number, number][][]) =>
+              rings.map((ring) => ring.map(([e, n]) => transform([e, n], currentSurveyCrs, SRID_3857)))
+            const rings1 = 'rings1' in split ? split.rings1 : [split.polygon1]
+            const rings2 = 'rings2' in split ? split.rings2 : [split.polygon2]
             const replacements = [
-              new FeatureCtor({ geometry: new Polygon([polygon1]), source: 'split' }),
-              new FeatureCtor({ geometry: new Polygon([polygon2]), source: 'split' }),
+              new FeatureCtor({ geometry: new Polygon(toOlRings(rings1)), source: 'split' }),
+              new FeatureCtor({ geometry: new Polygon(toOlRings(rings2)), source: 'split' }),
             ]
             replacements.forEach((replacement) => inheritSketchTag(targetFeature, replacement))
             drawSource.removeFeature(targetFeature)

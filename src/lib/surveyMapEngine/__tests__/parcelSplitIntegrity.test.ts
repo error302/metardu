@@ -1,5 +1,5 @@
-import { splitPolygonWithLine } from '../ol/editingTools'
-import { splitSimpleParcel, ParcelSplitError } from '../core/parcelSplit'
+import { splitPolygonWithLine, splitHoledPolygonWithLine } from '../ol/editingTools'
+import { splitSimpleParcel, splitParcelWithHoles, ParcelSplitError } from '../core/parcelSplit'
 import { DISPLAY_CRS } from '@/lib/spatial/projectCrs'
 
 jest.mock('@/lib/logger', () => ({ logger: { error: jest.fn() } }))
@@ -103,6 +103,51 @@ test('MAP-02: unsupported cuts are refused with typed codes, never partial outpu
   // Bowtie parent is not a simple ring.
   const bowtie: [number, number][] = [[0, 0], [100, 100], [100, 0], [0, 100], [0, 0]]
   expect(codeOf(() => splitSimpleParcel(bowtie, [[50, -10], [50, 110]], crs))).toBe('non-simple-parent')
+})
+
+test('MAP-02: a hole wholly in the right child is preserved with exact net areas', () => {
+  const outer: [number, number][] = [[0, 0], [100, 0], [100, 100], [0, 100], [0, 0]]
+  const hole: [number, number][] = [[60, 40], [80, 40], [80, 60], [60, 60], [60, 40]]
+  const result = splitParcelWithHoles([outer, hole], [[50, -10], [50, 110]], crs)
+  // Child 1 is the partitioner's forward arc (the right child here).
+  expect(result.area1).toBeCloseTo(4600, 7)
+  expect(result.area2).toBeCloseTo(5000, 7)
+  expect(result.rings1).toHaveLength(2)
+  expect(result.rings2).toHaveLength(1)
+  expect(result.rings1[1]).toContainEqual([60, 40])
+})
+
+test('MAP-02: a hole wholly in the left child stays left; editingTools wrapper agrees', () => {
+  const outer: [number, number][] = [[0, 0], [100, 0], [100, 100], [0, 100], [0, 0]]
+  const hole: [number, number][] = [[10, 40], [30, 40], [30, 60], [10, 60], [10, 40]]
+  const direct = splitParcelWithHoles([outer, hole], [[75, -10], [75, 110]], crs)
+  expect(direct.area1).toBeCloseTo(2500, 7)
+  expect(direct.area2).toBeCloseTo(7100, 7)
+  expect(direct.rings1).toHaveLength(1)
+  expect(direct.rings2).toHaveLength(2)
+
+  const wrapped = splitHoledPolygonWithLine([outer, hole], [[75, -10], [75, 110]], crs)
+  expect(wrapped?.area2).toBeCloseTo(7100, 7)
+  expect(wrapped?.rings2).toHaveLength(2)
+})
+
+test('MAP-02: a cut crossing a hole refuses with hole-crosses-cut, never partial geometry', () => {
+  const outer: [number, number][] = [[0, 0], [100, 0], [100, 100], [0, 100], [0, 0]]
+  const hole: [number, number][] = [[40, 40], [60, 40], [60, 60], [40, 60], [40, 40]]
+  const codeOf = (fn: () => unknown): string => {
+    try {
+      fn()
+    } catch (error) {
+      if (error instanceof ParcelSplitError) return error.code
+      throw error
+    }
+    throw new Error('expected a ParcelSplitError')
+  }
+  expect(codeOf(() => splitParcelWithHoles([outer, hole], [[50, -10], [50, 110]], crs))).toBe('hole-crosses-cut')
+  expect(splitHoledPolygonWithLine([outer, hole], [[50, -10], [50, 110]], crs)).toBeNull()
+  // A hole outside the parent is invalid geometry, not a split.
+  const outsideHole: [number, number][] = [[200, 40], [220, 40], [220, 60], [200, 60], [200, 40]]
+  expect(codeOf(() => splitParcelWithHoles([outer, outsideHole], [[50, -10], [50, 110]], crs))).toBe('invalid-parent')
 })
 
 test('bent-cut areas survive rotation, reversal and grid translation without replacing the drawn path', () => {

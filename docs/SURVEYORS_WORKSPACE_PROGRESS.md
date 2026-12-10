@@ -1089,6 +1089,47 @@ Branch `feature/collect-merge-2026-12-08`, on top of the promoted
   datum-control validation, mobile-P0 real-device confirmation, and the
   Play Store Android release track.
 
+## Hole-aware split — MAP-02 completion (2026-12-10, source implemented and verified, not promoted)
+
+### Measured before changing anything
+
+- `splitSimpleParcel` partitions one hole-free ring; the digitizing caller
+  skipped holed polygons entirely for split (“simple polygons only”), so
+  drawing a cut across a parcel with an interior ring was impossible even
+  when the cut never touched the hole.
+
+### Implemented
+
+- `splitParcelWithHoles` in the partitioner: validates every ring simple,
+  holes strictly inside the outer ring (vertices inside, no edge contact
+  with outer/other holes), cut must not cross any hole edge or pass
+  through a hole (`hole-crosses-cut` typed refusal), then splits the outer
+  ring with the exact existing path logic and assigns each hole to the
+  child containing it. Net areas conserved (outer minus holes) within the
+  partitioner's tolerance discipline; typed `ParcelSplitError` codes
+  throughout (`hole-crosses-cut` added).
+- `splitHoledPolygonWithLine` editing-tools wrapper (typed refusals logged
+  with codes, null UI contract preserved).
+- Digitizing caller: split now transforms and passes ALL rings of holed
+  candidates and builds each child feature from its full ring set;
+  reshape keeps its explicit interior-ring refusal with corrected wording.
+
+### Verified
+
+- `npx jest` parcelSplitIntegrity + editingTools +
+  digitizingHandlerContract + src/app/map: 21 suites, 132/132 — including
+  hole-in-right-child (4600 m² net), hole-in-left-child (7100 m² net),
+  hole-crossing refusal code, wrapper agreement, and outside-parent
+  invalid-parent refusal.
+- `npm run typecheck:app` + `typecheck:tests` clean; full `npm run lint`
+  clean (3,623 files, 0/0).
+
+### Not verified / still open
+
+- Hole-aware reshape/offset remain refused explicitly (single-ring
+  contracts); multipart (MultiPolygon) features remain unsupported by
+  these tools. Browser drag-level proof remains MAP-04 device QA.
+
 ## Verified Phase 0 promotion receipt (2026-12-07)
 
 - The broad-merge lint-gate correction was committed as `cf5bdfe7`. For more

@@ -16,11 +16,20 @@ import { logger } from '@/lib/logger'
 import * as turf from '@turf/turf'
 import type { Feature, Polygon as GeoPolygon } from 'geojson'
 import { assertProjectedCrs, surveyArea } from '@/lib/spatial/projectCrs'
-import { splitSimpleParcel, ParcelSplitError } from '../core/parcelSplit'
+import { splitSimpleParcel, splitParcelWithHoles, ParcelSplitError, type ParcelSplitWithHoles } from '../core/parcelSplit'
 
 export interface SplitResult {
   polygon1: [number, number][]
   polygon2: [number, number][]
+  area1: number
+  area2: number
+}
+
+export interface HoledSplitResult {
+  /** Child 1 rings (outer first, then assigned interior rings). */
+  rings1: [number, number][][]
+  /** Child 2 rings (outer first, then assigned interior rings). */
+  rings2: [number, number][][]
   area1: number
   area2: number
 }
@@ -44,6 +53,30 @@ export function splitPolygonWithLine(
       logger.error('[editingTools] splitPolygonWithLine refused:', { code: err.code, error: err.message })
     } else {
       logger.error('[editingTools] splitPolygonWithLine failed:', { error: err })
+    }
+    return null
+  }
+}
+
+/**
+ * Split a polygon with interior rings by a line in a declared projected
+ * project grid (MAP-02 completion). Holes are assigned to the child that
+ * contains them; a cut crossing a hole refuses (null, logged code) instead
+ * of producing partial geometry.
+ */
+export function splitHoledPolygonWithLine(
+  polygonRings: [number, number][][],
+  lineCoords: [number, number][],
+  projectCrs: string,
+): HoledSplitResult | null {
+  try {
+    const result: ParcelSplitWithHoles = splitParcelWithHoles(polygonRings, lineCoords, projectCrs)
+    return result
+  } catch (err) {
+    if (err instanceof ParcelSplitError) {
+      logger.error('[editingTools] splitHoledPolygonWithLine refused:', { code: err.code, error: err.message })
+    } else {
+      logger.error('[editingTools] splitHoledPolygonWithLine failed:', { error: err })
     }
     return null
   }
