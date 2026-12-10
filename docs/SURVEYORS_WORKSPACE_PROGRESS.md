@@ -1216,6 +1216,132 @@ Branch `feature/collect-merge-2026-12-08`, on top of the promoted
   are the owner's: back up the keystore files, bump `versionCode` per
   upload, and upload the AAB (internal testing track first).
 
+## Overall audit — sign-in/admin diagnosis, launcher logo, paid services (2026-12-10)
+
+Owner-reported symptoms: email/password sign-in fails for the owner
+account; the platform "does not recognise" the owner email as admin;
+the installed Android app had no logo; paid services feel unorganised
+for a premium survey app. Measured findings (production DB read-only,
+container env presence checks, code inspection):
+
+### Sign-in and admin recognition — root cause found, fixes committed
+
+- The owner account (`mohameddosho20@gmail.com`, created 2026-11-19)
+  is a **Google OAuth-only account**: `provider='google'`,
+  `email_verified=true`, `users.role='super_admin'`, and
+  `password_hash` is the `OAUTH_NO_PASSWORD` sentinel. Password login
+  is refused by design (`src/lib/auth.ts`); production logs show four
+  such attempts on 2026-12-10 10:44–10:46Z, each also counting toward
+  the 5-failure / 30-minute login lockout (`loginLimiter`).
+- Admin recognition itself is **not broken**: container env
+  `PLATFORM_OWNER_EMAIL` matches the account and `ADMIN_EMAILS`
+  includes it; the JWT callback re-resolves the effective role from
+  the database + env on every session read (`resolveEffectiveRole`),
+  and `/admin` admits `admin`/`super_admin`. The owner only appears
+  unrecognised because sign-in never completes in the app: Google
+  blocks OAuth completion inside embedded WebViews, and the account
+  has no password — so in the Android app there was no working path.
+- Remedy available today (already live): **Forgot password** on the
+  login page sends a Resend-backed reset link; completing it replaces
+  the sentinel with a real bcrypt hash (and sets `email_verified`),
+  after which email/password sign-in works in Chrome and in the app,
+  and Google sign-in in Chrome yields `super_admin` as before.
+- Code fixes in `f1c9d87e`: (1) the authenticated
+  `/api/auth/update-password` endpoint now lets a signed-in
+  OAuth-only account set its first password without a "current
+  password" (password accounts still must prove it); regression tests
+  added both ways. (2) The login page now explains that
+  Google-created accounts have no password yet, and inside the native
+  app notes that Google sign-in cannot finish there so email/password
+  is the method. Focused tests 8/8, `typecheck:app` clean.
+
+### Launcher logo — fixed and verified in the rebuilt artifacts
+
+- Cause: the Capacitor template's default robot adaptive-icon vector
+  (`drawable-v24/ic_launcher_foreground.xml`) was never replaced; an
+  earlier setup copied web icons only over legacy densities, so
+  API 26+ launchers showed the generic robot/blank.
+- Fix: tracked generator `scripts/generate-android-icons.mjs`
+  (`npm run mobile:icons`) builds legacy + round + adaptive-foreground
+  PNGs for all five densities from `public/icons/icon-512.png`
+  (foreground at the 66% safe zone over brand `#121314`), plus brand
+  splash screens. AAPT2 obfuscates APK resource names, so verification
+  used the resource table: `color/ic_launcher_background = #ff121314`,
+  `mipmap/ic_launcher{,_foreground,_round}` present per density;
+  extracted foreground/legacy PNGs viewed and confirmed as the
+  METARDU logo. The AAB (`app-release.aab`, 4,453,635 B, rebuilt
+  2026-12-10) contains `base/res/mipmap-*-v4/ic_launcher*.png` and is
+  signed with the upload key (jarsigner-verified). The icon-build APK
+  was installed on the S22 earlier the same day; the owner was
+  actively using the phone during this audit (TikTok foreground), so
+  a drawer visual re-check was deliberately not forced — the
+  installed package's resource table carries the logo.
+- Remaining Android shell items (backlog, not blockers for upload):
+  native Google sign-in or password-first onboarding messaging (done
+  in-app via the login note), offline shell behaviour (hybrid
+  `server.url` mode has no offline fallback — see SW-008), push
+  notifications, App Links deep linking, `allowBackup` /
+  Play Data-safety review, and Play listing graphics (owner).
+  `versionCode` is still 1: if the previous AAB was already uploaded
+  to any track, bump before uploading this logo build.
+
+### Paid services — organisation audit
+
+Measured state: exactly **1 user** (owner, `pro`/`trial`), **0**
+completed `payment_intents`, `payment_history` = 5 failed / 7 pending.
+Billing is pre-launch, not live-broken. Configured rails in the
+production env: PayPal subscription plan IDs (per currency) + webhook
+ID, M-Pesa (consumer key/secret, passkey, short code, till number,
+STK callbacks + `reconcile-mpesa` cron), Resend mail. Stripe is not
+configured — USD/EUR/GBP prices are served through PayPal. The legacy
+manual-till claim endpoint is correctly retired; only historical
+`pending_review` rows reach the admin till-claims queue.
+
+Gaps that make it feel un-premium, in priority order:
+
+1. **Entitlement drift (highest):** marketing features in
+   `catalog.ts` are hand-written strings, while enforcement lives in
+   `featureGates.ts` — and they disagree. Firm advertises API access,
+   white-label, bulk export, advanced analytics and a dedicated
+   account manager, but `TIERS.firm` (and `enterprise`) enforce
+   **exactly the Team feature set**: higher tiers currently sell only
+   seats. Either add `FeatureKey`s + server gates for the promised
+   capabilities or trim the promises; derive catalog display features
+   from `FEATURE_LABELS` so the two lists cannot drift again.
+2. **Gate coverage:** `toolGates.ts` covers 8 client routes; the real
+   enforcement is server-side `requirePlan` per API. Every paid API
+   (exports, instrument, stakeout, collaboration, branded reports)
+   needs a verified server gate — audit each, don't assume.
+3. **Self-serve billing completeness:** plan/period visibility,
+   upgrade/downgrade/cancel, payment-method update, invoice/receipt
+   download (receipt generation exists), trial-end and failed-payment
+   (dunning) mail sequence, and grace-period behaviour should read as
+   one coherent premium billing page; today these are scattered.
+4. **Reconciliation hygiene:** clear or age-out the 5 failed / 7
+   pending legacy rows; keep the M-Pesa reconcile cron + PayPal
+   webhook verification as the only two live rails; monthly
+   admin-facing reconciliation summary (counts already exist in the
+   admin dashboard metrics).
+5. **Trial funnel:** verified-sign-in trial activation exists; add
+   trial-end conversion prompts and measure trial→paid in admin.
+
+### "Far behind" — honest position
+
+Strong and done: survey computation engines (MAP-01–03 incl.
+hole-aware split/offset/reshape), SW-006 export-readiness, motion
+system, mobile P0 fixes verified on the S22, signing + Play AAB,
+backup/recovery/promotion discipline, hardened auth. Still behind
+(field/operator evidence, per TASKS): real instrument BLE/serial and
+RTK/NTRIP live-correction acceptances, controller-file import,
+airplane-mode offline save/sync (SW-008 full convergence), client
+package email, plan-sheet PDF paper proof, station-setup+record by
+touch on device, MAP-04 map-editing browser/device QA, multipart
+features, SW-005 trigger/persistence wiring, GLOB-03 independent
+datum controls, `/map` edge-cache + Early Hints (owner dashboard
+actions), plus the billing and Android-shell items above. Nothing
+here requires a rewrite; it is a sequencing problem, and the order in
+TASKS.md remains the plan.
+
 ## Verified Phase 0 promotion receipt (2026-12-07)
 
 - The broad-merge lint-gate correction was committed as `cf5bdfe7`. For more

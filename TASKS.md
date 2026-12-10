@@ -1313,6 +1313,50 @@ Android track").
       somewhere safe; bump `versionCode` per upload; upload
       `app-release.aab` via Play Console (internal testing first), with
       listing copy foregrounding the native instrument features.
+      (AAB rebuilt 2026-12-10 with the launcher logo — see audit below;
+      if the earlier AAB was already uploaded anywhere, bump to 2.)
+
+## Overall audit — auth, logo, paid services (2026-12-10)
+
+Full evidence in `docs/SURVEYORS_WORKSPACE_PROGRESS.md` ("Overall
+audit").
+
+- [x] **Sign-in diagnosis:** owner account is Google OAuth-only
+      (`OAUTH_NO_PASSWORD` sentinel) — email/password can never work
+      until a password is set; admin role itself is correct in DB +
+      env and re-resolved per session. Google sign-in cannot complete
+      inside the app WebView, which is why the app showed no admin.
+- [x] **Owner remedy (works today, no deploy):** Forgot password →
+      reset link (Resend) sets a real password; then email/password
+      works in the app and Chrome.
+- [x] Code (`f1c9d87e`, promotion pending with this batch): signed-in
+      OAuth-only accounts can set a first password via
+      update-password; login page explains the Google-account path
+      (+ native-app note). Focused tests 8/8.
+- [x] **Launcher logo fixed:** tracked generator
+      `scripts/generate-android-icons.mjs` (`npm run mobile:icons`);
+      verified in APK resource table + extracted PNGs; signed AAB
+      rebuilt with logo in all densities (4,453,635 B).
+- [ ] **Premium billing — entitlement honesty:** Firm/Enterprise
+      promises (API access, white-label, bulk export, analytics) are
+      not enforced — tiers currently equal Team + seats. Add gate keys
+      + server enforcement or trim marketing; derive catalog features
+      from `featureGates` labels.
+- [ ] **Premium billing — gate audit:** verify every paid API route
+      has a server-side `requirePlan` gate (client tool gates cover
+      only 8 routes).
+- [ ] **Premium billing — self-serve page:** one coherent billing
+      surface (plan/period, upgrade/cancel, payment method, receipts,
+      trial-end + dunning mails, grace behaviour).
+- [ ] **Billing hygiene:** disposition the 5 failed / 7 pending legacy
+      `payment_history` rows; keep PayPal + M-Pesa as the two rails
+      (Stripe intentionally absent).
+- [ ] **Android shell polish:** offline behaviour for hybrid mode
+      (with SW-008), push notifications, App Links, allowBackup/Data
+      safety review, Play listing graphics (owner).
+- [ ] **Owner, 1 minute:** look at the app drawer icon on the S22 and
+      confirm the METARDU logo shows (install was `adb install -r` of
+      the icon build; package resource table verified).
 
 ### Remaining program order
 
