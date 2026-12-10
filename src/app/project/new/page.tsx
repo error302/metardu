@@ -191,7 +191,7 @@ export default function NewProjectPage() {
   ]
 
   return (
-    <div className="mobile-nav-spacer min-h-[calc(100vh-8rem)] bg-[var(--bg-primary)]">
+    <div className="pb-[11rem] md:pb-0 min-h-[calc(100vh-8rem)] bg-[var(--bg-primary)]">
       <main className="max-w-2xl mx-auto px-4 py-10">
 
         {/* Breadcrumb */}
@@ -461,9 +461,10 @@ export default function NewProjectPage() {
             </div>
           </section>
 
-          {/* Actions — sticky on mobile so Create stays reachable with the
-              keyboard open and after scrolling the long form (P0 mobile). */}
-          <div className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:bottom-0 z-10 -mx-4 flex items-center gap-3 border-t border-[var(--border-color)] bg-[var(--bg-primary)]/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm">
+          {/* Actions — fixed above the global bottom nav on mobile so Create
+              stays reachable anywhere in the long form (P0 mobile, verified
+              on-device; sticky bottom did not engage under app ancestors). */}
+          <div className="fixed inset-x-0 bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:static md:inset-x-auto z-10 -mx-4 md:mx-0 flex items-center gap-3 border-t border-[var(--border-color)] bg-[var(--bg-primary)]/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:pb-3 backdrop-blur-sm">
             <Link href="/projects"
               className="inline-flex min-h-11 items-center px-5 py-2.5 text-sm text-[var(--text-secondary)] border border-[var(--border-color)] rounded-lg hover:border-[var(--border-hover)] transition-colors">
               Cancel
