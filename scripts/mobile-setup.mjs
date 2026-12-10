@@ -21,7 +21,7 @@
  */
 
 import { execSync } from 'child_process'
-import { existsSync, mkdirSync, copyFileSync } from 'fs';
+import { existsSync, mkdirSync, copyFileSync, renameSync } from 'fs';
 import { join } from 'path'
 
 const ROOT = process.cwd()
@@ -63,6 +63,15 @@ if (CHECK_ONLY) {
 }
 
 // ─── Step 2: Build static export (skip if --sync) ────────────────────────────
+// All API routes declare `export const dynamic = 'force-dynamic'` (or are
+// POST-only), so Next's export collector skips them instead of demanding
+// force-static — the native app calls the production API at runtime.
+const API_DIR = join(ROOT, 'src', 'app', 'api')
+const API_HIDDEN_DIR = join(ROOT, 'src', 'app', 'api.__mobile_hidden__')
+if (!existsSync(API_DIR) && existsSync(API_HIDDEN_DIR)) {
+  warn('Restoring src/app/api from an interrupted mobile build...')
+  renameSync(API_HIDDEN_DIR, API_DIR)
+}
 if (!SYNC_ONLY) {
   log(`\nBuilding Next.js static export (MOBILE_BUILD=true)...`)
   const env = {
@@ -123,7 +132,10 @@ log('  2. Build debug APK:           npm run mobile:build')
 log('  3. Or build release APK in Android Studio: Build → Generate Signed Bundle/APK')
 log('')
 log('Before publishing to Play Store:')
-log('  - Generate a signed upload key (Android Studio → Build → Generate Signed APK)')
-log('  - Set the app version in android/app/build.gradle (versionCode + versionName)')
+log('  - Upload signing: android/keystore.properties (storeFile/storePassword/keyAlias/keyPassword)')
+log('    is read by android/app/build.gradle when present; the keystore and properties file')
+log('    are gitignored — back them up somewhere safe, losing them means resetting the upload key.')
+log('  - Build the uploadable bundle: `npm run mobile:bundle` (signed when keystore.properties exists)')
+log('  - Set the app version in android/app/build.gradle (versionCode + versionName) — bump versionCode per upload')
 log('  - Test on at least 3 physical devices (different screen sizes + Android versions)')
 log('  - Run `npx cap sync android` after every web change before rebuilding the APK')

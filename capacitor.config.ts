@@ -26,9 +26,14 @@ const config: CapacitorConfig = {
   backgroundColor: '#0a0e14',  // dark theme background
   server: {
     androidScheme: 'https',
-    // For development, point to the dev server:
-    // url: 'http://192.168.1.100:3000',
-    // cleartext: true,
+    // Production hybrid mode (Play track): the full Next.js app is
+    // server-driven (hundreds of dynamic API routes/pages), so a static
+    // `output: 'export'` bundle is not viable; the native shell loads the
+    // deployed workspace and adds BLE/USB/geolocation/capture plugins.
+    // For local development, point url at the dev server instead, e.g.
+    // url: 'http://192.168.1.100:3000' with cleartext: true.
+    url: 'https://metardu.space',
+    cleartext: false,
   },
   android: {
     allowMixedContent: false,

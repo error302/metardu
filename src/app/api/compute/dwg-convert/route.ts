@@ -1,3 +1,4 @@
+export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server';
 import { writeFile, readFile, mkdtemp, rm } from 'fs/promises';
 import { exec } from 'child_process';

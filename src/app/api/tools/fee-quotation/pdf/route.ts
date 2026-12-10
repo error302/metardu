@@ -1,3 +1,4 @@
+export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server'
 import { generateQuotePdf } from '@/lib/business/generateQuotePdf'
 import { feeQuoteInputSchema } from '@/lib/business/feeQuoteInput'

@@ -1,3 +1,4 @@
+export const dynamic = 'force-dynamic'
 // POST computes a saved, explicitly reduced cadastral grid traverse.
 // Source revision, derived geometry and mandatory provenance commit together.
 // Numerical output remains an unverified draft until independent acceptance.

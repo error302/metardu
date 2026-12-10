@@ -1,3 +1,4 @@
+export const dynamic = 'force-dynamic'
 /**
  * API: POST /api/survey/tls-adjustment
  *
