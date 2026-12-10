@@ -1406,6 +1406,30 @@ TASKS.md remains the plan.
   (3), network defaults, login page — all passing; `typecheck:app`
   clean; scoped ESLint clean.
 
+## Incident — transient Cloudflare 502 in app, tunnel connection flap (2026-12-10, resolved)
+
+- Owner reported "app is down". The Android app showed a cached
+  Cloudflare 502 page timestamped 13:08:45Z ("metardu.space Host
+  Error", Bucharest PoP) in its already-running WebView task.
+- Origin was healthy throughout (`docker:verify` green, public
+  health 200 on release `9b517a7b…`). Tunnel log
+  (`tunnel-service.log`) shows all edge connections dropped
+  simultaneously at 13:08:27Z (host network blip) and re-registered
+  by 13:08:47Z; the app's request landed in the ~19s gap. One
+  connection then stuck retrying against a stale edge session
+  ("already connected to this server"), leaving 3/4 connections.
+- Resolution: elevated restart of the `cloudflared` Windows service
+  (owner-approved UAC); connections re-registered to full 4/4
+  (`1xjnb01, 3xjnb06`) by 13:19Z. Verified after restart: public
+  root/login/health 200 with sub-second latency, fresh app launch
+  on the S22 renders the landing page and the new login layout,
+  zero error-level app log lines since 13:15Z.
+- Note: host IPv6 egress is unreliable (edge v6 attempts time out,
+  falling back to v4) — same trait as the container bridge fixed in
+  `375e54b1`. A future hardening step is pinning cloudflared to
+  IPv4 edge endpoints or accepting the fallback latency during
+  re-registration only.
+
 ## Promotion receipt — OAuth IPv4 fix + login sizing + billing entitlements (2026-12-10, LIVE)
 
 - Batch promoted from branch HEAD `3bd6a6c2` (source
