@@ -1329,10 +1329,10 @@ audit").
 - [x] **Owner remedy (works today, no deploy):** Forgot password →
       reset link (Resend) sets a real password; then email/password
       works in the app and Chrome.
-- [x] Code (`f1c9d87e`, promotion pending with this batch): signed-in
-      OAuth-only accounts can set a first password via
-      update-password; login page explains the Google-account path
-      (+ native-app note). Focused tests 8/8.
+- [x] Code (`f1c9d87e`, **promoted 2026-12-10** in candidate
+      `91df2408…`, source `766a385c…`): signed-in OAuth-only accounts
+      can set a first password via update-password; login page explains
+      the Google-account path (+ native-app note). Focused tests 8/8.
 - [x] **Launcher logo fixed:** tracked generator
       `scripts/generate-android-icons.mjs` (`npm run mobile:icons`);
       verified in APK resource table + extracted PNGs; signed AAB

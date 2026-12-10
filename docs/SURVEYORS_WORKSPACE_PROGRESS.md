@@ -1342,6 +1342,32 @@ actions), plus the billing and Android-shell items above. Nothing
 here requires a rewrite; it is a sequencing problem, and the order in
 TASKS.md remains the plan.
 
+## Promotion receipt — MAP-03 hole-aware offset/reshape + Play track + auth fixes (2026-12-10, LIVE)
+
+- Batch promoted from branch HEAD `da3350f3` (source
+  `766a385c4ed6f1bdbacba9171ab1890eac0bf0a9ece479f576b4535c254adee9`,
+  release identity `27709e1bc93c98c6fdb01e9f50c921417c760a68`):
+  `951df836` hole-aware offset/reshape, `f817c86a` Play hybrid config +
+  platform package + `force-dynamic` routes, `f1c9d87e` OAuth-only
+  first-password fix + login guidance + Android icon generator, and
+  the audit docs.
+- Fresh backup pair `20261210_110311` (pairId `d8fcf026…`) created via
+  `docker exec metardu-backup /app/scripts/backup.sh` and bound in a
+  new source-scoped authorization record.
+- `node scripts/build-production-candidate.mjs`: candidate
+  `sha256:91df240857ce62401c797d00de7194eac188260615388d4b7b4f4b49fbb4dc90`
+  built, no container created.
+- `node scripts/verify-working-tree-recovery.mjs --source-sha256 766a385c… --execute`:
+  recovery proof **passed** (disposable clone restore, freshness vs
+  newest live write, ledger transition).
+- `node scripts/promote-production-candidate.mjs preflight 766a385c…`:
+  passed (live was `40979b9b…`, migration count 134).
+- `promote 766a385c…`: promoted, 134/134 ledger, required services
+  preserved. Post-promotion `npm run docker:verify`: all services
+  healthy, one application container running the candidate image.
+- `main` fast-forwarded `1ce2d816..da3350f3` (pre-push gates passed).
+  Previous live image retained as rollback per the promote flow.
+
 ## Verified Phase 0 promotion receipt (2026-12-07)
 
 - The broad-merge lint-gate correction was committed as `cf5bdfe7`. For more
