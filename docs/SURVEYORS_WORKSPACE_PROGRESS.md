@@ -1031,6 +1031,50 @@ Branch `feature/collect-merge-2026-12-08`, on top of the promoted
   validation, and the Play Store Android release track (owner account
   verified 2026-12-10; `mobile:bundle` release process exists).
 
+## Rotate failure honesty + hole-preserving merge — MAP-03 remainder (2026-12-10, source implemented and verified, not promoted)
+
+### Measured before changing anything
+
+- `rotatePolygon` returned the input coordinates unchanged on any error —
+  a silent no-op indistinguishable from a successful rotation (the caller
+  already passed an explicit origin and validated the angle, so the
+  remaining defect was purely the failure contract).
+- `mergePolygons` could only return one ring and refused hole-forming
+  unions; inputs with interior rings were refused by the digitizing
+  caller before merge even ran.
+
+### Implemented
+
+- `rotatePolygon` validates finite angle/coordinates/origin up front and
+  returns `null` on any invalid input or failure (logged); the digitizing
+  caller checks for null and reports instead of applying a fake rotation.
+  Explicit-origin rotation was already the caller path; centroid fallback
+  remains for API-only callers.
+- New `mergePolygonRings(polygons-as-ring-sets)` returns every ring of the
+  union (outer + holes preserved), refusing disjoint MultiPolygon results
+  explicitly; `mergePolygons` delegates and keeps its single-ring contract
+  (refuses hole-forming unions). Digitizing merge now transforms all rings
+  of each selected polygon, merges with holes intact, and builds the OL
+  Polygon from all rings — the interior-ring refusal is gone for merge.
+- Tests: explicit-origin 90° known answer, centroid area preservation,
+  invalid-input nulls, frame-union hole preserved at exact areas
+  (outer 10000, hole 400), disjoint refusal, contract-test null guards.
+
+### Verified
+
+- `npx jest src/lib/map/__tests__/editingTools.test.ts
+  src/lib/map/__tests__/digitizingHandlerContract.test.ts src/app/map`:
+  20 suites, 116/116; rerun of the two suites after type fixes: 48/48.
+- `npm run typecheck:app` + `typecheck:tests` clean; full `npm run lint`
+  clean (3,623 files, 0/0).
+
+### Not verified / still open
+
+- Split/reshape/offset still refuse holed polygons at the caller (explicit
+  user-facing reasons); hole-aware split remains future API work. Browser
+  drag-level proof of merge/rotate remains for MAP-04 device QA. No
+  promotion for this slice yet.
+
 ## Verified Phase 0 promotion receipt (2026-12-07)
 
 - The broad-merge lint-gate correction was committed as `cf5bdfe7`. For more

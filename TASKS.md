@@ -1244,6 +1244,23 @@ Commits `4d821dfe` (SW-007) and `3efb82a7` (motion). Full narratives in
       `origin/main` fast-forwarded to `e1bb2dd7`. Full narrative in the
       progress doc promotion receipt.
 
+## Rotate honesty + hole-preserving merge (MAP-03 remainder) — 2026-12-10 (implemented and verified in source, not promoted)
+
+Full narrative in `docs/SURVEYORS_WORKSPACE_PROGRESS.md` ("Rotate failure
+honesty + hole-preserving merge — MAP-03 remainder").
+
+- [x] `rotatePolygon` fails loud: null on invalid input/failure (never
+      echoes input); digitizing caller handles null with a user message.
+- [x] `mergePolygonRings` preserves holes (all rings returned); digitizing
+      merge carries outer+interior rings end-to-end. `mergePolygons`
+      single-ring contract unchanged (refuses hole-forming unions).
+- [x] Known answers: explicit-origin 90° rotation, frame hole areas
+      (10000 outer / 400 hole), disjoint refusal, invalid-input nulls.
+- [x] Verified: editing suites 116/116 (rerun 48/48); typecheck app+tests
+      clean; full lint clean (3,623 files, 0/0).
+- [ ] Still open: hole-aware split/reshape/offset, MAP-04 browser QA,
+      promotion batch.
+
 ### Remaining program order
 
 Resume the master directive after the promotion decision: MAP-01–04 and the

@@ -267,30 +267,34 @@ export function useDigitizingTools({
           return
         }
 
-        const projectRings: Coordinate[][] = []
+        // All rings (outer + interior) are carried through the merge so
+        // holes in the inputs — and holes the union encloses — survive
+        // (MAP-03). Disjoint selections still refuse explicitly.
+        const projectRingSets: Coordinate[][][] = []
         for (const feature of polygons) {
           const geometry = feature.getGeometry() as import('ol/geom/Polygon').default
           const rings = geometry.getCoordinates()
-          if (rings.length > 1) {
-            report(setSaveMsg, 'Merge currently supports simple polygons without interior rings.')
-            return
-          }
-          if (!rings[0]) continue
-          projectRings.push(await transformCoordinates(rings[0], SRID_3857, currentSurveyCrs))
+          if (rings.length === 0) continue
+          const transformed = await Promise.all(
+            rings.map((ring) => transformCoordinates(ring, SRID_3857, currentSurveyCrs)),
+          )
+          projectRingSets.push(transformed)
         }
-        const merged = editingTools.mergePolygons(projectRings)
-        if (!merged) {
-          report(setSaveMsg, 'Merge failed — selected polygons must share an edge and form a valid boundary.')
+        const mergedRings = editingTools.mergePolygonRings(projectRingSets)
+        if (!mergedRings) {
+          report(setSaveMsg, 'Merge failed — selected polygons must share an edge and form one valid boundary.')
           return
         }
 
-        const mergedCoordinates = merged.map(([e, n]) => transform([e, n], currentSurveyCrs, SRID_3857))
+        const mergedCoordinates = mergedRings.map((ring) =>
+          ring.map(([e, n]) => transform([e, n], currentSurveyCrs, SRID_3857)),
+        )
         const [{ default: FeatureCtor }, { default: Polygon }] = await Promise.all([
           import('ol/Feature'),
           import('ol/geom/Polygon'),
         ])
         const mergedFeature = new FeatureCtor({
-          geometry: new Polygon([mergedCoordinates]),
+          geometry: new Polygon(mergedCoordinates),
           source: 'merge',
           mergedFeatureCount: polygons.length,
         })
@@ -345,7 +349,15 @@ export function useDigitizingTools({
           outerVertices.reduce((sum, point) => sum + point[0], 0) / outerVertices.length,
           outerVertices.reduce((sum, point) => sum + point[1], 0) / outerVertices.length,
         ]
-        const rotatedProject = ringsProject.map((ring) => editingTools.rotatePolygon(ring, rotateAngle, origin))
+        const rotatedProject: Coordinate[][] = []
+        for (const ring of ringsProject) {
+          const rotated = editingTools.rotatePolygon(ring, rotateAngle, origin)
+          if (!rotated) {
+            report(setSaveMsg, 'Rotation could not be applied to this polygon.')
+            return
+          }
+          rotatedProject.push(rotated)
+        }
         const rotated3857 = rotatedProject.map((ring) =>
           ring.map(([e, n]) => transform([e, n], currentSurveyCrs, SRID_3857)),
         )

@@ -93,12 +93,15 @@ describe('[T0.2] Rotate contract: honors the user-provided angle', () => {
   it('rotates by 90 degrees when the user requests 90', () => {
     const rotated = rotatePolygon(lShape, 90)
     const rotated15 = rotatePolygon(lShape, 15)
+    expect(rotated).not.toBeNull()
     expect(rotated).not.toEqual(rotated15)
-    expect(rotated.length).toBe(lShape.length)
+    expect(rotated?.length).toBe(lShape.length)
   })
 
   it('rotates by 0 degrees → approximately identity', () => {
     const rotated = rotatePolygon(lShape, 0)
+    expect(rotated).not.toBeNull()
+    if (!rotated) return
     for (let i = 0; i < rotated.length; i++) {
       expect(Math.abs(rotated[i][0] - lShape[i][0])).toBeLessThan(1e-6)
       expect(Math.abs(rotated[i][1] - lShape[i][1])).toBeLessThan(1e-6)
@@ -196,7 +199,8 @@ describe('[T0.5] CRS contract: survey operations receive a project CRS', () => {
     expect(split).not.toBeNull()
 
     const rotated = rotatePolygon(squareInAnotherZone, 45)
-    expect(rotated.length).toBe(squareInAnotherZone.length)
+    expect(rotated).not.toBeNull()
+    expect(rotated?.length).toBe(squareInAnotherZone.length)
 
     const merged = mergePolygons([
       squareInAnotherZone,

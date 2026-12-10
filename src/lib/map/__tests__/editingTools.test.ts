@@ -8,6 +8,7 @@
 import {
   splitPolygonWithLine,
   mergePolygons,
+  mergePolygonRings,
   rotatePolygon,
   createOffset,
   reshapePolygon,
@@ -120,6 +121,26 @@ describe('mergePolygons', () => {
     const top: [number, number][] = [[0, 60], [100, 60], [100, 100], [0, 100]]
     expect(mergePolygons([bottom, left, right, top])).toBeNull()
   })
+
+  it('mergePolygonRings preserves the enclosed hole with its exact area (MAP-03)', () => {
+    const bottom: [number, number][] = [[0, 0], [100, 0], [100, 40], [0, 40]]
+    const left: [number, number][] = [[0, 40], [40, 40], [40, 60], [0, 60]]
+    const right: [number, number][] = [[60, 40], [100, 40], [100, 60], [60, 60]]
+    const top: [number, number][] = [[0, 60], [100, 60], [100, 100], [0, 100]]
+    const rings = mergePolygonRings([[bottom], [left], [right], [top]])
+    expect(rings).not.toBeNull()
+    if (!rings) return
+    expect(rings).toHaveLength(2)
+    // Outer frame 100×100 minus the 20×20 hole = 9600 net.
+    expect(ringArea(rings[0])).toBeCloseTo(10000, 6)
+    expect(ringArea(rings[1])).toBeCloseTo(400, 6)
+  })
+
+  it('mergePolygonRings refuses disjoint polygons instead of returning the first part', () => {
+    const a: [number, number][] = [[0, 0], [10, 0], [10, 10], [0, 10]]
+    const b: [number, number][] = [[100, 100], [110, 100], [110, 110], [100, 110]]
+    expect(mergePolygonRings([[a], [b]])).toBeNull()
+  })
 })
 
 describe('rotatePolygon', () => {
@@ -127,29 +148,50 @@ describe('rotatePolygon', () => {
     [0, 0], [10, 0], [10, 10], [0, 10], [0, 0],
   ]
 
-  it('rotates a polygon by 90 degrees', () => {
+  it('rotates a polygon by 90 degrees about its centroid, preserving area', () => {
     const rotated = rotatePolygon(square, 90)
-    expect(rotated).toBeDefined()
+    expect(rotated).not.toBeNull()
+    if (!rotated) return
     expect(rotated.length).toBe(square.length)
-    // The area should be preserved (100 m²)
-    // We can't easily check exact coords without knowing the centroid,
-    // but turf.transformRotate rotates around the centroid by default.
+    expect(ringArea(rotated)).toBeCloseTo(100, 7)
+  })
+
+  it('MAP-QA-02: rotates exactly about an explicit origin', () => {
+    // (x, y) rotated 90° CCW about (0,0) maps (10,0)->(0,10), (10,10)->(-10,10), (0,10)->(-10,0).
+    const rotated = rotatePolygon(square, 90, [0, 0])
+    expect(rotated).not.toBeNull()
+    if (!rotated) return
+    const expected: [number, number][] = [[0, 0], [0, 10], [-10, 10], [-10, 0], [0, 0]]
+    expect(rotated.length).toBe(expected.length)
+    for (let i = 0; i < expected.length; i++) {
+      expect(rotated[i][0]).toBeCloseTo(expected[i][0], 7)
+      expect(rotated[i][1]).toBeCloseTo(expected[i][1], 7)
+    }
   })
 
   it('rotating by 0 degrees returns approximately the same coords', () => {
     const rotated = rotatePolygon(square, 0)
-    // Should be very close to original (may have minor floating point diffs)
+    expect(rotated).not.toBeNull()
+    if (!rotated) return
     expect(rotated.length).toBe(square.length)
   })
 
   it('rotating by 360 degrees returns approximately the same coords', () => {
     const rotated = rotatePolygon(square, 360)
+    expect(rotated).not.toBeNull()
+    if (!rotated) return
     expect(rotated.length).toBe(square.length)
-    // Each point should be very close to the original
     for (let i = 0; i < square.length; i++) {
       expect(Math.abs(rotated[i][0] - square[i][0])).toBeLessThan(0.001)
       expect(Math.abs(rotated[i][1] - square[i][1])).toBeLessThan(0.001)
     }
+  })
+
+  it('MAP-03: invalid rotation input is refused with null, never the input echoed back', () => {
+    expect(rotatePolygon(square, Number.NaN)).toBeNull()
+    expect(rotatePolygon([[0, 0], [Number.NaN, 1], [1, 1]], 45)).toBeNull()
+    expect(rotatePolygon([], 45)).toBeNull()
+    expect(rotatePolygon(square, 45, [Number.NaN, 0])).toBeNull()
   })
 })
 

@@ -50,39 +50,58 @@ export function splitPolygonWithLine(
 }
 
 /**
- * Merge two or more polygons into one using turf.union.
+ * Merge two or more polygons (each given as rings: outer first, then any
+ * interior rings) into one, preserving holes (MAP-03). Returns all rings
+ * of the unioned polygon (outer first), or null when the union is disjoint
+ * (MultiPolygon) or invalid — multipart results are rejected explicitly,
+ * never silently truncated to the first part.
  */
-export function mergePolygons(
-  polygons: [number, number][][],
-): [number, number][] | null {
+export function mergePolygonRings(
+  polygons: Array<Array<[number, number][]>>,
+): [number, number][][] | null {
   if (polygons.length < 2) return null
 
   try {
-    let result = turf.polygon([ensureClosed(polygons[0])]) as Feature<GeoPolygon>
+    const toFeature = (rings: Array<[number, number][]>) =>
+      turf.polygon(rings.map(ring => ensureClosed(ring))) as Feature<GeoPolygon>
+
+    let result = toFeature(polygons[0])
 
     for (let i = 1; i < polygons.length; i++) {
-      const next = turf.polygon([ensureClosed(polygons[i])])
+      const next = toFeature(polygons[i])
       const union = turf.union(turf.featureCollection([result, next]))
       if (union && union.geometry?.type === 'Polygon') {
-        const geometry = union.geometry as GeoPolygon
-        // Explicit rejection instead of silent hole loss (MAP-03): this
-        // single-ring API cannot represent interior rings, so a union that
-        // encloses a hole must refuse rather than fill it.
-        if (geometry.coordinates.length > 1) {
-          logger.error('[editingTools] mergePolygons refused: union encloses an interior ring that a single-ring result cannot preserve')
-          return null
-        }
-        result = turf.polygon(geometry.coordinates) as Feature<GeoPolygon>
+        result = turf.polygon((union.geometry as GeoPolygon).coordinates) as Feature<GeoPolygon>
       } else if (union && union.geometry?.type === 'MultiPolygon') {
+        logger.error('[editingTools] mergePolygonRings refused: disjoint polygons would form a MultiPolygon')
+        return null
+      } else {
         return null
       }
     }
 
-    return (result.geometry as GeoPolygon).coordinates[0] as [number, number][]
+    return (result.geometry as GeoPolygon).coordinates as [number, number][][]
   } catch (err) {
-    logger.error('[editingTools] mergePolygons failed:', { error: err })
+    logger.error('[editingTools] mergePolygonRings failed:', { error: err })
     return null
   }
+}
+
+/**
+ * Merge two or more single-ring polygons into one ring using turf.union.
+ * Single-ring contract: a union enclosing a hole is refused (null) rather
+ * than silently filled — use mergePolygonRings when holes must survive.
+ */
+export function mergePolygons(
+  polygons: [number, number][][],
+): [number, number][] | null {
+  const rings = mergePolygonRings(polygons.map(ring => [ring]))
+  if (!rings) return null
+  if (rings.length > 1) {
+    logger.error('[editingTools] mergePolygons refused: union encloses an interior ring that a single-ring result cannot preserve')
+    return null
+  }
+  return rings[0]
 }
 
 /**
@@ -102,8 +121,20 @@ export function rotatePolygon(
   coords: [number, number][],
   angleDeg: number,
   origin?: [number, number],
-): [number, number][] {
-  if (coords.length === 0) return coords
+): [number, number][] | null {
+  // Fail loud (MAP-03): invalid geometry/angle returns null — never the
+  // input silently returned as if a rotation had happened. Callers must
+  // handle null. Centroid rotation is used only when no explicit origin
+  // is supplied; digitizing caller always passes its computed origin.
+  if (
+    coords.length === 0
+    || !Number.isFinite(angleDeg)
+    || coords.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y))
+    || (origin !== undefined && (!Number.isFinite(origin[0]) || !Number.isFinite(origin[1])))
+  ) {
+    logger.error('[editingTools] rotatePolygon refused invalid input')
+    return null
+  }
   try {
     const closed = ensureClosed(coords)
     let cx = origin?.[0] ?? 0
@@ -129,7 +160,7 @@ export function rotatePolygon(
     return rotated
   } catch (err) {
     logger.error('[editingTools] rotatePolygon failed:', { error: err })
-    return coords
+    return null
   }
 }
 
