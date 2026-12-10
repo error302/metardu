@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ManualPointEntry } from '../ManualPointEntry'
 
-const renderEntry = (onCapture = jest.fn(async () => true), disabled = false) =>
-  render(<ManualPointEntry nextPointId="P7" disabled={disabled} onCapture={onCapture} />)
+const renderEntry = (onCapture = jest.fn(async () => true), disabled = false, disabledReason?: string) =>
+  render(<ManualPointEntry nextPointId="P7" disabled={disabled} disabledReason={disabledReason} onCapture={onCapture} />)
 
 const openAndFill = (easting = '500123.456', northing = '9850123.456', elevation = '30.5') => {
   fireEvent.click(screen.getByRole('button', { name: /Manual point entry/ }))
@@ -31,6 +31,15 @@ test('records a point without elevation when the height is unknown', async () =>
 test('non-numeric input keeps the record action disabled instead of storing junk', () => {
   renderEntry()
   openAndFill('not-a-number', '2000')
+  expect(screen.getByRole('button', { name: 'Record P7 (manual)' })).toBeDisabled()
+})
+
+test('shows the disabled reason instead of failing silently when setup is missing', () => {
+  renderEntry(jest.fn(async () => true), true, 'Finish station setup first')
+  fireEvent.click(screen.getByRole('button', { name: /Manual point entry/ }))
+  expect(screen.getByText('Finish station setup first')).toBeInTheDocument()
+  fireEvent.change(screen.getByLabelText('Easting (manual entry)'), { target: { value: '500123.456' } })
+  fireEvent.change(screen.getByLabelText('Northing (manual entry)'), { target: { value: '9850123.456' } })
   expect(screen.getByRole('button', { name: 'Record P7 (manual)' })).toBeDisabled()
 })
 

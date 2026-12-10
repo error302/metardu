@@ -865,6 +865,8 @@ export function FieldDataCollector({
             {!roadSurvey && !isLoadingMeasurements && !measurementsLoadFailed && (
               <ManualPointEntry
                 nextPointId={`${pointIdPrefix}${nextPointNumber}`}
+                disabled={!sessionState.setup}
+                disabledReason={!sessionState.setup ? 'Finish station setup first — complete the station setup panel, then record manual points. Manual coordinates still need a station to record from.' : undefined}
                 onCapture={(reading) => handleCapture(`${pointIdPrefix}${nextPointNumber}`, activeFeatureCode || undefined, reading)}
               />
             )}

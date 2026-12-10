@@ -17,6 +17,8 @@ interface ManualPointEntryProps {
   /** The next point ID the session would hand out, e.g. "P7". */
   nextPointId: string
   disabled?: boolean
+  /** Why recording is unavailable, shown instead of letting taps fail silently. */
+  disabledReason?: string
   /** Receives the typed coordinates in the project grid, metres. */
   onCapture: (reading: { easting: number; northing: number; elevation?: number }) => Promise<boolean>
 }
@@ -26,7 +28,7 @@ const numeric = (value: string): number | null => {
   return value.trim() && Number.isFinite(parsed) ? parsed : null
 }
 
-export function ManualPointEntry({ nextPointId, disabled = false, onCapture }: ManualPointEntryProps) {
+export function ManualPointEntry({ nextPointId, disabled = false, disabledReason, onCapture }: ManualPointEntryProps) {
   const [open, setOpen] = useState(false)
   const [easting, setEasting] = useState('')
   const [northing, setNorthing] = useState('')
@@ -120,6 +122,9 @@ export function ManualPointEntry({ nextPointId, disabled = false, onCapture }: M
           >
             {recording ? 'Recording…' : `Record ${nextPointId} (manual)`}
           </button>
+          {disabled && disabledReason && (
+            <p role="status" className="text-xs text-amber-400">{disabledReason}</p>
+          )}
           {status && (
             <p role={status.tone === 'error' ? 'alert' : 'status'} className={`text-xs ${status.tone === 'error' ? 'text-rose-400' : 'text-emerald-400'}`}>
               {status.text}
