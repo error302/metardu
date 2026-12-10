@@ -1258,8 +1258,9 @@ honesty + hole-preserving merge — MAP-03 remainder").
       (10000 outer / 400 hole), disjoint refusal, invalid-input nulls.
 - [x] Verified: editing suites 116/116 (rerun 48/48); typecheck app+tests
       clean; full lint clean (3,623 files, 0/0).
-- [ ] Still open: hole-aware split/reshape/offset, MAP-04 browser QA,
-      promotion batch.
+- [x] Promoted live as candidate `78e7a95f…` (app-only, ledger 134/134,
+      rehearsal + preflight + post-verify passed; see progress receipt).
+- [ ] Still open: hole-aware split/reshape/offset, MAP-04 browser QA.
 
 ### Remaining program order
 
