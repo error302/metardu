@@ -5,7 +5,7 @@ import { logger } from '@/lib/logger'
 import { z } from 'zod'
 import bcrypt from 'bcryptjs'
 import { getServerSession } from 'next-auth'
-import { authOptions } from '@/lib/auth'
+import { authOptions, OAUTH_NO_PASSWORD } from '@/lib/auth'
 import { db, setCurrentUserId } from '@/lib/db'
 import { rateLimit, getClientIdentifier } from '@/lib/security/rateLimit'
 import { sendTemplatedEmail } from '@/lib/email-templates'
@@ -17,7 +17,9 @@ interface UserRow {
 }
 
 const updateSchema = z.object({
-  currentPassword: z.string().min(1, 'Current password is required'),
+  // Optional only because OAuth-only accounts have no current password to
+  // prove (see the handler); password accounts are still required to send it.
+  currentPassword: z.string().min(1, 'Current password is required').optional(),
   password: z.string().min(8, 'New password must be at least 8 characters'),
 })
 
@@ -52,9 +54,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
     }
 
-    const currentValid = await bcrypt.compare(parsed.data.currentPassword, userRows[0].password_hash)
-    if (!currentValid) {
-      return NextResponse.json({ error: 'Current password is incorrect' }, { status: 400 })
+    // OAuth-only accounts (created via Google/Microsoft) store the
+    // OAUTH_NO_PASSWORD sentinel instead of a password hash, so there is no
+    // current password to prove. The already-authenticated session is the
+    // proof for setting a first password; password accounts must still
+    // prove the current password before changing it.
+    const isOauthOnlyAccount = userRows[0].password_hash === OAUTH_NO_PASSWORD
+    if (!isOauthOnlyAccount) {
+      if (!parsed.data.currentPassword) {
+        return NextResponse.json({ error: 'Current password is required' }, { status: 400 })
+      }
+      const currentValid = await bcrypt.compare(parsed.data.currentPassword, userRows[0].password_hash)
+      if (!currentValid) {
+        return NextResponse.json({ error: 'Current password is incorrect' }, { status: 400 })
+      }
     }
 
     const passwordHash = await bcrypt.hash(parsed.data.password, 12)

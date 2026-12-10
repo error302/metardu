@@ -46,6 +46,7 @@
     "mobile:build": "node scripts/mobile-setup.mjs --sync && cd android && ./gradlew assembleDebug",
     "mobile:release": "node scripts/mobile-setup.mjs --sync && cd android && ./gradlew assembleRelease",
     "mobile:bundle": "node scripts/mobile-setup.mjs --sync && cd android && ./gradlew bundleRelease",
+    "mobile:icons": "node scripts/generate-android-icons.mjs",
     "mobile:open": "npx cap open android",
     "postinstall": "node scripts/patch-cssnano.js",
     "cassini:rebuild": "python3 scripts/cassini-tooling/extract_all_v2.py && npx tsx scripts/validate_national_sheets.ts",

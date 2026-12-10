@@ -34,6 +34,10 @@ it('shows configured Google sign-in and preserves the requested workspace destin
   fireEvent.click(await screen.findByRole('button', { name: 'Continue with Google' }))
   await waitFor(() => expect(mockSignIn).toHaveBeenCalledWith('google', expect.objectContaining({ callbackUrl: '/admin' })))
 })
+it('explains that Google-created accounts have no password yet', async () => {
+  render(<LoginPage />)
+  expect(await screen.findByText(/Created your account with Google\?/)).toBeInTheDocument()
+})
 it('does not advertise Google when this runtime has no configured provider', async () => {
   render(<LoginPage />)
   await waitFor(() => expect(screen.getByRole('button', { name: /^Sign In$/ })).toBeInTheDocument())

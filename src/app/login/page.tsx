@@ -9,6 +9,7 @@ import Image from 'next/image'
 import { logger } from '@/lib/logger'
 import { safeRedirectPath } from '@/lib/auth/safeRedirect'
 import { authFetch, signInErrorMessage } from '@/lib/auth/client'
+import { Capacitor } from '@capacitor/core'
 
 type View = 'login' | 'forgot' | 'sent'
 
@@ -53,6 +54,11 @@ function LoginForm() {
   const [emailTouched, setEmailTouched] = useState(false)
   const [passwordTouched, setPasswordTouched] = useState(false)
   const [imageLoaded, setImageLoaded] = useState(false)
+  const [isNativeApp, setIsNativeApp] = useState(false)
+
+  useEffect(() => {
+    try { setIsNativeApp(Capacitor.isNativePlatform()) } catch { /* plain web runtime */ }
+  }, [])
 
   useEffect(() => { document.title = 'Login — METARDU' }, [])
 
@@ -402,6 +408,15 @@ function LoginForm() {
                       {loading ? 'Signing in...' : 'Sign In'}
                     </button>
                   </form>
+
+                  <p className="mt-5 text-center text-xs leading-relaxed text-white/60">
+                    Created your account with Google? It has no password yet — continue with Google above, or use Forgot password to set an email password you can also use inside the app.
+                  </p>
+                  {isNativeApp && (
+                    <p role="note" className="mt-2 text-center text-xs leading-relaxed text-white/60">
+                      Google sign-in cannot finish inside the app, so email and password is the sign-in method here.
+                    </p>
+                  )}
 
                   <p className="text-center mt-6 text-white/60 text-sm">
                     Don&apos;t have an account?{' '}

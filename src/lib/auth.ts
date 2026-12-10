@@ -10,7 +10,7 @@ import { activateTrialForVerifiedSignIn } from '@/lib/auth/trialActivation'
 import { resolveEffectiveRole } from '@/lib/auth/effectiveRole'
 
 /** Sentinel password hash for OAuth-only users (no password login possible) */
-const OAUTH_NO_PASSWORD = 'OAUTH_NO_PASSWORD'
+export const OAUTH_NO_PASSWORD = 'OAUTH_NO_PASSWORD'
 
 // ─── Row types ───────────────────────────────────────────────────────────────
 interface AuthUserRow {
