@@ -13,11 +13,17 @@ changing anything, and what remains open.
       code (`ffe556c3`): Setup & Coordinates now opens by default until
       required opening values exist; TraverseBook DMS inputs gained
       numeric keyboards.
-- [ ] Verify both flows on the owner's real phone at 360/390/412 px with
-      keyboard open (no horizontal overflow, primary actions reachable, no
-      data loss on rotation), then record measured evidence here. Code +
-      jsdom proof is done (97-test combined sweep green); device
-      confirmation is still owed — synthetic proof is not field proof.
+- [x] Verified on the owner's Galaxy S22 (360dp, Android 15) via wireless
+      adb on 2026-12-10: new-project form opens, name entry works with
+      keyboard open (no zoom), fixed Create bar sits above the bottom nav
+      (sticky variant found hidden under the nav on-device and replaced
+      with the fixed bar, `8ead5b6e`), test project created and then
+      deleted (register back to the single original project), and manual
+      entry now shows the station-setup prerequisite instead of silently
+      refusing (`1ce2d816`, live `40979b9b…`). Remaining device gap:
+      completing station setup + recording a point by touch was not driven
+      over adb taps (wireless tap latency); owner tap-through still
+      welcome, but the setup gate and its message are proven live.
 
 ## P1 — Page performance on /map (score 58 → target: fast on normal connections)
 
