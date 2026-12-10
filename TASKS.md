@@ -1281,6 +1281,20 @@ Full narrative in `docs/SURVEYORS_WORKSPACE_PROGRESS.md` ("Hole-aware split
 - [ ] Still open: hole-aware reshape/offset, multipart features, MAP-04
       browser/device QA, promotion batch.
 
+## Hole-aware offset and reshape (MAP-03 completion) — 2026-12-10 (implemented and verified in source, not promoted)
+
+Full narrative in `docs/SURVEYORS_WORKSPACE_PROGRESS.md` ("Hole-aware
+offset and reshape — MAP-03 completion").
+
+- [x] `createOffsetRings` (outer expands, holes shrink, containment
+      validated, collapse refuses) and `reshapeHoledPolygon` (holes
+      preserved inside kept region, segment crossings refuse); digitizing
+      caller carries all rings for offset/reshape.
+- [x] Known answers: frame offset areas/bounds, collapse refusal, holed
+      reshape net area, crossing refusal. Suites 120/120 + 132/132 combined;
+      typecheck clean; full lint clean (3,623 files, 0/0).
+- [ ] Still open: multipart features, MAP-04 browser QA, promotion batch.
+
 ### Remaining program order
 
 Resume the master directive after the promotion decision: MAP-01–04 and the

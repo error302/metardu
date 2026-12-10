@@ -1138,6 +1138,46 @@ Branch `feature/collect-merge-2026-12-08`, on top of the promoted
   contracts); multipart (MultiPolygon) features remain unsupported by
   these tools. Browser drag-level proof remains MAP-04 device QA.
 
+## Hole-aware offset and reshape — MAP-03 completion (2026-12-10, source implemented and verified, not promoted)
+
+### Measured before changing anything
+
+- Offset accepted a single ring only; the digitizing caller refused holed
+  polygons for offset and skipped them for reshape. Split (previous slice)
+  and merge already preserved holes; offset/reshape were the remaining
+  single-ring holdouts.
+
+### Implemented
+
+- `createOffsetRings`: outer ring offsets outward/inward with the existing
+  exact single-ring logic (extracted as `offsetSinglePolygonRing`); holes
+  move the opposite way (void shrinks as material expands) and every
+  shifted hole must remain strictly inside the shifted outer and clear of
+  other holes, or the whole offset refuses (null).
+- `reshapeHoledPolygon`: outer reshaped by the exact-junction splice;
+  holes survive only wholly inside the reshaped outer without touching the
+  new segment, otherwise refuse (null).
+- Digitizing caller: offset/reshape now carry all rings; reshape result
+  handling accepts single-ring or multi-ring results; stale
+  interior-ring refusals removed (failures still report clearly).
+- Known-answer tests: frame offset (+5 m: outer 12100 m², hole 100 m²,
+  exact bounds), collapsing offset refusal, holed reshape preserving the
+  hole at exact net area, hole-crossing reshape refusal.
+
+### Verified
+
+- `npx jest` editingTools + digitizingHandlerContract + src/app/map:
+  120/120 (first run), then 132/132 combined with split integrity in the
+  MAP-02 completion sweep.
+- `npm run typecheck:app` + `typecheck:tests` clean (Pressable-style
+  union indexing and non-null-assertion lint fixed properly); full lint
+  clean (3,623 files, 0/0).
+
+### Not verified / still open
+
+- Multipart (MultiPolygon) features remain unsupported by these tools;
+  browser drag-level proof remains MAP-04 device QA. No promotion yet.
+
 ## Verified Phase 0 promotion receipt (2026-12-07)
 
 - The broad-merge lint-gate correction was committed as `cf5bdfe7`. For more

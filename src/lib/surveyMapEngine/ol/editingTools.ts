@@ -16,6 +16,7 @@ import { logger } from '@/lib/logger'
 import * as turf from '@turf/turf'
 import type { Feature, Polygon as GeoPolygon } from 'geojson'
 import { assertProjectedCrs, surveyArea } from '@/lib/spatial/projectCrs'
+import { segmentsIntersect, strictPointInRing } from '@/lib/spatial/simplePolygon'
 import { splitSimpleParcel, splitParcelWithHoles, ParcelSplitError, type ParcelSplitWithHoles } from '../core/parcelSplit'
 
 export interface SplitResult {
@@ -216,29 +217,92 @@ export function createOffset(
 
     if (!isPolygon) return offsetOpenLine(coords, distance)
 
-    const closed = ensureClosed(coords)
-    const openRing = stripClosingCoordinate(closed)
-    if (openRing.length < 3) return null
-    const orientation = Math.sign(signedRingArea(openRing))
-    if (orientation === 0) return null
-
-    // Positive polygon offsets expand outward; negative offsets move inward.
-    // Coordinates and distance are in the declared projected project grid,
-    // so this is planar metric work rather than a geographic Turf buffer.
-    const signedDistance = distance * -orientation
-    const shifted = offsetClosedRing(openRing, signedDistance)
-    if (!shifted || shifted.length < 4) return null
-    const originalArea = surveyArea(closed, projectCrs)
-    const shiftedArea = surveyArea(shifted, projectCrs)
-    const areaTolerance = Math.max(1e-8, originalArea * 1e-12)
-    if (distance > 0 ? shiftedArea <= originalArea + areaTolerance : shiftedArea >= originalArea - areaTolerance) return null
-
-    const shiftedPolygon = turf.polygon([shifted])
-    if (!turf.booleanValid(shiftedPolygon)) return null
-    if (Math.sign(signedRingArea(shifted)) !== orientation) return null
-    return shifted
+    return offsetSinglePolygonRing(coords, distance, projectCrs)
   } catch (err) {
     logger.error('[editingTools] createOffset failed:', { error: err })
+  }
+  return null
+}
+
+/**
+ * Offset one closed polygon ring: positive distances expand the ring's own
+ * interior, negative shrink it. Planar metric work in the declared grid.
+ */
+function offsetSinglePolygonRing(
+  coords: [number, number][],
+  distance: number,
+  projectCrs: string,
+): [number, number][] | null {
+  const closed = ensureClosed(coords)
+  const openRing = stripClosingCoordinate(closed)
+  if (openRing.length < 3) return null
+  const orientation = Math.sign(signedRingArea(openRing))
+  if (orientation === 0) return null
+
+  const signedDistance = distance * -orientation
+  const shifted = offsetClosedRing(openRing, signedDistance)
+  if (!shifted || shifted.length < 4) return null
+  const originalArea = surveyArea(closed, projectCrs)
+  const shiftedArea = surveyArea(shifted, projectCrs)
+  const areaTolerance = Math.max(1e-8, originalArea * 1e-12)
+  if (distance > 0 ? shiftedArea <= originalArea + areaTolerance : shiftedArea >= originalArea - areaTolerance) return null
+
+  const shiftedPolygon = turf.polygon([shifted])
+  if (!turf.booleanValid(shiftedPolygon)) return null
+  if (Math.sign(signedRingArea(shifted)) !== orientation) return null
+  return shifted
+}
+
+/**
+ * Offset a polygon with interior rings (MAP-03 completion). The outer ring
+ * expands/shrinks with `distance`; each hole moves the opposite way (the
+ * void shrinks as material expands). Every shifted hole must remain
+ * strictly inside the shifted outer ring and clear of the other holes, or
+ * the whole offset refuses (null) — never a self-intersecting result.
+ */
+export function createOffsetRings(
+  rings: Array<[number, number][]>,
+  distance: number,
+  projectCrs: string,
+): [number, number][][] | null {
+  try {
+    assertProjectedCrs(projectCrs)
+    if (rings.length === 0 || !Number.isFinite(distance) || distance === 0) return null
+    if (rings.some(ring => ring.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y)))) return null
+
+    const shiftedOuter = offsetSinglePolygonRing(rings[0], distance, projectCrs)
+    if (!shiftedOuter) return null
+    const outerOpenPoints = stripClosingCoordinate(shiftedOuter).map(([x, y]) => ({ easting: x, northing: y }))
+
+    const shiftedHoles: [number, number][][] = []
+    for (const hole of rings.slice(1)) {
+      const shiftedHole = offsetSinglePolygonRing(hole, -distance, projectCrs)
+      if (!shiftedHole) return null
+      const holeOpen = stripClosingCoordinate(shiftedHole)
+      for (const [x, y] of holeOpen) {
+        if (!strictPointInRing({ easting: x, northing: y }, outerOpenPoints)) return null
+      }
+      for (let e = 0; e < holeOpen.length; e++) {
+        const a = { easting: holeOpen[e][0], northing: holeOpen[e][1] }
+        const b = { easting: holeOpen[(e + 1) % holeOpen.length][0], northing: holeOpen[(e + 1) % holeOpen.length][1] }
+        for (let o = 0; o < outerOpenPoints.length; o++) {
+          if (segmentsIntersect(a, b, outerOpenPoints[o], outerOpenPoints[(o + 1) % outerOpenPoints.length])) return null
+        }
+        for (const other of shiftedHoles) {
+          const otherOpen = stripClosingCoordinate(other)
+          for (let q = 0; q < otherOpen.length; q++) {
+            const c = { easting: otherOpen[q][0], northing: otherOpen[q][1] }
+            const d = { easting: otherOpen[(q + 1) % otherOpen.length][0], northing: otherOpen[(q + 1) % otherOpen.length][1] }
+            if (segmentsIntersect(a, b, c, d)) return null
+          }
+        }
+      }
+      shiftedHoles.push(shiftedHole)
+    }
+
+    return [ensureClosed(shiftedOuter), ...shiftedHoles.map(hole => ensureClosed(hole))]
+  } catch (err) {
+    logger.error('[editingTools] createOffsetRings failed:', { error: err })
   }
   return null
 }
@@ -335,6 +399,53 @@ export function reshapePolygon(
   } catch {
     return null
   }
+}
+
+/**
+ * Reshape a polygon with interior rings (MAP-03 completion). The outer ring
+ * is reshaped by the exact-junction splice; every hole must survive wholly
+ * inside the reshaped outer ring without touching the new segment, or the
+ * reshape refuses (null) — holes are never silently dropped or moved.
+ */
+export function reshapeHoledPolygon(
+  rings: Array<[number, number][]>,
+  newSegmentCoords: [number, number][],
+  projectCrs: string,
+): [number, number][][] | null {
+  try {
+    assertProjectedCrs(projectCrs)
+    if (rings.length === 0) return null
+    const newOuter = reshapePolygon(rings[0], newSegmentCoords, projectCrs)
+    if (!newOuter) return null
+
+    const outerOpenPoints = stripClosingCoordinate(newOuter).map(([x, y]) => ({ easting: x, northing: y }))
+    const segmentPoints = newSegmentCoords.map(([x, y]) => ({ easting: x, northing: y }))
+    const preservedHoles: [number, number][][] = []
+
+    for (const hole of rings.slice(1)) {
+      const holeOpen = stripClosingCoordinate(ensureClosed(hole))
+      const holePoints = holeOpen.map(([x, y]) => ({ easting: x, northing: y }))
+      for (const vertex of holePoints) {
+        if (!strictPointInRing(vertex, outerOpenPoints)) return null
+      }
+      for (let e = 0; e < holeOpen.length; e++) {
+        const a = holePoints[e]
+        const b = holePoints[(e + 1) % holeOpen.length]
+        for (let s = 0; s < segmentPoints.length - 1; s++) {
+          if (segmentsIntersect(a, b, segmentPoints[s], segmentPoints[s + 1])) return null
+        }
+        for (let o = 0; o < outerOpenPoints.length; o++) {
+          if (segmentsIntersect(a, b, outerOpenPoints[o], outerOpenPoints[(o + 1) % outerOpenPoints.length])) return null
+        }
+      }
+      preservedHoles.push(ensureClosed(holeOpen))
+    }
+
+    return [ensureClosed(newOuter), ...preservedHoles]
+  } catch (err) {
+    logger.error('[editingTools] reshapeHoledPolygon failed:', { error: err })
+  }
+  return null
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────────

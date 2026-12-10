@@ -11,7 +11,9 @@ import {
   mergePolygonRings,
   rotatePolygon,
   createOffset,
+  createOffsetRings,
   reshapePolygon,
+  reshapeHoledPolygon,
 } from '@/lib/surveyMapEngine/ol/editingTools'
 
 // Declared reference systems for the synthetic controls in this suite.
@@ -245,6 +247,26 @@ describe('createOffset', () => {
     const line: [number, number][] = [[200000, 9900000], [200100, 9900000]]
     expect(createOffset(line, 5, false, 'EPSG:3857')).toBeNull()
   })
+
+  it('MAP-03: offsets holed polygons — outer expands, hole shrinks, areas exact', () => {
+    const outer: [number, number][] = [[200000, 9900000], [200100, 9900000], [200100, 9900100], [200000, 9900100], [200000, 9900000]]
+    const hole: [number, number][] = [[200040, 9900040], [200040, 9900060], [200060, 9900060], [200060, 9900040], [200040, 9900040]]
+    const rings = createOffsetRings([outer, hole], 5, fixtureCrs21037)
+    expect(rings).not.toBeNull()
+    if (!rings) return
+    expect(rings).toHaveLength(2)
+    // Outer 110×110, hole shrunk to 10×10.
+    expect(ringArea(rings[0])).toBeCloseTo(12100, 6)
+    expect(ringArea(rings[1])).toBeCloseTo(100, 6)
+    expect(Math.min(...rings[0].map(([e]) => e))).toBeCloseTo(199995, 8)
+    expect(Math.min(...rings[1].map(([e]) => e))).toBeCloseTo(200045, 8)
+  })
+
+  it('MAP-03: an offset that collapses a hole refuses instead of intersecting itself', () => {
+    const outer: [number, number][] = [[200000, 9900000], [200100, 9900000], [200100, 9900100], [200000, 9900100], [200000, 9900000]]
+    const hole: [number, number][] = [[200040, 9900040], [200040, 9900060], [200060, 9900060], [200060, 9900040], [200040, 9900040]]
+    expect(createOffsetRings([outer, hole], 30, fixtureCrs21037)).toBeNull()
+  })
 })
 
 describe('reshapePolygon', () => {
@@ -321,5 +343,21 @@ describe('reshapePolygon', () => {
     const last = result[result.length - 1]
     expect(Math.abs(first[0] - last[0])).toBeLessThan(1)
     expect(Math.abs(first[1] - last[1])).toBeLessThan(1)
+  })
+
+  it('MAP-03: holed reshape preserves holes wholly inside the kept region', () => {
+    const hole: [number, number][] = [[60, 40], [60, 60], [80, 60], [80, 40], [60, 40]]
+    const result = reshapeHoledPolygon([square, hole], [[-10, 90], [110, 90]], fixtureCrs21037)
+    expect(result).not.toBeNull()
+    if (!result) return
+    expect(result).toHaveLength(2)
+    // Kept outer is the bottom 100×90; hole (20×20) survives intact.
+    expect(ringArea(result[0])).toBeCloseTo(9000, 7)
+    expect(ringArea(result[1])).toBeCloseTo(400, 7)
+  })
+
+  it('MAP-03: holed reshape refuses a segment crossing the hole', () => {
+    const hole: [number, number][] = [[60, 40], [60, 60], [80, 60], [80, 40], [60, 40]]
+    expect(reshapeHoledPolygon([square, hole], [[-10, 50], [110, 50]], fixtureCrs21037)).toBeNull()
   })
 })

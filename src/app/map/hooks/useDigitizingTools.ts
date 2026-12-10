@@ -130,23 +130,19 @@ export function useDigitizingTools({
             SRID_3857,
             currentSurveyCrs,
           )
-          const { reshapePolygon, splitPolygonWithLine, splitHoledPolygonWithLine } = await import('@/lib/surveyMapEngine/ol/editingTools')
+          const { reshapePolygon, reshapeHoledPolygon, splitPolygonWithLine, splitHoledPolygonWithLine } = await import('@/lib/surveyMapEngine/ol/editingTools')
           const candidates = getPolygonFeatures(drawSource)
           let targetFeature: Feature | null = null
-          let result: [number, number][] | import('@/lib/surveyMapEngine/ol/editingTools').SplitResult | import('@/lib/surveyMapEngine/ol/editingTools').HoledSplitResult | null = null
-          let skippedInteriorRings = false
+          let result: [number, number][] | [number, number][][] | import('@/lib/surveyMapEngine/ol/editingTools').SplitResult | import('@/lib/surveyMapEngine/ol/editingTools').HoledSplitResult | null = null
 
           for (const candidate of candidates) {
             const geometry = candidate.getGeometry()
             if (!geometry || geometry.getType() !== 'Polygon') continue
             const rings = (geometry as import('ol/geom/Polygon').default).getCoordinates()
             if (rings.length === 0) continue
-            // Split preserves interior rings (MAP-02 completion); reshape
-            // still refuses holed polygons explicitly.
-            if (activeDigitizingTool === 'reshape' && rings.length > 1) {
-              skippedInteriorRings = true
-              continue
-            }
+            // Split and reshape preserve interior rings (MAP-02/03
+            // completion); a reshape segment crossing a hole refuses
+            // explicitly in reshapeHoledPolygon.
             const allRingsProject = await Promise.all(
               rings.map((ring) => transformCoordinates(ring, SRID_3857, currentSurveyCrs)),
             )
@@ -154,7 +150,9 @@ export function useDigitizingTools({
               ? (rings.length > 1
                   ? splitHoledPolygonWithLine(allRingsProject, lineCoordinates, currentSurveyCrs)
                   : splitPolygonWithLine(allRingsProject[0], lineCoordinates, currentSurveyCrs))
-              : reshapePolygon(allRingsProject[0], lineCoordinates, currentSurveyCrs)
+              : (rings.length > 1
+                  ? reshapeHoledPolygon(allRingsProject, lineCoordinates, currentSurveyCrs)
+                  : reshapePolygon(allRingsProject[0], lineCoordinates, currentSurveyCrs))
             if (candidateResult) {
               targetFeature = candidate
               result = candidateResult
@@ -164,11 +162,9 @@ export function useDigitizingTools({
 
           if (cancelled) return
           if (!targetFeature || !result) {
-            report(setSaveMsg, skippedInteriorRings
-              ? 'Reshape currently preserves simple polygons only; this polygon has interior rings.'
-              : activeDigitizingTool === 'split'
-                ? 'Split failed — the line must cross one polygon at two points.'
-                : 'Reshape failed — the line must intersect a polygon boundary.')
+            report(setSaveMsg, activeDigitizingTool === 'split'
+              ? 'Split failed — the line must cross one polygon at two points.'
+              : 'Reshape failed — the line must intersect a polygon boundary without crossing an interior ring.')
             return
           }
 
@@ -196,8 +192,13 @@ export function useDigitizingTools({
             pushHistory()
             report(setSaveMsg, `Split into 2 polygons (${split.area1.toFixed(1)} grid m² + ${split.area2.toFixed(1)} grid m²)`, 5000)
           } else {
-            const reshaped = (result as Coordinate[]).map(([e, n]) => transform([e, n], currentSurveyCrs, SRID_3857))
-            const replacement = new FeatureCtor({ geometry: new Polygon([reshaped]), source: 'reshape' })
+            const reshapeResult = result as Coordinate[] | Coordinate[][]
+            const reshapedRings = (Array.isArray(reshapeResult[0]?.[0])
+              ? (reshapeResult as Coordinate[][])
+              : [reshapeResult as Coordinate[]]).map((ring) =>
+              ring.map(([e, n]) => transform([e, n], currentSurveyCrs, SRID_3857)),
+            )
+            const replacement = new FeatureCtor({ geometry: new Polygon(reshapedRings), source: 'reshape' })
             inheritSketchTag(targetFeature, replacement)
             drawSource.removeFeature(targetFeature)
             drawSource.addFeature(replacement)
@@ -387,29 +388,48 @@ export function useDigitizingTools({
         return
       }
 
+      const sourceRings = isPolygon
+        ? (geometry as import('ol/geom/Polygon').default).getCoordinates()
+        : null
       const sourceCoordinates = isPolygon
-        ? (geometry as import('ol/geom/Polygon').default).getCoordinates()[0]
+        ? sourceRings?.[0]
         : (geometry as import('ol/geom/LineString').default).getCoordinates()
-      if (isPolygon && (geometry as import('ol/geom/Polygon').default).getCoordinates().length > 1) {
-        report(setSaveMsg, 'Offset currently supports simple polygons without interior rings.')
-        return
-      }
       if (!sourceCoordinates || sourceCoordinates.length < 2) {
         report(setSaveMsg, 'The selected feature does not have enough coordinates to offset.')
         return
       }
-      const projectCoordinates = await transformCoordinates(sourceCoordinates, SRID_3857, currentSurveyCrs)
-      const offset = editingTools.createOffset(projectCoordinates, offsetDistance, isPolygon, currentSurveyCrs)
-      if (!offset) {
+      // Holed polygons offset every ring (outer expands, holes shrink for a
+      // positive distance) via createOffsetRings; single-ring and line paths
+      // keep the existing createOffset contract.
+      const offsetRings3857 = isPolygon && sourceRings && sourceRings.length > 1
+        ? await (async () => {
+            const projectRings = await Promise.all(
+              sourceRings.map((ring) => transformCoordinates(ring, SRID_3857, currentSurveyCrs)),
+            )
+            const offsetRings = editingTools.createOffsetRings(projectRings, offsetDistance, currentSurveyCrs)
+            return offsetRings?.map((ring) => ring.map(([e, n]) => transform([e, n], currentSurveyCrs, SRID_3857))) ?? null
+          })()
+        : null
+      const offset = isPolygon && sourceRings && sourceRings.length > 1
+        ? null
+        : editingTools.createOffset(
+            await transformCoordinates(sourceCoordinates, SRID_3857, currentSurveyCrs),
+            offsetDistance,
+            isPolygon,
+            currentSurveyCrs,
+          )
+      if (!offset && !offsetRings3857) {
         report(setSaveMsg, 'Offset could not be created for the selected geometry.')
         return
       }
 
-      const offset3857 = offset.map(([e, n]) => transform([e, n], currentSurveyCrs, SRID_3857))
       const { default: FeatureCtor } = await import('ol/Feature')
+      const offset3857 = offset?.map(([e, n]) => transform([e, n], currentSurveyCrs, SRID_3857)) ?? null
       const newGeometry = isPolygon
-        ? new (await import('ol/geom/Polygon')).default([offset3857])
-        : new (await import('ol/geom/LineString')).default(offset3857)
+        ? new (await import('ol/geom/Polygon')).default(
+            offsetRings3857 ?? (offset3857 ? [offset3857] : []),
+          )
+        : new (await import('ol/geom/LineString')).default(offset3857 ?? [])
       const offsetFeature = new FeatureCtor({
         geometry: newGeometry,
         source: 'offset',
