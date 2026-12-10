@@ -1006,6 +1006,31 @@ Branch `feature/collect-merge-2026-12-08`, on top of the promoted
   specific tap still fails on the owner's phone, capture the screen/step
   and it becomes the next measured fix. No promotion for this slice yet.
 
+## Verified MAP-02/03 + SW-007 + motion + mobile-P0 promotion receipt (2026-12-10)
+
+- Promoted commits (branch, also fast-forwarded into `origin/main`
+  `132b9233… → e1bb2dd7…` with full pre-push gates green):
+  `aba7ea44` MAP-02/03, `4d821dfe` SW-007, `3efb82a7` motion system,
+  `ffe556c3` mobile P0, `e1bb2dd7` receipts.
+- Source `dee160cb1848550286b4cb5c49f4fea3886f67dba06c4352a161dbb67866e73d`,
+  release `c1b2175f821af6bc0f29c7c96e1d5599a286fbd7`, candidate image
+  `sha256:39268d1ede7be33e22d13a8f27fad718c2c3f5713cb3166f563a836d568733f0`.
+  Previous live `sha256:29bcf947…` retained as
+  `metardu-metardu-app:rollback-current` (verified by image inspect).
+- App-only promotion (no migration diff; ledger 134/134). Recovery
+  rehearsal against the still-fresh backup pair `20261209_222610`
+  (pair id `ef0a9070…`) passed all checks including freshness, restore
+  fingerprints, quiescence and cleanup; preflight passed; promote took
+  its checkpoint backup (2026-12-10T00:08:15Z) and recreated only the app.
+  Post-promotion `docker:verify` passed; exactly one app container,
+  healthy on the candidate image.
+- Still open: real-device confirmation of the mobile P0 fixes (owner
+  phone at 360/390/412 px with keyboard open), MAP-04 browser-level
+  known-answer runs, holed/multipart geometry APIs, automation
+  trigger/persistence wiring, offline convergence, GLOB datum-control
+  validation, and the Play Store Android release track (owner account
+  verified 2026-12-10; `mobile:bundle` release process exists).
+
 ## Verified Phase 0 promotion receipt (2026-12-07)
 
 - The broad-merge lint-gate correction was committed as `cf5bdfe7`. For more

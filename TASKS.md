@@ -1234,6 +1234,16 @@ Commits `4d821dfe` (SW-007) and `3efb82a7` (motion). Full narratives in
       fieldwork; promotion batch pending (SW-007 + motion + MAP-02/03 +
       mobile P0).
 
+## Promotion receipt — MAP-02/03 + SW-007 + motion + mobile P0 (2026-12-10, LIVE)
+
+- [x] Promoted `aba7ea44`…`e1bb2dd7` as candidate `39268d1e…`
+      (source `dee160cb…`, release `c1b2175f…`): rehearsal passed on the
+      fresh pair `20261209_222610`, preflight passed, app-only promotion
+      (ledger 134/134), previous live retained as `:rollback-current`
+      (`29bcf947…`, verified), post-promotion `docker:verify` passed,
+      `origin/main` fast-forwarded to `e1bb2dd7`. Full narrative in the
+      progress doc promotion receipt.
+
 ### Remaining program order
 
 Resume the master directive after the promotion decision: MAP-01–04 and the
