@@ -1075,6 +1075,20 @@ Branch `feature/collect-merge-2026-12-08`, on top of the promoted
   drag-level proof of merge/rotate remains for MAP-04 device QA. No
   promotion for this slice yet.
 
+## Verified MAP-03 remainder promotion receipt (2026-12-10)
+
+- Promoted `eb519175` (rotate honesty + hole-preserving merge) as
+  candidate `sha256:78e7a95f…` (source `75beb207…`, release
+  `ee103f68…`): fresh-pair rehearsal passed on pair `20261209_222610`,
+  preflight passed, app-only promotion (ledger 134/134), previous live
+  `39268d1e…` retained as rollback-current by the promote flow,
+  post-promotion `docker:verify` passed, `origin/main` fast-forwarded
+  `e1bb2dd7… → eb519175…` with full pre-push gates green.
+- Still open: MAP-04 browser/device QA, hole-aware split,
+  automation trigger/persistence wiring, offline convergence, GLOB
+  datum-control validation, mobile-P0 real-device confirmation, and the
+  Play Store Android release track.
+
 ## Verified Phase 0 promotion receipt (2026-12-07)
 
 - The broad-merge lint-gate correction was committed as `cf5bdfe7`. For more
