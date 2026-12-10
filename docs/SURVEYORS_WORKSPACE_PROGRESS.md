@@ -1089,7 +1089,15 @@ Branch `feature/collect-merge-2026-12-08`, on top of the promoted
   datum-control validation, mobile-P0 real-device confirmation, and the
   Play Store Android release track.
 
-## Hole-aware split — MAP-02 completion (2026-12-10, source implemented and verified, not promoted)
+## Hole-aware split — MAP-02 completion (2026-12-10, promoted live as `40299cad…`)
+
+- Promotion: candidate `sha256:40299cad…` (source `0236280f…`, release
+  `d010c39f…`) promoted app-only (ledger 134/134). The first rehearsal
+  correctly failed the freshness gate (backup pair predated a live write
+  at 02:56Z); a fresh pair `20261210_032848` (id `c18bf3c8…`) was taken
+  and the rehearsal then passed all checks. Preflight passed, promote
+  checkpoint 2026-12-10T03:42:44Z, post-promotion `docker:verify`
+  passed, `origin/main` fast-forwarded to `38a08de0`.
 
 ### Measured before changing anything
 
