@@ -13,80 +13,7 @@ export interface EnterpriseSettings {
   customDomain?: string
 }
 
-export interface SubscriptionPlan {
-  id: string
-  name: string
-  tier: 'starter' | 'professional' | 'enterprise'
-  price: number
-  currency: string
-  features: string[]
-  projectsLimit: number
-  teamMembersLimit: number
-  storageGb: number
-  support: 'email' | 'priority' | 'dedicated'
-}
-
-export const SUBSCRIPTION_PLANS: SubscriptionPlan[] = [
-  {
-    id: 'starter',
-    name: 'Starter',
-    tier: 'starter',
-    price: 0,
-    currency: 'USD',
-    features: [
-      '5 Survey Projects',
-      'Basic Tools',
-      'Field Mode',
-      'PDF Reports',
-      'Community Support'
-    ],
-    projectsLimit: 5,
-    teamMembersLimit: 1,
-    storageGb: 1,
-    support: 'email'
-  },
-  {
-    id: 'professional',
-    name: 'Professional',
-    tier: 'professional',
-    price: 49,
-    currency: 'USD',
-    features: [
-      'Unlimited Projects',
-      'All Survey Tools',
-      'Advanced Modules',
-      'GNSS Processing',
-      'Parcel Intelligence',
-      'Priority Support',
-      'API Access'
-    ],
-    projectsLimit: -1,
-    teamMembersLimit: 10,
-    storageGb: 50,
-    support: 'priority'
-  },
-  {
-    id: 'enterprise',
-    name: 'Enterprise',
-    tier: 'enterprise',
-    price: 199,
-    currency: 'USD',
-    features: [
-      'Everything in Professional',
-      'White-label Branding',
-      'Custom Domain',
-      'Dedicated Support',
-      'University API',
-      'Insurance Integration',
-      'Cloud Rendering',
-      'Advanced Analytics'
-    ],
-    projectsLimit: -1,
-    teamMembersLimit: -1,
-    storageGb: 500,
-    support: 'dedicated'
-  }
-]
+// Plan pricing/entitlements live in src/lib/subscription/catalog.ts (single source).
 
 export interface TeamMember {
   id: string
@@ -117,30 +44,6 @@ export interface CloudProject {
   createdAt: string
   completedAt?: string
   resultUrl?: string
-}
-
-export function getPlanById(id: string): SubscriptionPlan | undefined {
-  return SUBSCRIPTION_PLANS.find((p) => p.id === id)
-}
-
-export function canAccessFeature(planId: string, feature: string): boolean {
-  const plan = getPlanById(planId)
-  if (!plan) return false
-  return plan.features.includes(feature) || plan.tier === 'enterprise'
-}
-
-export function canCreateProject(planId: string, currentCount: number): boolean {
-  const plan = getPlanById(planId)
-  if (!plan) return false
-  if (plan.projectsLimit === -1) return true
-  return currentCount < plan.projectsLimit
-}
-
-export function canAddTeamMember(planId: string, currentCount: number): boolean {
-  const plan = getPlanById(planId)
-  if (!plan) return false
-  if (plan.teamMembersLimit === -1) return true
-  return currentCount < plan.teamMembersLimit
 }
 
 export interface WhiteLabelConfig {

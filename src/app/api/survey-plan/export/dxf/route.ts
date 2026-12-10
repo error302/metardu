@@ -19,6 +19,7 @@ import { log } from '@/lib/logger'
 import { generateCadastralPlanDXF } from '@/lib/export/cadastralPlanDXF'
 import { reportCrs } from '@/lib/generators/reportCrs'
 import type { SurveyPlanData, MonumentType, FenceOffset, AdjacentLot, ControlPoint } from '@/lib/reports/surveyPlan/types'
+import { checkFeatureAccess } from '@/lib/subscription/subscriptionEngine'
 
 // ─── DB Row Interfaces ───────────────────────────────────────────────────────
 
@@ -105,6 +106,15 @@ export const GET = apiHandler({ auth: true, rateLimit: { max: 60, windowMs: 6000
       { error: 'Missing projectId query parameter', code: 'MISSING_PROJECT_ID' },
       { status: 400 },
     )
+  }
+
+  // ── Plan gate: DB-backed DXF export is a paid feature (dxf_export) ──
+  const feature = await checkFeatureAccess(ctx.userId, 'dxf_export', ctx.session?.user?.email ?? undefined, { reserveTrialExport: true })
+  if (feature.trialExportLimitReached) {
+    return NextResponse.json({ error: feature.reason, code: 'TRIAL_EXPORT_LIMIT' }, { status: 429 })
+  }
+  if (!feature.allowed) {
+    return NextResponse.json({ error: 'DXF export requires an active eligible plan.' }, { status: 403 })
   }
 
   // ── Load project data ──

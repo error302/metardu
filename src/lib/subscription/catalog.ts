@@ -1,3 +1,15 @@
+import { FEATURE_LABELS, TIERS, type FeatureKey } from './featureGates'
+
+/**
+ * Single source of truth for marketed plan features: derived from the
+ * enforced entitlement tiers (`featureGates.ts`) so pricing copy can
+ * never promise a capability the server does not gate. Seat facts are
+ * surfaced separately by the pricing UI (included seats / per-seat price).
+ */
+function catalogFeatures(planId: PlanId): string[] {
+  return TIERS[planId].features.map((key: FeatureKey) => FEATURE_LABELS[key])
+}
+
 export type CurrencyCode =
   | 'KES'
   | 'UGX'
@@ -54,14 +66,7 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
     includedSeats: 1,
     isPerSeat: false,
     contactSales: false,
-    features: [
-      'All quick calculation tools',
-      '1 survey project',
-      'Up to 50 survey points',
-      'Basic PDF report (watermarked)',
-      'CSV import',
-      'Offline calculations',
-    ],
+    features: catalogFeatures('free'),
   },
 
   // ── Pro — single surveyor ───────────────────────────────────────────
@@ -104,17 +109,7 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
     includedSeats: 1,
     isPerSeat: false,
     contactSales: false,
-    features: [
-      'Unlimited projects',
-      'Unlimited survey points',
-      'Full professional PDF reports',
-      'DXF & LandXML export',
-      'Report share link',
-      'GPS Stakeout mode',
-      'Total station & GNSS connection',
-      'Process notes',
-      'Priority email support',
-    ],
+    features: catalogFeatures('pro'),
   },
 
   // ── Team — 3 seats included, per-seat above ─────────────────────────
@@ -185,17 +180,7 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
     includedSeats: 3,
     isPerSeat: true,
     contactSales: false,
-    features: [
-      'Everything in Pro',
-      '3 seats included',
-      'Additional seats available',
-      'Real-time collaboration',
-      'Role-based access control',
-      'Version history',
-      'Audit trail',
-      'Branded reports with firm logo',
-      'Dedicated support',
-    ],
+    features: catalogFeatures('team'),
   },
 
   // ── Firm — 5 seats included, per-seat above ─────────────────────────
@@ -266,17 +251,7 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
     includedSeats: 5,
     isPerSeat: true,
     contactSales: false,
-    features: [
-      'Everything in Team',
-      '5 seats included',
-      'Additional seats available',
-      'Custom integrations',
-      'API access',
-      'White-label license',
-      'Bulk export',
-      'Advanced analytics',
-      'Dedicated account manager',
-    ],
+    features: catalogFeatures('firm'),
   },
 
   // ── Enterprise — custom / contact sales ─────────────────────────────
@@ -291,16 +266,9 @@ export const PLAN_CATALOG: PlanCatalogEntry[] = [
     includedSeats: -1,
     isPerSeat: false,
     contactSales: true,
-    features: [
-      'Everything in Firm',
-      'Unlimited seats',
-      'On-premise deployment option',
-      'Custom development',
-      'SLA guarantee',
-      '24/7 phone support',
-      'Training sessions',
-      'Regional data residency',
-    ],
+    // Product features are the enforced set; negotiated terms (SLA,
+    // deployment, training) are agreed per contract, not marketed here.
+    features: catalogFeatures('enterprise'),
   },
 ]
 

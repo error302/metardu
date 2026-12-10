@@ -24,6 +24,7 @@ export type FeatureKey =
   | 'branded_reports'
   | 'dedicated_support'
   | 'instrument_connection'
+  | 'white_label'
 
 export interface TierLimits {
   maxProjects: number
@@ -131,6 +132,7 @@ export const TIERS: Record<PlanId, TierLimits> = {
       'audit_trail',
       'branded_reports',
       'dedicated_support',
+      'white_label',
     ],
   },
   enterprise: {
@@ -160,6 +162,7 @@ export const TIERS: Record<PlanId, TierLimits> = {
       'audit_trail',
       'branded_reports',
       'dedicated_support',
+      'white_label',
     ],
   },
 }
@@ -261,6 +264,7 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   share_link: 'Report share link',
   gps_stakeout: 'GPS Stakeout mode',
   instrument_connection: 'Total station & GNSS connection',
+  white_label: 'White-label configuration',
   process_notes: 'Process field notes',
   priority_support: 'Priority support',
   team_seats: 'Team seats',

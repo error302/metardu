@@ -12,6 +12,10 @@ const memberId = '33333333-3333-4333-8333-333333333333'
 jest.mock('@/lib/db', () => ({ db: { query: jest.fn() } }))
 jest.mock('@/lib/auth/rbac', () => ({ canAccessProject: jest.fn() }))
 jest.mock('@/lib/audit/auditLog', () => ({ appendAuditEntry: jest.fn().mockResolvedValue({}) }))
+jest.mock('@/lib/subscription/subscriptionEngine', () => ({
+  checkMemberLimit: jest.fn(async () => ({ allowed: true })),
+}))
+import { checkMemberLimit } from '@/lib/subscription/subscriptionEngine'
 jest.mock('@/lib/apiHandler', () => ({
   apiHandler: (_options: unknown, handler: (req: NextRequest, context: unknown) => unknown) =>
     async (req: NextRequest) => handler(req, {
@@ -89,6 +93,20 @@ it('owner can invite a member with a grantable role', async () => {
     expect.stringContaining('INSERT INTO project_members'),
     [projectId, memberId, 'surveyor'],
   )
+})
+
+it('refuses invites beyond the project owner plan seat allowance', async () => {
+  jest.mocked(canAccessProject).mockResolvedValue('owner')
+  jest.mocked(checkMemberLimit).mockResolvedValueOnce({
+    allowed: false,
+    reason: 'Seat limit reached (3/3). Add more seats or upgrade your plan.',
+    upgradeTo: 'team',
+    canAddSeats: true,
+  })
+  const res = await POST(request('POST', { email: 'Member@Example.com', role: 'surveyor' }), context)
+  expect(res.status).toBe(403)
+  expect(mockQuery.mock.calls.some(([sql]) => String(sql).includes('INSERT INTO project_members'))).toBe(false)
+  await expect(res.json()).resolves.toMatchObject({ code: 'PLAN_MEMBER_LIMIT', canAddSeats: true })
 })
 
 it('a viewer member cannot invite, change roles, or revoke', async () => {

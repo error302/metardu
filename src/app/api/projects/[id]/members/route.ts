@@ -11,6 +11,7 @@ import {
   PROJECT_MEMBER_ROLES,
 } from '@/lib/security/projectPermissions'
 import { appendAuditEntry } from '@/lib/audit/auditLog'
+import { checkMemberLimit } from '@/lib/subscription/subscriptionEngine'
 
 interface ProjectScopeRow {
   user_id: string
@@ -143,6 +144,27 @@ export const POST = apiHandler({ auth: true, rateLimit: { max: 20, windowMs: 600
   )
   if (existing.rows.length > 0) {
     return NextResponse.json({ error: 'That account is already a member of this project' }, { status: 409 })
+  }
+
+  // Seat allowance is charged to the project owner's plan (the owner
+  // occupies the first seat; see getUsage in subscriptionEngine).
+  if (scope?.user_id) {
+    const ownerEmailRows = await db.query<{ email: string }>(
+      'SELECT email FROM users WHERE id = $1 LIMIT 1',
+      [scope.user_id],
+    )
+    const memberCheck = await checkMemberLimit(scope.user_id, ownerEmailRows.rows[0]?.email)
+    if (!memberCheck.allowed) {
+      return NextResponse.json(
+        {
+          error: memberCheck.reason,
+          code: 'PLAN_MEMBER_LIMIT',
+          upgradeTo: memberCheck.upgradeTo ?? null,
+          canAddSeats: memberCheck.canAddSeats ?? false,
+        },
+        { status: 403 },
+      )
+    }
   }
 
   const inserted = await db.query<{ id: string }>(

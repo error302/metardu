@@ -135,17 +135,64 @@ export async function getSubscription(userId: string, email?: string, reader: Pi
 
 export async function getUsage(userId: string, reader: Pick<typeof db, 'query'> = db): Promise<UsageInfo> {
   const projectCount = () => reader.query<{ count?: string }>('SELECT COUNT(*) as count FROM projects WHERE user_id = $1', [userId])
-  const memberCount = () => reader.query<{ count?: string }>('SELECT COUNT(*) as count FROM project_members WHERE user_id = $1', [userId])
+  // Seats are consumed by people invited into the account owner's own
+  // projects (rows whose project belongs to this user), plus the owner
+  // who occupies the first seat. Previously this counted rows where the
+  // user was the *invitee*, which never matched the seat allowance.
+  const invitedMemberCount = () => reader.query<{ count?: string }>(
+    'SELECT COUNT(*) AS count FROM project_members pm JOIN projects p ON p.id = pm.project_id WHERE p.user_id = $1',
+    [userId],
+  )
+  const pointsUsageRows = () => reader.query<{ project_id: string; count?: string }>(
+    'SELECT project_id, COUNT(*) AS count FROM survey_points WHERE project_id IN (SELECT id FROM projects WHERE user_id = $1) GROUP BY project_id',
+    [userId],
+  )
   // A transaction client executes one query at a time; independent pooled reads may run in parallel.
-  const [projectResult, memberResult] = reader === db
-    ? await Promise.all([projectCount(), memberCount()])
-    : [await projectCount(), await memberCount()]
+  const [projectResult, memberResult, pointsResult] = reader === db
+    ? await Promise.all([projectCount(), invitedMemberCount(), pointsUsageRows()])
+    : [await projectCount(), await invitedMemberCount(), await pointsUsageRows()]
 
   return {
     projectCount: parseInt(projectResult.rows[0]?.count || '0', 10),
-    pointsUsage: {},
-    memberCount: parseInt(memberResult.rows[0]?.count || '0', 10),
+    pointsUsage: Object.fromEntries(
+      (pointsResult.rows ?? []).map((row) => [row.project_id, parseInt(row.count || '0', 10)]),
+    ),
+    memberCount: parseInt(memberResult.rows[0]?.count || '0', 10) + 1,
   }
+}
+
+/**
+ * Enforce the per-project points allowance (Free: 50/project; paid tiers
+ * unlimited). `incoming` is the number of new points about to be created
+ * (1 for a single create, batch size for imports/sync).
+ */
+export async function checkPointsLimit(
+  userId: string,
+  email: string | undefined,
+  projectId: string,
+  incoming = 1,
+  reader: Pick<typeof db, 'query'> = db,
+): Promise<AccessCheck> {
+  if (isAdminEmail(email)) return { allowed: true }
+
+  const sub = await getSubscription(userId, email, reader)
+  const plan = sub?.plan ?? 'free'
+  const limit = getLimit(plan, 'points')
+  if (limit < 0) return { allowed: true }
+
+  const { rows } = await reader.query<{ count?: string }>(
+    'SELECT COUNT(*) AS count FROM survey_points WHERE project_id = $1 AND deleted_at IS NULL',
+    [projectId],
+  )
+  const current = parseInt(rows[0]?.count || '0', 10)
+  if (current + Math.max(1, incoming) > limit) {
+    return {
+      allowed: false,
+      reason: `Point limit reached (${current}/${limit}) for this project`,
+      upgradeTo: plan === 'free' ? 'pro' : 'team',
+    }
+  }
+  return { allowed: true }
 }
 
 export async function checkFeatureAccess(

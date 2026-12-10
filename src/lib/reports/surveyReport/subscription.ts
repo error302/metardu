@@ -60,43 +60,4 @@ export async function checkReportAccess(userId: string, email?: string): Promise
   }
 }
 
-export const SUBSCRIPTION_PLANS = [
-  {
-    tier: 'professional' as SubscriptionTier,
-    name: 'Professional',
-    price: 'KES 4,999',
-    period: '/month',
-    features: [
-      'Auto-Generated Survey Reports',
-      'PDF export with RDM 1.1 compliance',
-      'Up to 10 projects',
-      'Email support',
-    ],
-  },
-  {
-    tier: 'firm' as SubscriptionTier,
-    name: 'Firm',
-    price: 'KES 12,999',
-    period: '/month',
-    features: [
-      'Everything in Professional',
-      'Unlimited projects',
-      'Priority support',
-      'Team collaboration (3 seats)',
-      'Custom branding',
-    ],
-  },
-  {
-    tier: 'enterprise' as SubscriptionTier,
-    name: 'Enterprise',
-    price: 'KES 29,999',
-    period: '/month',
-    features: [
-      'Everything in Firm',
-      'Unlimited team seats',
-      'White-label reports',
-      'API access',
-      'Dedicated account manager',
-    ],
-  },
-]
+// Plan pricing/entitlements live in src/lib/subscription/catalog.ts (single source).
