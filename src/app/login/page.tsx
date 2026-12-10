@@ -234,7 +234,7 @@ function LoginForm() {
       </div>
 
       {/* Top brand bar */}
-      <header className="relative z-10 flex items-center justify-between px-5 sm:px-8 lg:px-12 py-5">
+      <header className="relative z-10 flex items-center justify-between px-4 min-[480px]:px-5 sm:px-8 lg:px-12 py-4 sm:py-5">
         <a
           href="/"
           className="group inline-flex items-center gap-3 drop-shadow-lg"
@@ -244,15 +244,15 @@ function LoginForm() {
       </header>
 
       {/* Main content */}
-      <main className="relative z-10 flex min-h-[calc(100svh-76px)] items-center justify-center px-6 py-10 sm:px-8 sm:pb-24">
-        <div className="w-full max-w-sm">
+      <main className="relative z-10 flex min-h-[calc(100svh-68px)] items-center justify-center px-4 py-5 min-[480px]:px-6 sm:py-10 sm:pb-16 lg:py-14 [@media(max-height:720px)]:py-3">
+        <div className="w-full max-w-[21rem] min-[480px]:max-w-sm md:max-w-md lg:max-w-[26rem]">
               {view === 'login' && (
                 <>
-                  <div className="mb-8">
-                    <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-white">
+                  <div className="mb-5 sm:mb-8 [@media(max-height:720px)]:mb-4">
+                    <h1 className="text-[clamp(1.7rem,7vw,2.5rem)] leading-tight font-semibold tracking-tight text-white">
                       Welcome back
                     </h1>
-                    <p className="text-sm text-white/75 mt-3">
+                    <p className="text-sm sm:text-base text-white/75 mt-2 sm:mt-3">
                       Sign in to your METARDU account
                     </p>
                   </div>
@@ -307,7 +307,7 @@ function LoginForm() {
                   )}
 
                   {/* ── Credentials Form ── */}
-                  <form onSubmit={handleLogin} className="space-y-5">
+                  <form onSubmit={handleLogin} className="space-y-4 sm:space-y-5">
                     {error && (
                       <div role="alert" className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-red-300 text-sm flex items-start gap-2">
                         <span className="mt-0.5"><AlertTriangle className="w-3.5 h-3.5 inline shrink-0" /></span>
@@ -330,7 +330,7 @@ function LoginForm() {
                           setEmailTouched(true)
                           setEmailError(validateEmail(email))
                         }}
-                        className="metardu-login-field w-full px-4 py-3"
+                        className="metardu-login-field w-full px-4 py-3 text-base"
                         autoComplete="email"
                         placeholder="you@example.com"
                       />
@@ -355,7 +355,7 @@ function LoginForm() {
                             setPasswordTouched(true)
                             setPasswordError(validatePassword(password))
                           }}
-                          className="metardu-login-field w-full px-4 py-3 pr-14"
+                          className="metardu-login-field w-full px-4 py-3 pr-14 text-base"
                           autoComplete="current-password"
                           placeholder="••••••••"
                         />
@@ -458,7 +458,7 @@ function LoginForm() {
                           setEmailTouched(true)
                           setEmailError(validateEmail(email))
                         }}
-                        className="metardu-login-field w-full px-4 py-3"
+                        className="metardu-login-field w-full px-4 py-3 text-base"
                         autoComplete="email"
                         placeholder="you@example.com"
                       />

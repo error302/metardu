@@ -1,4 +1,14 @@
+import { logger } from './lib/logger'
+
 export async function register() {
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    // Docker bridge has no IPv6 route; without this, dual-stack server
+    // fetch (e.g. NextAuth -> Google) aborts on ENETUNREACH instead of
+    // falling back to IPv4. See src/lib/net/networkDefaults.ts.
+    const { configureIpv4FirstOutbound } = await import('./lib/net/networkDefaults')
+    configureIpv4FirstOutbound()
+    logger.info('[net] IPv4-first outbound DNS configured (dual-stack fallback fix)')
+  }
   if (process.env.NEXT_RUNTIME === 'nodejs' && process.env.METARDU_SURVEY_REMINDERS_ENABLED === 'true') {
     const { startSurveyReminderRunner } = await import('./lib/notifications/surveyReminderRunner')
     startSurveyReminderRunner()
