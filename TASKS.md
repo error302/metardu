@@ -1295,6 +1295,25 @@ offset and reshape — MAP-03 completion").
       typecheck clean; full lint clean (3,623 files, 0/0).
 - [ ] Still open: multipart features, MAP-04 browser QA, promotion batch.
 
+## Play Store Android track (2026-12-10, signed AAB ready for owner upload)
+
+Full narrative in `docs/SURVEYORS_WORKSPACE_PROGRESS.md` ("Play Store
+Android track").
+
+- [x] Hybrid Capacitor config (`server.url` = production; native BLE/USB/
+      geolocation plugins in bundle), `@capacitor/android` added, 17
+      routes given `force-dynamic` for export collection safety.
+- [x] Upload keystore generated machine-local (`android/upload-keystore.jks`
+      + gitignored `keystore.properties`, alias `metardu-upload`); Gradle
+      signing wired to those properties (unsigned fallback preserved).
+- [x] Signed AAB + APK built (JDK 21 portable + SDK 37); APK signature
+      verified (cert SHA-256 `52ac5217…`); release APK installed and
+      launched on the Galaxy S22 over wireless adb.
+- [ ] **Owner:** back up `upload-keystore.jks` + `keystore.properties`
+      somewhere safe; bump `versionCode` per upload; upload
+      `app-release.aab` via Play Console (internal testing first), with
+      listing copy foregrounding the native instrument features.
+
 ### Remaining program order
 
 Resume the master directive after the promotion decision: MAP-01–04 and the

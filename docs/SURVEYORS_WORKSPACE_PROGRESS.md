@@ -1178,6 +1178,44 @@ Branch `feature/collect-merge-2026-12-08`, on top of the promoted
 - Multipart (MultiPolygon) features remain unsupported by these tools;
   browser drag-level proof remains MAP-04 device QA. No promotion yet.
 
+## Play Store Android track — signed AAB built and device-verified (2026-12-10)
+
+- Hybrid mode: `capacitor.config.ts` now sets `server.url = https://metardu.space`.
+  A full `output: 'export'` bundle is not viable for this server-driven app
+  (338 API routes, DB-backed server pages; export collection fails on
+  dynamic routes/pages). The native shell (BLE, USB serial, geolocation,
+  splash) ships in the bundle and loads the deployed workspace; the
+  17 routes that lacked a dynamic config now declare `force-dynamic`
+  (their existing runtime behaviour; commit `f817c86a`).
+- Signing: `android/app/build.gradle` (machine-local, `android/` is
+  gitignored) reads `android/keystore.properties` when present. A new
+  upload keystore was generated on this machine at
+  `android/upload-keystore.jks` (alias `metardu-upload`, RSA-2048,
+  10,000 days) with credentials in the gitignored
+  `android/keystore.properties` (PKCS12: key password aligned to store
+  password). **Back up both files** — losing them means resetting the
+  upload key with Google support. Neither file is in git (verified with
+  `git check-ignore`).
+- Build: Temurin JDK 21 (portable, `.cache/jdk21`) + Android SDK
+  build-tools 37.0.0; Gradle 8.14.3 needed the JitPack repository for
+  `com.github.mik3y:usb-serial-for-android` (added to the machine-local
+  root `build.gradle`). `bundleRelease assembleRelease` → BUILD
+  SUCCESSFUL. Outputs:
+  `android/app/build/outputs/bundle/release/app-release.aab` (3,660,822 B)
+  and `.../apk/release/app-release.apk` (3,887,474 B).
+- Signature verification: `apksigner verify --print-certs` on the APK
+  passes (V2 signer `CN=METARDU Access, O=METARDU, C=KE`, cert SHA-256
+  `52ac52172441e9bc9fc828c6dcc18dbe2b64c5358b162c23e95358e051b2b81b`).
+  `apksigner` cannot read AAB containers directly; `jarsigner -verify`
+  reports the bundle entries signed. Play verifies the AAB signature at
+  upload.
+- Device proof: release APK installed on the Galaxy S22 over wireless
+  adb (`Success`) and launched — METARDU Access opens the production
+  landing page in its WebView (separate session from Chrome, so a fresh
+  in-app sign-in is expected). Owner account is Play-verified; next steps
+  are the owner's: back up the keystore files, bump `versionCode` per
+  upload, and upload the AAB (internal testing track first).
+
 ## Verified Phase 0 promotion receipt (2026-12-07)
 
 - The broad-merge lint-gate correction was committed as `cf5bdfe7`. For more
