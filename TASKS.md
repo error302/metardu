@@ -1377,6 +1377,29 @@ audit").
       confirm the METARDU logo shows (install was `adb install -r` of
       the icon build; package resource table verified).
 
+## Master rehabilitation directive (received 2026-12-12)
+
+Baseline and evidence live in `docs/METARDU_HEALING_TRACKER.md`. The directive
+is the overarching program; do not claim it complete from any single slice.
+
+- [x] **Admin audit trail UI (2026-12-12, source-verified, not promoted):**
+      `/audit-logs` rebuilt from a raw-JSON 5-column table into a readable
+      trail: human action labels with tone badges, resource names, UTC
+      timestamps with age, admin-wide visibility (RLS still scopes
+      ordinary users to their own rows), action/resource/date filters,
+      pagination, detail flattening and empty/error states. Pure helpers in
+      `src/lib/audit/presentation.ts`; 34 focused tests pass, typecheck and
+      lint clean.
+- [ ] **Deployment parity:** production runs release `9b517a7b` (source
+      `29802dc6` = `3bd6a6c2`). HEAD `c00d4206` has docs, the billing
+      upgrade-target fix and the audit trail UI not yet promoted.
+- [ ] **Offline convergence (SW-008):** durable offline queue, restart
+      recovery, idempotent sync, honest pending states.
+- [ ] **Device validation:** field station setup + point recording, map
+      editing, Play screenshots (needs the S22 unlocked).
+- [ ] **Instrument compatibility matrix:** hardware remains unvalidated.
+- [ ] **Jurisdiction packs:** Kenya exists; others are unreviewed.
+
 ### Remaining program order
 
 Resume the master directive after the promotion decision: MAP-01–04 and the
