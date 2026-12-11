@@ -1,6 +1,6 @@
 # METARDU Production Dockerfile
 # Multi-stage build: deps → build → minimal runtime
-FROM node:22-alpine AS deps
+FROM node:25-alpine AS deps
 WORKDIR /app
 # Install node-gyp and canvas dependencies for Alpine
 RUN --mount=type=cache,id=metardu-apk-downloads,target=/var/cache/apk,sharing=locked \
@@ -85,7 +85,7 @@ RUN --mount=type=cache,target=/app/.next/cache \
 FROM scratch AS build-analysis
 COPY --from=builder /app/.next/analyze/ /
 
-FROM node:22-alpine AS runner
+FROM node:25-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
