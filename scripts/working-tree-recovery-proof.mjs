@@ -314,7 +314,9 @@ export const MIGRATION_127_ROW_SET_SQL = Object.freeze({
  * are deliberately not derived at runtime: a changed, added, removed or
  * renamed migration file must fail closed instead of being accepted silently.
  */
-export const WORKING_TREE_RECOVERY_PROOF_SOURCE_REGISTRY_SHA256 = 'ae20edc026fe035f1097c13ba79ae812a86aec9924127f8677ba31464072e374'
+// Re-pinned 2026-12-12 for the reviewed 135-file registry (pending tail
+// 130_sync_receipts). The historical 133-slice digest below is unchanged.
+export const WORKING_TREE_RECOVERY_PROOF_SOURCE_REGISTRY_SHA256 = '602661e3da063bfb25484e46477698c92b50f7dc300b4dc4ea6a3267804e689c'
 // The historical registry is the candidate file registry without the pending
 // migration: the first 133 file entries, in candidate order.
 export const WORKING_TREE_RECOVERY_PROOF_HISTORICAL_REGISTRY_SHA256 = 'a001f6dfd7fd58934f9faf45f26a1fa928dd8dcc879956d7c88564f8ddaefbb8'
