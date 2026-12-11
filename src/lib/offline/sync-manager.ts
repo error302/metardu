@@ -270,6 +270,25 @@ class SyncManager {
   }
 
   /**
+   * Give blocked (retry-exhausted) operations a fresh budget. Called by a
+   * manual sync so the surveyor can retry after fixing the cause; automatic
+   * passes leave them untouched to avoid hammering a failing endpoint.
+   * Returns how many entries were unblocked.
+   */
+  async retryBlockedEntries(): Promise<number> {
+    const db = await getOfflineDB();
+    const queue = await db.getAll('syncQueue');
+    let retried = 0;
+    for (const entry of queue) {
+      if (!entry.blocked) continue;
+      await db.put('syncQueue', { ...entry, blocked: false, attempts: 0, lastError: null });
+      retried++;
+    }
+    if (retried > 0) await this.refreshPendingCount();
+    return retried;
+  }
+
+  /**
    * Get current sync state.
    */
   getState(): SyncState {
@@ -317,6 +336,9 @@ class SyncManager {
         const batch = queue.slice(i, i + BATCH_SIZE);
 
         for (const entry of batch) {
+          // Exhausted entries wait for an explicit retry; they are never
+          // deleted while unsent (see the catch branch below).
+          if (entry.blocked) continue
           try {
             const result = await this.syncEntry(entry);
 
@@ -338,8 +360,14 @@ class SyncManager {
             const errorMsg = err instanceof Error ? err.message : String(err);
 
             if (attempts >= MAX_RETRY_ATTEMPTS) {
-              // Max retries reached — remove from queue, mark as failed
-              await db.delete('syncQueue', entry.id);
+              // Budget exhausted: retain the queued operation as blocked
+              // evidence instead of deleting it without a server ack.
+              await db.put('syncQueue', {
+                ...entry,
+                attempts,
+                lastError: errorMsg,
+                blocked: true,
+              });
               await this.markEntitySyncFailed(entry.entity, entry.entityId, errorMsg);
               failed++;
             } else {

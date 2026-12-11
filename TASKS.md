@@ -1394,7 +1394,11 @@ is the overarching program; do not claim it complete from any single slice.
       `29802dc6` = `3bd6a6c2`). HEAD `c00d4206` has docs, the billing
       upgrade-target fix and the audit trail UI not yet promoted.
 - [ ] **Offline convergence (SW-008):** durable offline queue, restart
-      recovery, idempotent sync, honest pending states.
+      recovery, idempotent sync, honest pending states. Audit 2026-12-12:
+      modern queue already truthful and retaining; legacy `SyncManager`
+      deleted exhausted entries without an ack — fixed to retain them as
+      `blocked` with manual retry (130/130 offline tests). Open: server-side
+      idempotency dedupe, native offline shell fallback.
 - [ ] **Device validation:** field station setup + point recording, map
       editing, Play screenshots (needs the S22 unlocked).
 - [ ] **Instrument compatibility matrix:** hardware remains unvalidated.

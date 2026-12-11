@@ -75,6 +75,12 @@ export interface SyncQueueEntry {
   attempts: number;
   lastError: string | null;
   priority: number; // lower = higher priority
+  /**
+   * Retry budget exhausted: the entry is kept as evidence (never deleted
+   * without a server acknowledgement) but is no longer attempted
+   * automatically. A manual sync clears the flag and resets attempts.
+   */
+  blocked?: boolean;
 }
 
 interface MetarduOfflineDB extends DBSchema {

@@ -132,6 +132,9 @@ export function useOfflineSync(): UseOfflineSyncReturn {
   );
 
   const syncNow = useCallback(async () => {
+    // A manual sync is the surveyor's chance to retry what the retry budget
+    // had blocked; automatic passes never reset those entries.
+    await managerRef.current.retryBlockedEntries();
     return managerRef.current.forceSyncNow();
   }, []);
 
