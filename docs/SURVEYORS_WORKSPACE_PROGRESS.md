@@ -1429,6 +1429,16 @@ TASKS.md remains the plan.
   `375e54b1`. A future hardening step is pinning cloudflared to
   IPv4 edge endpoints or accepting the fallback latency during
   re-registration only.
+- Follow-up outage the next day (2026-12-11): origin healthy inside
+  the container (uptime ~7.5h) but Docker Desktop port publishing
+  for `metardu-app` was empty at runtime (`3000/tcp: []` despite the
+  configured `127.0.0.1:3000` binding), so host `:3000` refused
+  connections and the tunnel returned 502 (`Unable to reach the
+  origin service ... actively refused`). `docker restart
+  metardu-app` reallocated the endpoint (`3000/tcp ->
+  127.0.0.1:3000`); public root/login/health returned 200 on
+  release `9b517a7b…` and `docker:verify` passed. Recurrence →
+  same one-command recovery; check after host sleep/reboot.
 
 ## Promotion receipt — OAuth IPv4 fix + login sizing + billing entitlements (2026-12-10, LIVE)
 
