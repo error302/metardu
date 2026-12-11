@@ -13,10 +13,10 @@ interface SyncDbResult {
 
 interface SyncDbQuery {
   select(columns?: string, options?: { count?: string; head?: boolean }): SyncDbQuery
-  insert(data: Record<string, unknown> | Record<string, unknown>[]): SyncDbQuery
-  upsert?(data: Record<string, unknown> | Record<string, unknown>[]): SyncDbQuery
-  update(data: Record<string, unknown>): SyncDbQuery
-  delete(): SyncDbQuery
+  insert(data: Record<string, unknown> | Record<string, unknown>[], options?: { idempotencyKey?: string }): SyncDbQuery
+  upsert?(data: Record<string, unknown> | Record<string, unknown>[], options?: { idempotencyKey?: string }): SyncDbQuery
+  update(data: Record<string, unknown>, options?: { idempotencyKey?: string }): SyncDbQuery
+  delete(options?: { idempotencyKey?: string }): SyncDbQuery
   eq(column: string, value: unknown): SyncDbQuery
   single(): PromiseLike<SyncDbResult>
   then<TResult1 = SyncDbResult, TResult2 = never>(
@@ -185,8 +185,16 @@ export async function syncPendingOperations(
           conflict.conflictingFields = mergeResult.conflictingFields
 
           if (mergeResult.conflictingFields.length === 0) {
-            // No conflicts — auto-apply the merge, don't bother the user
-            await applyMergedUpdate(dbClient, op, existing.data ?? null, baseData)
+            // No conflicts — auto-apply the merge, don't bother the user.
+            // Resolution writes are UPDATEs by primary key with a deterministic
+            // payload, so they are safe to replay without the original entry
+            // identity (which belongs to the original, now-different payload).
+            const applied = await applyMergedUpdate(dbClient, op, existing.data ?? null, baseData)
+            if (applied.error) {
+              // Keep the operation queued; never report a discarded merge as synced.
+              results.deferred++
+              continue
+            }
             results.synced++
             if (!op.id) throw new Error('Sync operation missing id')
             await removeSyncedOperation(op.id)
@@ -196,20 +204,27 @@ export async function syncPendingOperations(
 
         const resolution = await options.onConflict(conflict)
 
-        if (resolution === 'local') {
-          // Force local — UPDATE (not delete+insert, which was destructive)
-          await forceLocalUpdate(dbClient, op)
-        } else if (resolution === 'merged') {
-          // Use three-way merged data
-          await applyMergedUpdate(dbClient, op, existing.data ?? null, baseData)
-        } else {
+        if (resolution === 'remote') {
           // Keep remote - skip local
           if (op.id) await removeSyncedOperation(op.id)
           results.synced++
           continue
         }
 
+        const resolved = resolution === 'local'
+          // Force local — UPDATE (not delete+insert, which was destructive)
+          ? await forceLocalUpdate(dbClient, op)
+          // Use three-way merged data
+          : await applyMergedUpdate(dbClient, op, existing.data ?? null, baseData)
+
         results.conflicts++
+        if (resolved.error) {
+          // The resolution was not written. Leave the operation queued for review.
+          continue
+        }
+        if (op.id) await removeSyncedOperation(op.id)
+        results.synced++
+        continue
       }
 
       // Attempt sync
@@ -267,22 +282,25 @@ async function checkRemoteVersion(dbClient: SyncDbClient, table: string, id: str
 
 async function attemptSync(dbClient: SyncDbClient, op: SyncOperation): Promise<boolean> {
   try {
+    // Replay the same stable identity after a lost acknowledgement. The server
+    // returns the original committed result instead of writing again.
+    const idempotency = op.requestId ? { idempotencyKey: op.requestId } : undefined
     if (op.type === 'UPSERT') {
       const query = dbClient.from(op.table)
       if (!query.upsert) return false
-      const { data, error } = await query.upsert(op.data).select('id').single()
+      const { data, error } = await query.upsert(op.data, idempotency).select('id').single()
       return !error && data?.id === op.data.id
     }
     if (op.type === 'INSERT') {
-      const { error } = await dbClient.from(op.table).insert(op.data)
+      const { error } = await dbClient.from(op.table).insert(op.data, idempotency)
       return !error
     }
     if (op.type === 'UPDATE') {
-      const { error } = await dbClient.from(op.table).update(op.data).eq('id', op.data.id)
+      const { error } = await dbClient.from(op.table).update(op.data, idempotency).eq('id', op.data.id)
       return !error
     }
     if (op.type === 'DELETE') {
-      const { error } = await dbClient.from(op.table).delete().eq('id', op.data.id)
+      const { error } = await dbClient.from(op.table).delete(idempotency).eq('id', op.data.id)
       return !error
     }
     return false
@@ -291,13 +309,15 @@ async function attemptSync(dbClient: SyncDbClient, op: SyncOperation): Promise<b
   }
 }
 
-async function forceLocalUpdate(dbClient: SyncDbClient, op: SyncOperation): Promise<void> {
+async function forceLocalUpdate(dbClient: SyncDbClient, op: SyncOperation): Promise<SyncDbResult> {
   // AUDIT FIX (H4, 2026-07-02): This is the "local wins" resolution.
   // Previously it DELETEd the remote row then re-INSERTed — that
   // destroyed concurrent edits from other surveyors AND bypassed DB
   // triggers (audit_chain). Now it does an UPDATE with the local data,
   // preserving the row identity and triggering audit properly.
-  await dbClient.from(op.table).update(op.data).eq('id', op.data.id)
+  // No idempotency key: this payload differs from the original queued request,
+  // and an UPDATE by primary key is already replay-safe.
+  return dbClient.from(op.table).update(op.data).eq('id', op.data.id)
 }
 
 /**
@@ -402,7 +422,7 @@ async function applyMergedUpdate(
   op: SyncOperation,
   remoteData: Record<string, unknown> | null,
   baseData?: Record<string, unknown> | null
-): Promise<{ conflictingFields: string[] }> {
+): Promise<{ conflictingFields: string[]; error: SyncDbResult['error'] }> {
   // Perform three-way merge
   const { merged, conflictingFields } = threeWayMerge(
     baseData ?? null,
@@ -411,10 +431,11 @@ async function applyMergedUpdate(
   )
 
   // Apply the merged data (even with conflicts — the conflicting fields
-  // default to remote, and the user can override later via manual resolution)
-  await dbClient.from(op.table).update(merged).eq('id', op.data.id)
+  // default to remote, and the user can override later via manual resolution).
+  // No idempotency key: the merged payload is not the original queued request.
+  const { error } = await dbClient.from(op.table).update(merged).eq('id', op.data.id)
 
-  return { conflictingFields }
+  return { conflictingFields, error }
 }
 
 /**
@@ -488,15 +509,17 @@ export async function resolveConflict(
   if (conflict.localOp.table === 'fieldbooks') throw new Error('Review retained Fieldbook work in device recovery. Generic conflict resolution cannot supply revision authority.')
 
   if (resolution === 'local') {
-    await forceLocalUpdate(dbClient, conflict.localOp)
+    const outcome = await forceLocalUpdate(dbClient, conflict.localOp)
+    if (outcome.error) throw new Error(`The local version was not saved: ${outcome.error.message}`)
   } else if (resolution === 'remote') {
     // Do nothing — remote already has the latest
   } else if (resolution === 'merged') {
     if (!mergedData) throw new Error('mergedData required for merged resolution')
-    await dbClient.from(conflict.localOp.table).update(mergedData).eq('id', conflict.localOp.data.id)
+    const outcome = await dbClient.from(conflict.localOp.table).update(mergedData).eq('id', conflict.localOp.data.id)
+    if (outcome.error) throw new Error(`The merged version was not saved: ${outcome.error.message}`)
   }
 
-  // Mark conflict as resolved
+  // Mark conflict as resolved only after the chosen version was written.
   conflict.resolved = true
   conflict.resolution = resolution
   await db.put('conflicts', conflict)

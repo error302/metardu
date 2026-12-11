@@ -146,6 +146,17 @@ export class QueryBuilder<T = Record<string, unknown>> {
   }
 
   /**
+   * Rebind this builder to another executor (e.g. a transaction client)
+   * before it runs. The SQL and filters are unchanged; only where the single
+   * statement executes moves, so idempotency receipts and the write share
+   * one transaction.
+   */
+  withExecutor(executor: QueryExecutor): this {
+    this.executor = executor
+    return this
+  }
+
+  /**
    * Attach a tenant guard to a subsequent upsert() (audit C-02).
    * See the conflictGuard field docs above. Call BEFORE the builder executes.
    */

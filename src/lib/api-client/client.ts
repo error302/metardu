@@ -79,6 +79,8 @@ class ClientQueryBuilder<T = any> {
   // bulk insert/upsert) — builder doesn't need to know column types
   private payload: Record<string, unknown> | Record<string, unknown>[] | null = null
   private onConflict: string | null = null
+  // Stable identity of a replayed queued write (SW-008); sent as X-Sync-Entry-Id.
+  private idempotencyKey: string | null = null
 
   constructor(table: string, private expectedUserId?: string) {
     this.table = table
@@ -93,17 +95,30 @@ class ClientQueryBuilder<T = any> {
     return this
   }
 
-  insert(data: Record<string, unknown> | Record<string, unknown>[]): this { this.operation = 'insert'; this.payload = data; return this }
-  update(data: Record<string, unknown>): this { this.operation = 'update'; this.payload = data; return this }
-  upsert(data: Record<string, unknown> | Record<string, unknown>[], options?: { onConflict?: string }): this {
+  insert(data: Record<string, unknown> | Record<string, unknown>[], options?: { idempotencyKey?: string }): this {
+    this.operation = 'insert'; this.payload = data
+    if (options?.idempotencyKey) this.idempotencyKey = options.idempotencyKey
+    return this
+  }
+  update(data: Record<string, unknown>, options?: { idempotencyKey?: string }): this {
+    this.operation = 'update'; this.payload = data
+    if (options?.idempotencyKey) this.idempotencyKey = options.idempotencyKey
+    return this
+  }
+  upsert(data: Record<string, unknown> | Record<string, unknown>[], options?: { onConflict?: string; idempotencyKey?: string }): this {
     this.operation = 'upsert'
     this.payload = data
     // Forward the conflict target (e.g. 'project_id,row_index') to /api/db,
     // which validates each comma-separated column via validateIdentifier.
     if (options?.onConflict) this.onConflict = options.onConflict
+    if (options?.idempotencyKey) this.idempotencyKey = options.idempotencyKey
     return this
   }
-  delete(): this { this.operation = 'delete'; return this }
+  delete(options?: { idempotencyKey?: string }): this {
+    this.operation = 'delete'
+    if (options?.idempotencyKey) this.idempotencyKey = options.idempotencyKey
+    return this
+  }
 
   eq(column: string, value: unknown): this { this.filters.push({ column, op: 'eq', value }); return this }
   neq(column: string, value: unknown): this { this.filters.push({ column, op: 'neq', value }); return this }
@@ -156,7 +171,11 @@ class ClientQueryBuilder<T = any> {
     try {
       const res = await fetch('/api/db', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(this.expectedUserId ? { 'X-Metardu-Expected-User': this.expectedUserId } : {}) },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(this.expectedUserId ? { 'X-Metardu-Expected-User': this.expectedUserId } : {}),
+          ...(this.idempotencyKey ? { 'X-Sync-Entry-Id': this.idempotencyKey } : {}),
+        },
         body: JSON.stringify({
           table: this.table,
           operation: this.operation,
@@ -176,9 +195,27 @@ class ClientQueryBuilder<T = any> {
       })
 
       if (!res.ok) {
-        const err = (await res.json().catch(() => ({ error: res.statusText }))) as { error?: string }
+        const err = (await res.json().catch(() => ({}))) as {
+          error?: string | { message?: string; code?: string }
+        }
         const retryAfter = res.headers?.get('Retry-After')
-        return { data: null, error: { message: err.error || 'Query failed', code: String(res.status), ...(retryAfter ? { retryAfter } : {}) } }
+        // The server reports structured errors as { error: { message, code } }.
+        // Keep that code (e.g. SYNC_ENTRY_CONFLICT) instead of flattening it to
+        // "[object Object]" and the HTTP status, which would make a permanent
+        // identity conflict indistinguishable from a retryable failure.
+        const detail = typeof err.error === 'string'
+          ? { message: err.error }
+          : err.error && typeof err.error === 'object'
+            ? err.error
+            : null
+        return {
+          data: null,
+          error: {
+            message: detail?.message || res.statusText || 'Query failed',
+            code: detail?.code || String(res.status),
+            ...(retryAfter ? { retryAfter } : {}),
+          },
+        }
       }
 
       return await res.json() as QueryResult<T>

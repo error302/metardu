@@ -26,6 +26,8 @@ import { isSafeSurveyorProfileWrite } from '@/lib/security/surveyorProfileWrite'
 import { env } from '@/lib/env'
 import { EngineeringPayloadSchema } from '@/lib/validation/engineeringPayload'
 import {canonicalJson} from '@/lib/provenance/canonicalJson'
+import { normalizeSyncEntryId, runWithSyncReceipt, syncPayloadHash, SYNC_ENTRY_HEADER } from '@/lib/sync/idempotency'
+import { logger } from '@/lib/logger'
 
 function retainedRoadTerrain(value:unknown):unknown {
   if(!value||typeof value!=='object'||Array.isArray(value))return undefined
@@ -151,6 +153,30 @@ export const POST = apiHandler({ auth: false, rateLimit: { max: 120, windowMs: 6
   const body = ctx.body as DbRequestBody
   const { table, operation, columns, filters, orFilters, order, limit, offset, single, maybeSingle, count, head, payload, onConflict } = body
   let conditionalEngineeringWrite = false
+
+  // Fingerprint an idempotent request exactly as the client sent it, before
+  // any server normalization or tenant injection mutates the payload. Every
+  // field that can change which rows a mutation touches is included.
+  const rawSyncEntryId = request.headers.get(SYNC_ENTRY_HEADER)
+  const syncEntryId = normalizeSyncEntryId(rawSyncEntryId)
+  if (rawSyncEntryId && !syncEntryId) {
+    logger.warn('[db] Ignored a malformed X-Sync-Entry-Id; this write is not deduplicated')
+  }
+  const requestFingerprint = syncEntryId
+    ? syncPayloadHash({
+        table,
+        operation,
+        payload: payload ?? null,
+        filters: filters ?? [],
+        orFilters: orFilters ?? [],
+        order: order ?? [],
+        limit: limit ?? null,
+        offset: offset ?? null,
+        single: single ?? false,
+        maybeSingle: maybeSingle ?? false,
+        onConflict: onConflict ?? null,
+      })
+    : null
 
   // ─── Table validation ─────────────────────────────────────────
   if (!table || FORBIDDEN_TABLES.has(table as string)) {
@@ -490,9 +516,49 @@ export const POST = apiHandler({ auth: false, rateLimit: { max: 120, windowMs: 6
   else if (maybeSingle) qb = qb.maybeSingle()
 
   // Execute
-  const result = await qb
-  if (conditionalEngineeringWrite && !result.error && (!Array.isArray(result.data) || result.data.length !== 1)) {
-    return NextResponse.json({ data: null, error: { message: 'The saved engineering project changed or is no longer writable. Your inputs were not applied. Keep the draft and review the saved project before retrying.', code: 'ENGINEERING_CONFLICT' } }, { status: 409 })
+  const ENGINEERING_CONFLICT_MESSAGE = 'The saved engineering project changed or is no longer writable. Your inputs were not applied. Keep the draft and review the saved project before retrying.'
+  const engineeringInvalid = (result: { data: unknown; error: unknown }): boolean =>
+    conditionalEngineeringWrite && !result.error && (!Array.isArray(result.data) || result.data.length !== 1)
+  const engineeringConflict = () => NextResponse.json(
+    { data: null, error: { message: ENGINEERING_CONFLICT_MESSAGE, code: 'ENGINEERING_CONFLICT' } },
+    { status: 409 },
+  )
+
+  // ─── Idempotent queued writes (SW-008) ───────────────────────
+  // The offline queue replays an operation after a lost acknowledgement. Its
+  // stable entry id identifies the request; the receipt commits in the same
+  // transaction as the write, so an identical replay returns the original
+  // result and a changed payload under the same identity is refused.
+  const isMutation = operation === 'insert' || operation === 'update' || operation === 'upsert' || operation === 'delete'
+  if (syncEntryId && requestFingerprint && isMutation && userId) {
+    const outcome = await db.transaction((client) =>
+      runWithSyncReceipt(
+        client,
+        { userId, entryId: syncEntryId, payloadHash: requestFingerprint },
+        async () => {
+          const result = await qb.withExecutor(client)
+          // A rejected engineering write must not be pinned as a receipt:
+          // return it as an error so a retry can re-evaluate after review.
+          return engineeringInvalid(result)
+            ? { data: null, error: { message: ENGINEERING_CONFLICT_MESSAGE, code: 'ENGINEERING_CONFLICT' } }
+            : result
+        },
+      ),
+    )
+    if (outcome.kind === 'conflict') {
+      return NextResponse.json(
+        { data: null, error: { message: 'This queued change was already delivered with different content. Keep the local copy and review it before retrying.', code: 'SYNC_ENTRY_CONFLICT' } },
+        { status: 409 },
+      )
+    }
+    if (outcome.result.error?.code === 'ENGINEERING_CONFLICT') return engineeringConflict()
+    return NextResponse.json(
+      outcome.result,
+      outcome.kind === 'replay' ? { headers: { 'X-Sync-Replay': 'true' } } : undefined,
+    )
   }
+
+  const result = await qb
+  if (engineeringInvalid(result)) return engineeringConflict()
   return NextResponse.json(result)
 })

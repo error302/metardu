@@ -59,10 +59,52 @@ defaults). Docker Desktop has twice dropped host port publishing for the app
   automatic passes, and retried only when the surveyor taps Sync
   (`retryBlockedEntries()` resets the budget). Covered by
   `sync-manager.retention.test.ts`; the full offline suite is 130/130.
-- Still open: the server side of sync idempotency (`X-Sync-Entry-Id` is sent,
-  but the endpoints' dedupe behaviour is unverified), and the hybrid shell's
-  offline fallback (Capacitor 8 has no error-page option; it needs native
-  WebView handling, and `android/` is machine-local).
+- Still open: the hybrid shell's offline fallback (Capacitor 8 has no
+  error-page option; it needs native WebView handling, and `android/` is
+  machine-local).
+
+### SW-008 server-side sync idempotency (2026-12-12)
+
+- Measured baseline: the active field path (`syncQueue` → `/api/db`) minted a
+  stable `requestId` per queued operation but never sent it, and `/api/db`
+  executed every replay. The legacy `X-Sync-Entry-Id` sender
+  (`sync-manager.ts`) is not mounted and targets `/api/sync/{observations,
+  stations,media}`, which do not exist in this checkout. The real duplicate
+  risk was therefore the active path, not the header's old sender.
+- Change: queued mutations now send `X-Sync-Entry-Id` with the operation's
+  stable `requestId`. `/api/db` hashes the request identity
+  (`table, operation, payload, filters, onConflict`), takes a transaction-scoped
+  advisory lock per `(user, entry id)`, and consults `sync_receipts` in the same
+  transaction as the write: an identical replay returns the original committed
+  result (`X-Sync-Replay: true`), the same identity with different content is
+  refused with 409 `SYNC_ENTRY_CONFLICT`, and a failed attempt records no
+  receipt so it stays retryable. A partial deployment without the receipt table
+  still performs the write rather than losing it.
+- Files: `src/lib/sync/idempotency.ts`,
+  `src/lib/db/migrations/130_sync_receipts.sql`, `src/app/api/db/route.ts`,
+  `src/lib/db/queryBuilder.ts` (`withExecutor`),
+  `src/lib/api-client/client.ts`, `src/lib/offline/syncQueue.ts`,
+  and the three new focused test files.
+- Independent review findings (all addressed before recording): resolution
+  writes reused the original entry identity and could be discarded while
+  reported resolved; the browser client flattened structured server errors;
+  the fingerprint omitted `orFilters`/paging/shape fields; a rejected
+  engineering write could be pinned as a receipt; a malformed header was
+  ignored silently; the hash cycle guard missed arrays. Resolution writes are
+  now replay-safe UPDATEs without the stale identity, their errors stay
+  queued, and the fingerprint is taken before server-side payload mutation.
+- Verification: 19 suites / 154 tests across the route, idempotency, client
+  and offline suites; fieldbook 24/24; `typecheck:app` and `typecheck:tests`
+  clean; scoped ESLint clean.
+- Status: **tested**, not deployed. Migration 130 is not applied to any
+  environment yet; the production path keeps working (see the missing-table
+  guard) but gains no dedupe until it is promoted.
+- Promotion note: the registry is now 135 files. `scripts/working-tree-release.mjs`
+  still pins the 129 promotion anchors (baseline 133 / target 134), and
+  `tests/release-plan.test.mjs` already asserted 133 against a 134-file HEAD
+  before this change. Both fail closed on purpose; re-anchor them together with
+  the actual live ledger (tracker baseline: 134 applied) before the next
+  candidate promotion. Do not bump the numbers without that review.
 
 ## Program workstreams (evidence, not claims)
 
@@ -73,7 +115,7 @@ defaults). Docker Desktop has twice dropped host port publishing for the app
 | Owner password path | Implemented + deployed | OAuth-only accounts can set a first password; Forgot password works |
 | Billing entitlement honesty | Partially deployed | Catalog derives from tiers, white-label/points/member gates live; upgrade-target fix unreleased |
 | Audit trail UI | Tested | This slice |
-| Offline convergence (SW-008) | In progress | Queue retention fixed and tested; server idempotency + offline shell fallback remain open |
+| Offline convergence (SW-008) | In progress | Queue retention + server-side write idempotency tested; offline shell fallback remains (native WebView) |
 | Instrument compatibility | Unvalidated | Needs physical instruments, models and firmware |
 | Device field validation | Blocked | S22 is on a secure lock screen; needs the owner to unlock |
 | Jurisdiction packs | Kenya only | Other packs need authoritative sources and review |
@@ -85,7 +127,9 @@ defaults). Docker Desktop has twice dropped host port publishing for the app
 1. Promote the current batch after review (backup pair, recovery rehearsal,
    preflight, promote, post-verify) so the audit UI and billing fix go live.
 2. Unlock the S22 and finish station setup + point recording by touch.
-3. Start the SW-008 offline convergence audit with the field collector.
+3. Finish the SW-008 offline shell fallback with native WebView handling on a
+   machine with the `android/` project, then field-validate the queue end to
+   end with the field collector.
 
 ## Rules
 
