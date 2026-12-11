@@ -24,23 +24,28 @@ export const WORKING_TREE_SOURCE_LABEL = 'io.metardu.source.sha256'
 export const WORKING_TREE_RELEASE_LABEL = 'io.metardu.release.identity'
 export const WORKING_TREE_REVISION_LABEL = 'org.opencontainers.image.revision'
 /**
- * The current STANDARD promotion is migration-bearing: live carries the
- * 133-migration baseline, and the candidate registry adds exactly one pending
- * migration (129). `WORKING_TREE_MIGRATION_VERSION` names that pending
- * migration; the rehearsal archive must carry the 133-row baseline ledger and
- * the post-rehearsal ledger must carry all 134 rows with every historical
- * checksum preserved (the one pinned historical equivalent below aside).
+ * Migration-bearing release contract.
  *
- * App-only releases (generalized 2026-12-10): once 129 is applied live, a
- * candidate with no new migration derives its pending set from the ledger
- * instead of the pinned constant — the pending set must be the contiguous
- * tail (suffix) of the registry, possibly empty, with every applied prefix
- * checksum preserved. The pinned constants below remain review anchors for
- * the migration-bearing path and its historical registry digest.
+ * Re-anchored 2026-12-12 after review, not mechanically: the 133-migration
+ * baseline remains the historical review anchor pinned by the established
+ * recovery proofs; the live production ledger carried 134 rows (through
+ * 129) at review time; the candidate registry now has 135 files, whose
+ * contiguous pending tail is `130_sync_receipts`. The rehearsal archive must
+ * carry the 133-row baseline ledger and the post-rehearsal ledger must carry
+ * all 135 rows with every historical checksum preserved (the one pinned
+ * historical equivalent below aside). `WORKING_TREE_MIGRATION_VERSION` stays
+ * the pinned historical anchor (129); it is still part of the registry.
+ *
+ * App-only releases (generalized 2026-12-10): a candidate with no new
+ * migration derives its pending set from the ledger instead of the pinned
+ * constant — the pending set must be the contiguous tail (suffix) of the
+ * registry, possibly empty, with every applied prefix checksum preserved.
+ * The pinned constants below remain review anchors for the migration-bearing
+ * path and its historical registry digest.
  */
 export const WORKING_TREE_MIGRATION_VERSION = '129_project_workflow_review_outcomes'
 export const WORKING_TREE_MIGRATION_BASELINE_COUNT = 133
-export const WORKING_TREE_MIGRATION_TARGET_COUNT = 134
+export const WORKING_TREE_MIGRATION_TARGET_COUNT = 135
 export const WORKING_TREE_PENDING_MIGRATION_VERSIONS = Object.freeze([WORKING_TREE_MIGRATION_VERSION])
 /**
  * Production's stored checksum for migration 128 is the value pinned by the

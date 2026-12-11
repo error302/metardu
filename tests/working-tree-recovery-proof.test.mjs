@@ -69,7 +69,7 @@ function temporaryDirectory(prefix) {
   return mkdtempSync(path.join(base, prefix))
 }
 
-function fixtureRegistry(count = 134) {
+function fixtureRegistry(count = 135) {
   return Array.from({ length: count }, (_, index) => {
     const version = index === 132
       ? MIGRATION_128
@@ -140,7 +140,7 @@ function fixtureProof(overrides = {}) {
       authorizationRecordSha256: 'c'.repeat(64),
     },
     // The archived 133-row baseline is missing exactly the pending 129
-    // candidate migration; the rehearsal applies it to reach 134 rows.
+    // candidate migrations; the rehearsal applies them to reach 135 rows.
     beforeLedger: fixtureLedger(sourceRegistry.slice(0, 133)),
     afterLedger: fixtureLedger(sourceRegistry),
     backup: {
@@ -222,7 +222,7 @@ function proofContext(fixture) {
 
 // --- L: ledger transition ---------------------------------------------------
 
-test('L1 the 133-row archived ledger is admitted and the pending migration is applied', () => {
+test('L1 the 133-row archived ledger is admitted and the pending migrations are applied', () => {
   const registry = fixtureRegistry()
   const transition = assertWorkingTreeLedgerTransition({
     sourceRegistry: registry,
@@ -231,19 +231,19 @@ test('L1 the 133-row archived ledger is admitted and the pending migration is ap
   })
   assert.deepEqual(transition, {
     beforeCount: 133,
-    afterCount: 134,
-    applied: [MIGRATION_129],
+    afterCount: 135,
+    applied: [MIGRATION_129, '134_fixture_134'],
     historicalChecksumsPreserved: true,
     mutatedCount: 0,
     ghostCount: 0,
     missingAfter: [],
-    pendingCount: 1,
+    pendingCount: 2,
   })
 })
 
 test('L2 an archived ledger with a mid-registry hole is rejected; a shorter prefix is a valid longer pending tail', () => {
   const registry = fixtureRegistry()
-  // Applied prefix of 132 with two pending is admitted under the derived
+  // Applied prefix of 132 with three pending is admitted under the derived
   // pending semantics (app-only generalization).
   assert.deepEqual(assertWorkingTreeLedgerTransition({
     sourceRegistry: registry,
@@ -290,13 +290,13 @@ test('L5 a ghost migration in the archived ledger is rejected', () => {
   }), /ghost migrations/i)
 })
 
-test('L6 a post-rehearsal ledger short of the 134 target is rejected', () => {
+test('L6 a post-rehearsal ledger short of the 135 target is rejected', () => {
   const registry = fixtureRegistry()
   assert.throws(() => assertWorkingTreeLedgerTransition({
     sourceRegistry: registry,
     beforeLedger: fixtureLedger(registry.slice(0, 132)),
     afterLedger: fixtureLedger(registry.slice(0, 132)),
-  }), /exactly 134/i)
+  }), /exactly 135/i)
 })
 
 test('L7 a post-rehearsal ledger with an extra ghost row is rejected', () => {
@@ -306,7 +306,7 @@ test('L7 a post-rehearsal ledger with an extra ghost row is rejected', () => {
     sourceRegistry: registry,
     beforeLedger: fixtureLedger(registry.slice(0, 133)),
     afterLedger,
-  }), /exactly 134/i)
+  }), /exactly 135/i)
 })
 
 test('L8 a rewritten historical checksum after the rehearsal is rejected', () => {
@@ -362,7 +362,7 @@ test('L10 a ghost or missing row after the rehearsal is rejected', () => {
     sourceRegistry: registry,
     beforeLedger,
     afterLedger: missing,
-  }), /exactly 134/i)
+  }), /exactly 135/i)
 })
 
 // --- M: migration-127 preservation -----------------------------------------
@@ -846,7 +846,7 @@ test('A8 the release-scoped artifact path is the legacy gate path', () => {
 // --- A: promoter admission wiring (Round B) --------------------------------
 
 const PROMOTER_PATH = path.join(REPOSITORY_ROOT, 'scripts', 'promote-production-candidate.mjs')
-const WORKING_TREE_RELEASE_SHA256 = 'b8f5f93f21a467fba5d771713e489d15ecea8aa507a9136fac890f8b2557081d'
+const WORKING_TREE_RELEASE_SHA256 = '0bb93ac7c0e37a6ec2f8b980cd5385a254e45a6a8e37e958e22d0de8c7a1e5fe'
 
 // The fields the legacy gate already required. They may never disappear from
 // the fail-closed operator message.
@@ -1237,7 +1237,7 @@ test('A9 the admission wrapper still applies the legacy gate before the strict g
       assert.ok(error instanceof Error)
       assert.match(
         error.message,
-        /^Recovery proof must use the exact 134-file candidate migration registry\./,
+        /^Recovery proof must use the exact 135-file candidate migration registry\./,
         'The legacy gate must reject a proof whose source registry does not deep-equal the candidate registry.',
       )
       return true
@@ -3389,29 +3389,29 @@ test('R11-6 a drifted npm alias fails closed instead of silently diverging', () 
 
 // --- 133-baseline app-only release contract ---------------------------------
 
-test('B1 the working-tree migration registry is exactly 134 files ending at the pending migration', () => {
+test('B1 the working-tree migration registry is exactly 135 files ending at the pending migrations', () => {
   const files = workingTreeMigrationRegistry(REPOSITORY_ROOT)
-  assert.equal(files.length, 134)
+  assert.equal(files.length, 135)
   assert.equal(WORKING_TREE_MIGRATION_BASELINE_COUNT, 133)
-  assert.equal(WORKING_TREE_MIGRATION_TARGET_COUNT, 134)
+  assert.equal(WORKING_TREE_MIGRATION_TARGET_COUNT, 135)
   assert.equal(WORKING_TREE_MIGRATION_VERSION, MIGRATION_129)
-  assert.equal(files.at(-1).version, WORKING_TREE_MIGRATION_VERSION)
-  assert.equal(new Set(files.map(file => file.version)).size, 134)
+  assert.deepEqual(files.slice(-2).map(file => file.version), [MIGRATION_129, '130_sync_receipts'])
+  assert.equal(new Set(files.map(file => file.version)).size, 135)
 })
 
-test('B2 the 133-row archived baseline is admitted from the real migration registry with one pending migration', () => {
+test('B2 the 133-row archived baseline is admitted from the real migration registry with two pending migrations', () => {
   const sourceFiles = workingTreeMigrationRegistry(REPOSITORY_ROOT)
   const sourceRegistry = sourceFiles.map(file => ({ version: file.version, checksum: file.checksum }))
   const ledger = sourceRegistry.slice(0, 133).map(entry => ({ ...entry }))
   const evidence = assertWorkingTreeMigrationBaseline({ sourceFiles, sourceRegistry, ledger })
   assert.equal(evidence.appliedCount, 133)
-  assert.equal(evidence.targetCount, 134)
-  assert.equal(evidence.pendingCount, 1)
+  assert.equal(evidence.targetCount, 135)
+  assert.equal(evidence.pendingCount, 2)
   assert.equal(evidence.mutatedCount, 0)
   assert.equal(evidence.ghostCount, 0)
 })
 
-test('B3 a 132-baseline ledger is admitted with a two-migration pending tail', () => {
+test('B3 a 132-baseline ledger is admitted with a three-migration pending tail', () => {
   const sourceFiles = workingTreeMigrationRegistry(REPOSITORY_ROOT)
   const sourceRegistry = sourceFiles.map(file => ({ version: file.version, checksum: file.checksum }))
   const evidence = assertWorkingTreeMigrationBaseline({
@@ -3420,7 +3420,7 @@ test('B3 a 132-baseline ledger is admitted with a two-migration pending tail', (
     ledger: sourceRegistry.slice(0, 132).map(entry => ({ ...entry })),
   })
   assert.equal(evidence.appliedCount, 132)
-  assert.equal(evidence.pendingCount, 2)
+  assert.equal(evidence.pendingCount, 3)
 })
 
 test('B4 a candidate with a mid-registry hole or an unknown migration is refused', () => {
