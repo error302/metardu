@@ -1,5 +1,5 @@
 import { db } from '@/lib/db'
-import { TIERS, canAccess, getLimit, getMaxMembers, type FeatureKey } from './featureGates'
+import { TIERS, canAccess, getLimit, getMaxMembers, nextPlanWithFeature, type FeatureKey } from './featureGates'
 import type { PlanId } from './catalog'
 
 // Admin emails get free enterprise access - no payment required
@@ -210,20 +210,24 @@ export async function checkFeatureAccess(
   if (!sub) {
     // No subscription record — default to free tier access, NOT full access
     if (!canAccess('free', feature)) {
-      return { allowed: false, reason: `${feature} requires a paid plan`, upgradeTo: 'pro' }
+      return { allowed: false, reason: `${feature} requires a paid plan`, upgradeTo: nextPlanWithFeature('free', feature) ?? undefined }
     }
     return { allowed: true }
   }
 
   if (sub.plan === 'free') {
     if (!canAccess('free', feature)) {
-      return { allowed: false, reason: `${feature} requires a paid plan`, upgradeTo: 'pro' }
+      return { allowed: false, reason: `${feature} requires a paid plan`, upgradeTo: nextPlanWithFeature('free', feature) ?? undefined }
     }
     return { allowed: true }
   }
 
   if (!canAccess(sub.plan, feature)) {
-    return { allowed: false, reason: `${feature} requires a higher plan`, upgradeTo: 'team' }
+    return {
+      allowed: false,
+      reason: `${feature} requires a higher plan`,
+      upgradeTo: nextPlanWithFeature(sub.plan, feature) ?? undefined,
+    }
   }
   if (options?.reserveTrialExport && !await reserveTrialExport(sub)) {
     return { allowed: false, trialExportLimitReached: true, reason: TRIAL_EXPORT_LIMIT_MESSAGE }

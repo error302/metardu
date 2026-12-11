@@ -171,6 +171,23 @@ export function canAccess(plan: PlanId, feature: FeatureKey): boolean {
   return TIERS[plan].features.includes(feature)
 }
 
+/** Plans from least to most capable; used to name the real upgrade target. */
+export const PLAN_ORDER: PlanId[] = ['free', 'pro', 'team', 'firm', 'enterprise']
+
+/**
+ * The cheapest plan above `plan` that actually grants `feature`, or null when
+ * no higher tier has it. Previously the gate always suggested Team, so a Team
+ * account trying a Firm-only capability (e.g. white-label) was told to upgrade
+ * to the plan it already had.
+ */
+export function nextPlanWithFeature(plan: PlanId, feature: FeatureKey): PlanId | null {
+  const start = PLAN_ORDER.indexOf(plan)
+  if (start < 0) return null
+  // Already entitled: there is nothing to upgrade to.
+  if (canAccess(plan, feature)) return null
+  return PLAN_ORDER.slice(start + 1).find((candidate) => canAccess(candidate, feature)) ?? null
+}
+
 /**
  * Get the base limit for a plan. For 'members', this returns the
  * includedSeats (base seats in the plan price). The actual seat limit

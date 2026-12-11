@@ -20,7 +20,7 @@ jest.mock('@/lib/db', () => {
   }
 })
 
-import { checkPointsLimit, checkMemberLimit, getUsage } from '../subscriptionEngine'
+import { checkPointsLimit, checkMemberLimit, checkFeatureAccess, getUsage } from '../subscriptionEngine'
 
 const projectId = '22222222-2222-4222-8222-222222222222'
 const subFor = (planId: string, seatCount = 0) => ({
@@ -81,6 +81,21 @@ describe('checkPointsLimit', () => {
     subRow = subFor('free')
     pointsCount = '50'
     await expect(checkPointsLimit('u1', 'boss@example.com', projectId, 1)).resolves.toEqual({ allowed: true })
+  })
+})
+
+describe('feature upgrade target', () => {
+  it('suggests Firm (not Team) when a Team account tries white-label', async () => {
+    subRow = subFor('team')
+    const res = await checkFeatureAccess('u1', 'white_label', 'crew@example.com')
+    expect(res.allowed).toBe(false)
+    expect(res.upgradeTo).toBe('firm')
+  })
+
+  it('suggests the first paid tier that has the feature from Free', async () => {
+    subRow = subFor('free')
+    const res = await checkFeatureAccess('u1', 'realtime_collab', 'crew@example.com')
+    expect(res.upgradeTo).toBe('team')
   })
 })
 
