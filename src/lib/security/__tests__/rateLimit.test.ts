@@ -128,11 +128,37 @@ describe('getClientIdentifier', () => {
     expect(getClientIdentifier(req)).toBe('5.6.7.8')
   })
 
-  it('prefers CF-Connecting-IP when present', () => {
+  it('ignores CF-Connecting-IP by default (origin is not configured as Cloudflare-only)', () => {
+    delete process.env.METARDU_TRUST_CF_CONNECTING_IP
     const req = new Request('https://example.com', {
       headers: { 'x-forwarded-for': '1.2.3.4, 5.6.7.8', 'cf-connecting-ip': '9.9.9.9' },
     })
-    expect(getClientIdentifier(req)).toBe('9.9.9.9')
+    // Fail safe: a client-supplied CF header must not become the limiter key.
+    expect(getClientIdentifier(req)).toBe('5.6.7.8')
+  })
+
+  it('uses CF-Connecting-IP when the origin is configured as Cloudflare-only', () => {
+    process.env.METARDU_TRUST_CF_CONNECTING_IP = 'true'
+    try {
+      const req = new Request('https://example.com', {
+        headers: { 'x-forwarded-for': '1.2.3.4, 5.6.7.8', 'cf-connecting-ip': ' 9.9.9.9 ' },
+      })
+      expect(getClientIdentifier(req)).toBe('9.9.9.9')
+    } finally {
+      delete process.env.METARDU_TRUST_CF_CONNECTING_IP
+    }
+  })
+
+  it('does not trust CF-Connecting-IP when it is merely "1" or another value', () => {
+    process.env.METARDU_TRUST_CF_CONNECTING_IP = '1'
+    try {
+      const req = new Request('https://example.com', {
+        headers: { 'x-forwarded-for': '1.2.3.4', 'cf-connecting-ip': '9.9.9.9' },
+      })
+      expect(getClientIdentifier(req)).toBe('1.2.3.4')
+    } finally {
+      delete process.env.METARDU_TRUST_CF_CONNECTING_IP
+    }
   })
 
   it('handles a single IP in X-Forwarded-For', () => {

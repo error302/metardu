@@ -157,20 +157,37 @@ export function nssdaVertical(rmseMetres: number): number {
 
 // ─── COUNTRY-ADAPTED TOPO CONFIGURATION ───────────────────────────────────────
 
+/**
+ * Whether a rule came from a reviewed pack or must be supplied by the
+ * user/project. `criteria_required` values are deliberately null/empty: a
+ * Kenyan number must never stand in for an unreviewed jurisdiction.
+ */
+export type CriteriaState = 'reviewed' | 'criteria_required'
+
 export interface TopoConfig {
-  defaultContourInterval: number   // metres
-  defaultScale: string
-  rmseClass: 1 | 2 | 3
+  defaultContourInterval: number | null   // metres
+  defaultScale: string | null
+  rmseClass: 1 | 2 | 3 | null
   featureCodes: string[]
-  requiresDTM: boolean
-  requiresBreaklines: boolean
+  requiresDTM: boolean | null
+  requiresBreaklines: boolean | null
   regulation: string
+  state: CriteriaState
+  /** What the user/project must specify when state is criteria_required. */
+  criteria?: string
+}
+
+const TOPO_CRITERIA =
+  'User/project criteria required: contour interval, map scale, RMSE class, DTM and breakline requirements.'
+
+function topoConfig(config: Omit<TopoConfig, 'state'>): TopoConfig {
+  return { ...config, state: 'reviewed' }
 }
 
 export function getTopoConfigForCountry(country: SurveyingCountry): TopoConfig {
   switch (country) {
     case 'kenya':
-      return {
+      return topoConfig({
         defaultContourInterval: 2.0,
         defaultScale: '1:2,500',
         rmseClass: 2,
@@ -178,9 +195,9 @@ export function getTopoConfigForCountry(country: SurveyingCountry): TopoConfig {
         requiresDTM: true,
         requiresBreaklines: false,
         regulation: 'Kenya Survey Regulations (Legal Notice 168 of 1994, Revised 2024)',
-      }
+      })
     case 'bahrain':
-      return {
+      return topoConfig({
         defaultContourInterval: 1.0,
         defaultScale: '1:5,000',
         rmseClass: 1,
@@ -188,9 +205,9 @@ export function getTopoConfigForCountry(country: SurveyingCountry): TopoConfig {
         requiresDTM: true,
         requiresBreaklines: true,
         regulation: 'Bahrain CSD §E.3.6 / PRN RTK GPS Specifications',
-      }
+      })
     case 'new_zealand':
-      return {
+      return topoConfig({
         defaultContourInterval: 1.0,
         defaultScale: '1:1,000',
         rmseClass: 1,
@@ -198,9 +215,9 @@ export function getTopoConfigForCountry(country: SurveyingCountry): TopoConfig {
         requiresDTM: true,
         requiresBreaklines: true,
         regulation: 'LINZ Survey Rules / NZS 3902',
-      }
+      })
     case 'us':
-      return {
+      return topoConfig({
         defaultContourInterval: 2.0,
         defaultScale: '1:5,000',
         rmseClass: 1,
@@ -208,9 +225,9 @@ export function getTopoConfigForCountry(country: SurveyingCountry): TopoConfig {
         requiresDTM: true,
         requiresBreaklines: true,
         regulation: 'USACE EM 1110-1-1005 §7-5 / ASPRS Positional Accuracy Standards 2014',
-      }
+      })
     case 'uk':
-      return {
+      return topoConfig({
         defaultContourInterval: 1.0,
         defaultScale: '1:1,250',
         rmseClass: 1,
@@ -218,9 +235,9 @@ export function getTopoConfigForCountry(country: SurveyingCountry): TopoConfig {
         requiresDTM: true,
         requiresBreaklines: true,
         regulation: 'Ordnance Survey / RICS / HMLR Land Registration Act 2002',
-      }
+      })
     case 'australia':
-      return {
+      return topoConfig({
         defaultContourInterval: 1.0,
         defaultScale: '1:1,000',
         rmseClass: 1,
@@ -228,9 +245,9 @@ export function getTopoConfigForCountry(country: SurveyingCountry): TopoConfig {
         requiresDTM: true,
         requiresBreaklines: false,
         regulation: 'ICSM Standards and Practices 2021 / AS5488-2013',
-      }
+      })
     case 'south_africa':
-      return {
+      return topoConfig({
         defaultContourInterval: 1.0,
         defaultScale: '1:5,000',
         rmseClass: 2,
@@ -238,16 +255,18 @@ export function getTopoConfigForCountry(country: SurveyingCountry): TopoConfig {
         requiresDTM: true,
         requiresBreaklines: false,
         regulation: 'SABS ISO 17123 / PLATO regulations',
-      }
+      })
     default:
       return {
-        defaultContourInterval: 2.0,
-        defaultScale: '1:5,000',
-        rmseClass: 2,
-        featureCodes: ['BOUND-MON', 'BOUND-NAIL', 'STR-BLDG', 'TRANS-ROAD', 'HYD-EDGE'],
-        requiresDTM: false,
-        requiresBreaklines: false,
-        regulation: getCountryStandard(country).name,
+        defaultContourInterval: null,
+        defaultScale: null,
+        rmseClass: null,
+        featureCodes: [],
+        requiresDTM: null,
+        requiresBreaklines: null,
+        regulation: `No reviewed topographic pack for ${getCountryStandard(country).name} in METARDU`,
+        state: 'criteria_required',
+        criteria: TOPO_CRITERIA,
       }
   }
 }
@@ -269,10 +288,14 @@ export function getASPRSContourRMSE(contourFt: number, asprsClass: 1 | 2 | 3 = 1
 // ─── BOUNDARY POINT TOLERANCE ─────────────────────────────────────────────────
 
 export interface BoundaryToleranceResult {
-  tolerance: number       // metres
+  /** Metres, or null when no reviewed tolerance exists. */
+  tolerance: number | null
   unit: string
   basedOn: string
   regulation: string
+  state: CriteriaState
+  /** What must be supplied when state is criteria_required. */
+  criteria?: string
 }
 
 export function getBoundaryTolerance(
@@ -286,6 +309,7 @@ export function getBoundaryTolerance(
         unit: 'metres',
         basedOn: 'Kenya Survey Reg 74: boundary point within 0.1m of computed position',
         regulation: 'Legal Notice 168 of 1994 (Revised 2024)',
+        state: 'reviewed',
       }
     case 'bahrain':
       return {
@@ -293,6 +317,7 @@ export function getBoundaryTolerance(
         unit: 'metres',
         basedOn: 'Bahrain PRN RTK GPS: 5cm horizontal accuracy for monuments',
         regulation: 'Bahrain CSD Cadastral Survey Standards 2nd Ed 2024',
+        state: 'reviewed',
       }
     case 'us':
       return {
@@ -300,6 +325,7 @@ export function getBoundaryTolerance(
         unit: 'metres',
         basedOn: `ALTA/ACSM: 20mm + 50ppm (at ${distanceMetres ?? 0}m = ${(0.020 + 0.00005 * (distanceMetres ?? 0)).toFixed(3)}m)`,
         regulation: 'ALTA/ACSM Minimum Standard Detail Requirements (1999)',
+        state: 'reviewed',
       }
     case 'uk':
       return {
@@ -307,6 +333,7 @@ export function getBoundaryTolerance(
         unit: 'metres',
         basedOn: 'HMLR / RICS: positional accuracy ±10cm for boundary definitions',
         regulation: 'Land Registration Act 2002 / RICS Professional Statement',
+        state: 'reviewed',
       }
     case 'australia':
       return {
@@ -314,6 +341,7 @@ export function getBoundaryTolerance(
         unit: 'metres',
         basedOn: 'ICSM / State LRS: ±10cm for boundary positions',
         regulation: 'ICSM Standards and Practices 2021',
+        state: 'reviewed',
       }
     case 'new_zealand':
       return {
@@ -321,13 +349,18 @@ export function getBoundaryTolerance(
         unit: 'metres',
         basedOn: 'LINZ: boundary coordinates to 0.05m (5cm) precision',
         regulation: 'LINZ Survey Rules / NZ Geodetic Datum 2000',
+        state: 'reviewed',
       }
     default:
+      // No reviewed tolerance pack. Returning Kenya's 0.10 m here would be a
+      // silent professional default for an unreviewed jurisdiction.
       return {
-        tolerance: 0.10,
+        tolerance: null,
         unit: 'metres',
-        basedOn: 'Default: ±10cm positional tolerance',
+        basedOn: 'No reviewed boundary tolerance for this jurisdiction in METARDU',
         regulation: getCountryStandard(country).name,
+        state: 'criteria_required',
+        criteria: 'User/project criteria required: state the adopted boundary tolerance and its source.',
       }
   }
 }

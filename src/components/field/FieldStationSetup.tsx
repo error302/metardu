@@ -57,7 +57,7 @@ export function FieldStationSetup({ onComplete, onCancel, initialSetup }: FieldS
           value={setup.stationName}
           onChange={(e) => update('stationName', e.target.value)}
           placeholder="e.g., BM-1, TS-A, CP-42"
-          className="w-full px-3 py-2 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] text-sm font-mono focus:border-[var(--accent)] outline-none"
+          className="min-h-11 min-w-0 w-full px-3 py-2 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] text-sm font-mono focus:border-[var(--accent)] outline-none"
         />
       </div>
 
@@ -72,7 +72,7 @@ export function FieldStationSetup({ onComplete, onCancel, initialSetup }: FieldS
             step="0.001"
             value={setup.instrumentHeight}
             onChange={(e) => update('instrumentHeight', parseFloat(e.target.value) || 0)}
-            className="w-full px-3 py-2 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] text-sm font-mono focus:border-[var(--accent)] outline-none"
+            className="min-h-11 min-w-0 w-full px-3 py-2 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] text-sm font-mono focus:border-[var(--accent)] outline-none"
           />
         </div>
         <div>
@@ -84,7 +84,7 @@ export function FieldStationSetup({ onComplete, onCancel, initialSetup }: FieldS
             step="0.001"
             value={setup.targetHeight}
             onChange={(e) => update('targetHeight', parseFloat(e.target.value) || 0)}
-            className="w-full px-3 py-2 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] text-sm font-mono focus:border-[var(--accent)] outline-none"
+            className="min-h-11 min-w-0 w-full px-3 py-2 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] text-sm font-mono focus:border-[var(--accent)] outline-none"
           />
         </div>
       </div>
@@ -92,15 +92,15 @@ export function FieldStationSetup({ onComplete, onCancel, initialSetup }: FieldS
       {/* Backsight (for traverses) */}
       <div className="border-t border-[var(--border-color)] pt-3">
         <p className="text-xs text-[var(--text-muted)] mb-2">Backsight (optional — for traverses)</p>
-        <div className="grid grid-cols-4 gap-2">
-          <div className="col-span-1">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="col-span-2 sm:col-span-1">
             <label className="block text-xs text-[var(--text-muted)] mb-1" htmlFor="station">Station</label>
             <input id="station"
               type="text"
               value={setup.backsightStation || ''}
               onChange={(e) => update('backsightStation', e.target.value)}
               placeholder="BM-0"
-              className="w-full px-2 py-1.5 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded text-[var(--text-primary)] text-xs font-mono"
+              className="min-h-11 min-w-0 w-full px-2 py-1.5 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded text-[var(--text-primary)] text-xs font-mono"
             />
           </div>
           <div>
@@ -109,7 +109,7 @@ export function FieldStationSetup({ onComplete, onCancel, initialSetup }: FieldS
               type="number"
               value={setup.backsightBearing?.deg || 0}
               onChange={(e) => update('backsightBearing', { ...(setup.backsightBearing ?? {}), deg: parseInt(e.target.value) || 0, min: setup.backsightBearing?.min || 0, sec: setup.backsightBearing?.sec || 0 })}
-              className="w-full px-2 py-1.5 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded text-[var(--text-primary)] text-xs font-mono"
+              className="min-h-11 min-w-0 w-full px-2 py-1.5 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded text-[var(--text-primary)] text-xs font-mono"
             />
           </div>
           <div>
@@ -119,7 +119,7 @@ export function FieldStationSetup({ onComplete, onCancel, initialSetup }: FieldS
               min="0" max="59"
               value={setup.backsightBearing?.min || 0}
               onChange={(e) => update('backsightBearing', { ...setup.backsightBearing, deg: setup.backsightBearing?.deg || 0, min: parseInt(e.target.value) || 0, sec: setup.backsightBearing?.sec || 0 })}
-              className="w-full px-2 py-1.5 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded text-[var(--text-primary)] text-xs font-mono"
+              className="min-h-11 min-w-0 w-full px-2 py-1.5 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded text-[var(--text-primary)] text-xs font-mono"
             />
           </div>
           <div>
@@ -129,7 +129,7 @@ export function FieldStationSetup({ onComplete, onCancel, initialSetup }: FieldS
               min="0" max="59"
               value={setup.backsightBearing?.sec || 0}
               onChange={(e) => update('backsightBearing', { ...setup.backsightBearing, deg: setup.backsightBearing?.deg || 0, min: setup.backsightBearing?.min || 0, sec: parseInt(e.target.value) || 0 })}
-              className="w-full px-2 py-1.5 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded text-[var(--text-primary)] text-xs font-mono"
+              className="min-h-11 min-w-0 w-full px-2 py-1.5 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded text-[var(--text-primary)] text-xs font-mono"
             />
           </div>
         </div>
@@ -146,7 +146,7 @@ export function FieldStationSetup({ onComplete, onCancel, initialSetup }: FieldS
             value={setup.temperature ?? ''}
             onChange={(e) => update('temperature', e.target.value ? parseFloat(e.target.value) : undefined)}
             placeholder="25"
-            className="w-full px-3 py-2 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] text-sm font-mono focus:border-[var(--accent)] outline-none"
+            className="min-h-11 min-w-0 w-full px-3 py-2 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] text-sm font-mono focus:border-[var(--accent)] outline-none"
           />
         </div>
         <div>
@@ -158,7 +158,7 @@ export function FieldStationSetup({ onComplete, onCancel, initialSetup }: FieldS
             value={setup.pressure ?? ''}
             onChange={(e) => update('pressure', e.target.value ? parseFloat(e.target.value) : undefined)}
             placeholder="1013"
-            className="w-full px-3 py-2 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] text-sm font-mono focus:border-[var(--accent)] outline-none"
+            className="min-h-11 min-w-0 w-full px-3 py-2 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] text-sm font-mono focus:border-[var(--accent)] outline-none"
           />
         </div>
       </div>
@@ -178,7 +178,7 @@ export function FieldStationSetup({ onComplete, onCancel, initialSetup }: FieldS
 
       {/* Known coordinates (if control point) */}
       {setup.isControlPoint && (
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <div>
             <label className="block text-xs text-[var(--text-muted)] mb-1" htmlFor="easting">Easting</label>
             <input id="easting"
@@ -186,7 +186,7 @@ export function FieldStationSetup({ onComplete, onCancel, initialSetup }: FieldS
               value={setup.easting ?? ''}
               onChange={(e) => update('easting', e.target.value ? parseFloat(e.target.value) : undefined)}
               placeholder="500000"
-              className="w-full px-2 py-1.5 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded text-[var(--text-primary)] text-xs font-mono"
+              className="min-h-11 min-w-0 w-full px-2 py-1.5 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded text-[var(--text-primary)] text-xs font-mono"
             />
           </div>
           <div>
@@ -196,10 +196,10 @@ export function FieldStationSetup({ onComplete, onCancel, initialSetup }: FieldS
               value={setup.northing ?? ''}
               onChange={(e) => update('northing', e.target.value ? parseFloat(e.target.value) : undefined)}
               placeholder="9900000"
-              className="w-full px-2 py-1.5 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded text-[var(--text-primary)] text-xs font-mono"
+              className="min-h-11 min-w-0 w-full px-2 py-1.5 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded text-[var(--text-primary)] text-xs font-mono"
             />
           </div>
-          <div>
+          <div className="col-span-2 sm:col-span-1">
             <label className="block text-xs text-[var(--text-muted)] mb-1" htmlFor="elevation">Elevation</label>
             <input
                id="elevation" type="number"
@@ -207,7 +207,7 @@ export function FieldStationSetup({ onComplete, onCancel, initialSetup }: FieldS
               value={setup.elevation ?? ''}
               onChange={(e) => update('elevation', e.target.value ? parseFloat(e.target.value) : undefined)}
               placeholder="1500"
-              className="w-full px-2 py-1.5 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded text-[var(--text-primary)] text-xs font-mono"
+              className="min-h-11 min-w-0 w-full px-2 py-1.5 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded text-[var(--text-primary)] text-xs font-mono"
             />
           </div>
         </div>
@@ -218,7 +218,7 @@ export function FieldStationSetup({ onComplete, onCancel, initialSetup }: FieldS
         <button
           onClick={() => isValid && onComplete(setup)}
           disabled={!isValid}
-          className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-[var(--accent)] text-[var(--bg-primary)] rounded-lg font-semibold hover:bg-[var(--accent-dim)] disabled:opacity-40 disabled:cursor-not-allowed"
+          className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 py-2.5 font-semibold text-[var(--bg-primary)] hover:bg-[var(--accent-dim)] disabled:cursor-not-allowed disabled:opacity-40"
         >
           <Check className="w-4 h-4" /> Confirm Setup
         </button>

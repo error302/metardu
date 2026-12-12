@@ -1,4 +1,4 @@
-import { getFieldSession } from '../fieldSession'
+import { getFieldSession as openFieldSession } from '../fieldSession'
 import { useInstrumentStore } from '@/stores/instrumentStore'
 import { getObservations, saveObservation,supersedeObservation,syncObservations,type OfflineObservation } from '@/lib/offline/fieldBookDB'
 import { observationDeliveryHash,type FieldObservationDeliveryReceipt } from '../observationReceipt'
@@ -9,6 +9,11 @@ jest.mock('@/lib/offline/fieldBookDB', () => ({
   supersedeObservation: jest.fn(),
   syncObservations: jest.fn().mockResolvedValue({ synced: 0, failed: 0 }),
 }))
+
+const OWNER_ID = '11111111-1111-4111-8111-111111111111'
+// Every in-scope caller passes the signed-in owner; the wrapper keeps the
+// existing per-test project ids readable.
+const getFieldSession = (projectId: string, surveyType: 'engineering' = 'engineering') => openFieldSession(projectId, surveyType, OWNER_ID)
 
 const saveObservationMock = jest.mocked(saveObservation)
 const getObservationsMock = jest.mocked(getObservations)
@@ -71,6 +76,7 @@ describe('field session point capture persistence', () => {
     expect(session.getSnapshot().pendingSyncCount).toBe(1)
     const savedObservation = saveObservationMock.mock.calls[0]?.[0]
     expect(savedObservation?.projectId).toBe(projectId)
+    expect(savedObservation?.ownerId).toBe(OWNER_ID)
     expect(savedObservation?.notes).toBe('ROAD_CODE=CL; CHAINAGE_M=0; METARDU_POINT_ID=RD1; INSTRUMENT_READING_ID=instrument-reading-1')
     expect(result?.easting).toBeCloseTo(257110.72, 2)
     expect(result?.northing).toBeCloseTo(9857710.0, 2)
@@ -284,6 +290,29 @@ describe('field session point capture persistence', () => {
     expect(session.getSnapshot().pendingSyncCount).toBe(1)
   })
 
+  it('does not inherit a station setup persisted by another account', () => {
+    const projectId = `shared-device-setup-${Date.now()}`
+    const first = getFieldSession(projectId)
+    first.setupStation({ stationName: 'STN-01', instrumentHeight: 1.5, targetHeight: 2, isControlPoint: true })
+    expect(first.getSnapshot().setup?.stationName).toBe('STN-01')
+
+    const second = openFieldSession(projectId, 'engineering', '22222222-2222-4222-8222-222222222222')
+
+    expect(second.getSnapshot().setup).toBeNull()
+    expect(localStorage.getItem(`metardu.field.stationSetup.v1:${projectId}`)).toBeNull()
+  })
+
+  it('clears the persisted setup on request', () => {
+    const projectId = `clear-setup-${Date.now()}`
+    const session = getFieldSession(projectId)
+    session.setupStation({ stationName: 'STN-01', instrumentHeight: 1.5, targetHeight: 2, isControlPoint: true })
+
+    session.clearSetup()
+
+    expect(session.getSnapshot().setup).toBeNull()
+    expect(localStorage.getItem(`metardu.field.stationSetup.v1:${projectId}`)).toBeNull()
+  })
+
   it('reports a failed local load so the collector can pause capture', async () => {
     getObservationsMock.mockRejectedValueOnce(new Error('IndexedDB read failed'))
     const session = getFieldSession(`load-failure-${Date.now()}`, 'engineering')
@@ -301,7 +330,7 @@ describe('field session point capture persistence', () => {
     getObservationsMock.mockResolvedValueOnce([{...first,syncedAt:'2026-10-18T09:00:00Z',deliveryReceipt:await receiptFor(first)},second,{...foreign,syncedAt:'2026-10-18T09:00:00Z',deliveryReceipt:await receiptFor(foreign)}])
     jest.mocked(syncObservations).mockResolvedValueOnce({synced:5,failed:1,errors:[],acknowledgedIds:['unrelated']})
     await session.syncNow()
-    expect(syncObservations).toHaveBeenCalledWith(projectId,{retryBlocked:true})
+    expect(syncObservations).toHaveBeenCalledWith(projectId,{ownerId:OWNER_ID,retryBlocked:true})
     expect(session.getSnapshot().measurements.map(row=>row.synced)).toEqual([true,false])
     expect(session.getSnapshot().pendingSyncCount).toBe(1)
   })
@@ -316,9 +345,52 @@ describe('field session point capture persistence', () => {
     getObservationsMock.mockResolvedValueOnce([])
     jest.mocked(syncObservations).mockResolvedValueOnce({synced:0,failed:1,errors:['Reading needs review'],acknowledgedIds:[]})
     await session.syncNow({automatic:true})
-    expect(syncObservations).toHaveBeenLastCalledWith(projectId)
+    expect(syncObservations).toHaveBeenLastCalledWith(projectId,{ownerId:OWNER_ID})
     expect(session.getSnapshot().syncMessage).toBe('Reading needs review')
   })
+  it('does not report a point as captured when the durable write hits the storage quota', async () => {
+    saveObservationMock.mockRejectedValueOnce(new DOMException('The quota has been exceeded.', 'QuotaExceededError'))
+    const session = getFieldSession(`quota-failure-${Date.now()}`)
+    session.setupStation({ stationName: 'STN-01', instrumentHeight: 1.5, targetHeight: 2, isControlPoint: true })
+
+    const result = await session.captureMeasurement({ pointId: 'RD1', projectCrs: PROJECT_CRS })
+
+    expect(result).toBeNull()
+    expect(session.getSnapshot().measurements).toHaveLength(0)
+    expect(session.getSnapshot().pendingSyncCount).toBe(0)
+  })
+
+  it('refuses to persist an observation when no owning account is known', async () => {
+    const session = openFieldSession(`unowned-${Date.now()}`, 'engineering')
+    session.setupStation({ stationName: 'STN-01', instrumentHeight: 1.5, targetHeight: 2, isControlPoint: true })
+
+    const result = await session.captureMeasurement({ pointId: 'RD1', projectCrs: PROJECT_CRS })
+
+    expect(result).toBeNull()
+    expect(saveObservationMock).not.toHaveBeenCalled()
+  })
+
+  it('mints the observation id from the CSPRNG instead of Math.random when available', async () => {
+    saveObservationMock.mockResolvedValueOnce(undefined)
+    const cryptoObject = globalThis.crypto as Crypto & { randomUUID?: () => string }
+    const originalDescriptor = Object.getOwnPropertyDescriptor(cryptoObject, 'randomUUID')
+    Object.defineProperty(cryptoObject, 'randomUUID', { value: () => 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', configurable: true })
+    const randomSpy = jest.spyOn(Math, 'random')
+    try {
+      const session = getFieldSession(`csprng-id-${Date.now()}`)
+      session.setupStation({ stationName: 'STN-01', instrumentHeight: 1.5, targetHeight: 2, isControlPoint: true })
+
+      const result = await session.captureMeasurement({ pointId: 'RD1', projectCrs: PROJECT_CRS })
+
+      expect(result?.id).toBe('obs-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee')
+      expect(randomSpy).not.toHaveBeenCalled()
+    } finally {
+      randomSpy.mockRestore()
+      if (originalDescriptor) Object.defineProperty(cryptoObject, 'randomUUID', originalDescriptor)
+      else delete (cryptoObject as { randomUUID?: unknown }).randomUUID
+    }
+  })
+
   it('retains an unclassified receiver code instead of labelling it a single-position fix',async()=>{
     const session=getFieldSession(`raw-quality-${Date.now()}`,'engineering')
     session.setupStation({stationName:'STN',instrumentHeight:1.5,targetHeight:2,isControlPoint:false})

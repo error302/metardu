@@ -29,3 +29,43 @@ it('completes branded onboarding on the server before responding, without requir
   expect(mockSend).toHaveBeenCalledWith('emailVerification', expect.objectContaining({ to: 'crew+road@example.com' }))
   expect(await response.json()).toMatchObject({ success: true, verificationEmailSent: true })
 })
+
+it('does not reveal that an email is already registered', async () => {
+  mockQuery.mockImplementationOnce(async () => ({ rows: [{ id: 'existing-user' }] }))
+
+  const response = await POST(new NextRequest('https://metardu.space/api/auth/register', {
+    method: 'POST', body: JSON.stringify({ email: 'crew+road@example.com', password: 'test-password-123', fullName: 'Road Crew' }),
+  }))
+
+  expect(response.status).toBe(200)
+  expect(await response.json()).toEqual({ success: true })
+  expect(mockTxQuery).not.toHaveBeenCalled()
+})
+
+it('rejects a password longer than bcrypt\'s 72-byte limit', async () => {
+  const response = await POST(new NextRequest('https://metardu.space/api/auth/register', {
+    method: 'POST', body: JSON.stringify({ email: 'crew+road@example.com', password: 'a'.repeat(73), fullName: 'Road Crew' }),
+  }))
+
+  expect(response.status).toBe(400)
+  expect(mockTxQuery).not.toHaveBeenCalled()
+})
+
+it('rejects a multi-byte password that exceeds 72 bytes even when under 72 characters', async () => {
+  // 25 x 3-byte characters = 75 bytes.
+  const response = await POST(new NextRequest('https://metardu.space/api/auth/register', {
+    method: 'POST', body: JSON.stringify({ email: 'crew+road@example.com', password: '測'.repeat(25), fullName: 'Road Crew' }),
+  }))
+
+  expect(response.status).toBe(400)
+  expect(mockTxQuery).not.toHaveBeenCalled()
+})
+
+it('rejects an over-long full name', async () => {
+  const response = await POST(new NextRequest('https://metardu.space/api/auth/register', {
+    method: 'POST', body: JSON.stringify({ email: 'crew+road@example.com', password: 'test-password-123', fullName: 'N'.repeat(101) }),
+  }))
+
+  expect(response.status).toBe(400)
+  expect(mockTxQuery).not.toHaveBeenCalled()
+})

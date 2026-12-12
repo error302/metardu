@@ -114,6 +114,40 @@ export interface CountrySurveyStandard {
   generalNotes: string[]
 }
 
+/**
+ * Neutral placeholders for jurisdictions with no reviewed pack. They are NOT
+ * tolerances: zero/absent values mean "not specified", and every consumer
+ * must show the user/project-criteria-required state rather than treat these
+ * as Kenyan (or any other country's) numbers.
+ */
+const CRITERIA_REQUIRED_REGULATION =
+  'No reviewed pack in METARDU — user/project criteria required'
+const CRITERIA_TRAVERSE: TraverseOrderSpec[] = [
+  {
+    order: 'criteria_required',
+    minPrecision: 0,
+    description: 'No reviewed traverse order',
+    regulation: CRITERIA_REQUIRED_REGULATION,
+  },
+]
+const CRITERIA_AREA: AreaPrecisionRule[] = [
+  { maxHa: Infinity, decimalPlaces: 2, unit: 'm2', regulation: CRITERIA_REQUIRED_REGULATION },
+]
+const CRITERIA_SLOPE = {
+  required: false,
+  maxSlopeSingleFace: 0,
+  tempCorrection: false,
+  pressureCorrection: false,
+  sagCorrection: false,
+  regulation: CRITERIA_REQUIRED_REGULATION,
+}
+const CRITERIA_CURVILINEAR = {
+  maxTacheometricDistance: 0,
+  maxOffsetSmall: 0,
+  maxOffsetLarge: 0,
+  regulation: CRITERIA_REQUIRED_REGULATION,
+}
+
 const KENYA_STD: CountrySurveyStandard = {
   country: 'kenya',
   name: 'Kenya',
@@ -415,40 +449,21 @@ const RWANDA_STD: CountrySurveyStandard = {
   ellipsoid: 'GRS80 / Clarke 1880',
   utmZones: [35, 36],
   utmHemisphere: 'S',
-  traverseOrders: [
-    {
-      order: 'geodetic',
-      minPrecision: 50_000,
-      description: 'Geodetic control — EAC harmonized standard',
-      regulation: 'EAC Survey Harmonization Framework / RNRA (Rwanda Natural Resources Authority)',
-    },
-    {
-      order: 'cadastral',
-      minPrecision: 10_000,
-      description: 'Cadastral surveys — EAC standard (aligned with Kenya Reg 60)',
-      regulation: 'EAC Survey Harmonization / Rwanda Land Law No. 27/2012',
-    },
-  ],
-  defaultTraverseOrder: 'cadastral',
-  areaPrecision: [
-    { maxHa: 1,    decimalPlaces: 4, unit: 'ha',  regulation: 'EAC harmonized — ≤1ha: 4dp' },
-    { maxHa: 10,   decimalPlaces: 3, unit: 'ha',  regulation: 'EAC harmonized — 1-10ha: 3dp' },
-    { maxHa: 100,  decimalPlaces: 2, unit: 'ha',  regulation: 'EAC harmonized — 10-100ha: 2dp' },
-    { maxHa: Infinity, decimalPlaces: 1, unit: 'ha', regulation: 'EAC harmonized — >100ha: 1dp' },
-  ],
-  slopeCorrection: { required: true, maxSlopeSingleFace: 10, tempCorrection: true, pressureCorrection: true, sagCorrection: true, regulation: 'EAC / RNRA survey standards' },
-  curvilinearBoundary: { maxTacheometricDistance: 200, maxOffsetSmall: 50, maxOffsetLarge: 75, regulation: 'EAC standard (Kenya Reg framework)' },
-  beacon: { mustReferenceUnderground: true, verifyWithKnownPoints: true, verifyMethod: 'traverse', regulation: 'Rwanda Land Law / EAC cadastral standards' },
-  fieldNoteRules: { noErasures: true, correctionsMethod: 'single_line', regulation: 'RNRA — field note rules aligned with Commonwealth practice' },
-  surveyorReport: { required: true, mustInclude: ['Parcel identification', 'Method of survey', 'Control used', 'Boundary decisions with reasoning', 'Accuracies achieved', 'Field checks'], counterSignRequired: false, regulation: 'EAC cadastral framework / Rwanda Land Law' },
-  parcelMinArea: { sqMetres: 1, regulation: 'Rwanda Land Law / RNRA' },
+  // No reviewed Rwanda pack is present in this repository. The EAC framework
+  // is a policy statement, not a published tolerance table; do not reuse
+  // Kenya's numbers under an "EAC harmonized" label.
+  traverseOrders: CRITERIA_TRAVERSE,
+  defaultTraverseOrder: 'criteria_required',
+  areaPrecision: CRITERIA_AREA,
+  slopeCorrection: CRITERIA_SLOPE,
+  curvilinearBoundary: CRITERIA_CURVILINEAR,
+  beacon: { mustReferenceUnderground: false, verifyWithKnownPoints: false, regulation: CRITERIA_REQUIRED_REGULATION },
+  fieldNoteRules: { noErasures: false, correctionsMethod: 'any', regulation: CRITERIA_REQUIRED_REGULATION },
+  surveyorReport: { required: false, mustInclude: [], counterSignRequired: false, regulation: CRITERIA_REQUIRED_REGULATION },
   generalNotes: [
-    'EAC member state — harmonized cadastral standards with Kenya, Uganda, Tanzania',
+    'No reviewed Rwanda pack in METARDU — declare user/project criteria with a cited source.',
     'Arc 1960 (Clarke 1880) used historically; modern surveys reference WGS84 via GNSS',
-    'Cadastral surveys governed by Land Law No. 27/2012 and implementing regulations',
-    'RNRA: Rwanda Natural Resources Authority — surveying authority',
-    'EAC surveyor mobility: Kenyan licensed surveyors recognized under mutual recognition agreement',
-    'Coordinate precision: 0.0001m (4 decimal places) for registered parcels',
+    'RNRA (Rwanda Natural Resources Authority) is the surveying authority',
   ],
 }
 
@@ -461,38 +476,18 @@ const BURUNDI_STD: CountrySurveyStandard = {
   ellipsoid: 'Clarke 1880',
   utmZones: [35, 36],
   utmHemisphere: 'S',
-  traverseOrders: [
-    {
-      order: 'geodetic',
-      minPrecision: 50_000,
-      description: 'Geodetic control — EAC harmonized standard',
-      regulation: 'EAC Survey Harmonization Framework',
-    },
-    {
-      order: 'cadastral',
-      minPrecision: 10_000,
-      description: 'Cadastral surveys — EAC standard (aligned with Kenya Reg 60)',
-      regulation: 'EAC Survey Harmonization / Burundi land law',
-    },
-  ],
-  defaultTraverseOrder: 'cadastral',
-  areaPrecision: [
-    { maxHa: 1,    decimalPlaces: 4, unit: 'ha',  regulation: 'EAC harmonized — ≤1ha: 4dp' },
-    { maxHa: 10,   decimalPlaces: 3, unit: 'ha',  regulation: 'EAC harmonized — 1-10ha: 3dp' },
-    { maxHa: 100,  decimalPlaces: 2, unit: 'ha',  regulation: 'EAC harmonized — 10-100ha: 2dp' },
-    { maxHa: Infinity, decimalPlaces: 1, unit: 'ha', regulation: 'EAC harmonized — >100ha: 1dp' },
-  ],
-  slopeCorrection: { required: true, maxSlopeSingleFace: 10, tempCorrection: true, pressureCorrection: true, sagCorrection: true, regulation: 'EAC survey standards' },
-  curvilinearBoundary: { maxTacheometricDistance: 200, maxOffsetSmall: 50, maxOffsetLarge: 75, regulation: 'EAC standard' },
-  beacon: { mustReferenceUnderground: true, verifyWithKnownPoints: true, verifyMethod: 'traverse', regulation: 'Burundi cadastre / EAC standards' },
-  fieldNoteRules: { noErasures: true, correctionsMethod: 'single_line', regulation: 'Burundi national cadastre authority' },
-  surveyorReport: { required: true, mustInclude: ['Parcel identification', 'Method of survey', 'Control used', 'Accuracies achieved', 'Field checks'], counterSignRequired: false, regulation: 'EAC cadastral framework' },
-  parcelMinArea: { sqMetres: 1, regulation: 'Burundi land law' },
+  // No reviewed Burundi pack is present in this repository.
+  traverseOrders: CRITERIA_TRAVERSE,
+  defaultTraverseOrder: 'criteria_required',
+  areaPrecision: CRITERIA_AREA,
+  slopeCorrection: CRITERIA_SLOPE,
+  curvilinearBoundary: CRITERIA_CURVILINEAR,
+  beacon: { mustReferenceUnderground: false, verifyWithKnownPoints: false, regulation: CRITERIA_REQUIRED_REGULATION },
+  fieldNoteRules: { noErasures: false, correctionsMethod: 'any', regulation: CRITERIA_REQUIRED_REGULATION },
+  surveyorReport: { required: false, mustInclude: [], counterSignRequired: false, regulation: CRITERIA_REQUIRED_REGULATION },
   generalNotes: [
-    'EAC member state — Arc 1960 datum',
-    'Cadastral system being modernized under EAC framework',
-    'EAC surveyor mobility applies — Kenyan licensed surveyors recognized',
-    'Reference to WGS84 for modern GNSS surveys',
+    'No reviewed Burundi pack in METARDU — declare user/project criteria with a cited source.',
+    'Arc 1960 datum used historically; modern GNSS surveys reference WGS84',
   ],
 }
 
@@ -505,38 +500,19 @@ const SOUTH_SUDAN_STD: CountrySurveyStandard = {
   ellipsoid: 'WGS84',
   utmZones: [35, 36],
   utmHemisphere: 'N',
-  traverseOrders: [
-    {
-      order: 'geodetic',
-      minPrecision: 50_000,
-      description: 'Geodetic control — EAC harmonized standard',
-      regulation: 'EAC Survey Harmonization Framework / Ministry of Land',
-    },
-    {
-      order: 'cadastral',
-      minPrecision: 10_000,
-      description: 'Cadastral surveys — EAC standard (aligned with Kenya Reg 60)',
-      regulation: 'EAC Survey Harmonization / South Sudan Land Policy',
-    },
-  ],
-  defaultTraverseOrder: 'cadastral',
-  areaPrecision: [
-    { maxHa: 1,    decimalPlaces: 4, unit: 'ha',  regulation: 'EAC harmonized — ≤1ha: 4dp' },
-    { maxHa: 10,   decimalPlaces: 3, unit: 'ha',  regulation: 'EAC harmonized — 1-10ha: 3dp' },
-    { maxHa: 100,  decimalPlaces: 2, unit: 'ha',  regulation: 'EAC harmonized — 10-100ha: 2dp' },
-    { maxHa: Infinity, decimalPlaces: 1, unit: 'ha', regulation: 'EAC harmonized — >100ha: 1dp' },
-  ],
-  slopeCorrection: { required: true, maxSlopeSingleFace: 10, tempCorrection: true, pressureCorrection: true, sagCorrection: true, regulation: 'EAC survey standards / South Sudan Ministry of Land' },
-  curvilinearBoundary: { maxTacheometricDistance: 200, maxOffsetSmall: 50, maxOffsetLarge: 75, regulation: 'EAC standard' },
-  beacon: { mustReferenceUnderground: true, verifyWithKnownPoints: true, verifyMethod: 'traverse', regulation: 'South Sudan cadastre / EAC standards' },
-  fieldNoteRules: { noErasures: true, correctionsMethod: 'single_line', regulation: 'South Sudan Land Commission' },
-  surveyorReport: { required: true, mustInclude: ['Parcel identification', 'Method of survey', 'Control used', 'Accuracies achieved', 'Field checks'], counterSignRequired: false, regulation: 'EAC cadastral framework' },
-  parcelMinArea: { sqMetres: 1, regulation: 'South Sudan Land Policy' },
+  // No reviewed South Sudan pack is present in this repository.
+  traverseOrders: CRITERIA_TRAVERSE,
+  defaultTraverseOrder: 'criteria_required',
+  areaPrecision: CRITERIA_AREA,
+  slopeCorrection: CRITERIA_SLOPE,
+  curvilinearBoundary: CRITERIA_CURVILINEAR,
+  beacon: { mustReferenceUnderground: false, verifyWithKnownPoints: false, regulation: CRITERIA_REQUIRED_REGULATION },
+  fieldNoteRules: { noErasures: false, correctionsMethod: 'any', regulation: CRITERIA_REQUIRED_REGULATION },
+  surveyorReport: { required: false, mustInclude: [], counterSignRequired: false, regulation: CRITERIA_REQUIRED_REGULATION },
   generalNotes: [
-    'EAC member state — datum transitioning to WGS84 for GNSS surveys',
-    'Cadastral system developing under EAC harmonization',
-    'EAC surveyor mobility: Kenyan licensed surveyors recognized',
-    'Ministry of Housing and Physical Planning — surveying authority',
+    'No reviewed South Sudan pack in METARDU — declare user/project criteria with a cited source.',
+    'Datum transitioning to WGS84 for GNSS surveys',
+    'Ministry of Housing and Physical Planning is the surveying authority',
   ],
 }
 
@@ -928,20 +904,17 @@ const DEFAULT_STD: CountrySurveyStandard = {
   ellipsoid: 'WGS84',
   utmZones: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60],
   utmHemisphere: 'both',
-  traverseOrders: [
-    { order: 'standard', minPrecision: 5_000, description: 'Default cadastral standard', regulation: 'Apply applicable national standard' },
+  traverseOrders: CRITERIA_TRAVERSE,
+  defaultTraverseOrder: 'criteria_required',
+  areaPrecision: CRITERIA_AREA,
+  slopeCorrection: CRITERIA_SLOPE,
+  curvilinearBoundary: CRITERIA_CURVILINEAR,
+  beacon: { mustReferenceUnderground: false, verifyWithKnownPoints: false, regulation: CRITERIA_REQUIRED_REGULATION },
+  fieldNoteRules: { noErasures: false, correctionsMethod: 'any', regulation: CRITERIA_REQUIRED_REGULATION },
+  surveyorReport: { required: false, mustInclude: [], counterSignRequired: false, regulation: CRITERIA_REQUIRED_REGULATION },
+  generalNotes: [
+    'No reviewed pack is bundled for this jurisdiction. Declare user/project criteria explicitly; do not treat these values as a national tolerance.',
   ],
-  defaultTraverseOrder: 'standard',
-  areaPrecision: [
-    { maxHa: 1,    decimalPlaces: 4, unit: 'ha',  regulation: 'Apply national standard' },
-    { maxHa: Infinity, decimalPlaces: 2, unit: 'ha', regulation: 'Apply national standard' },
-  ],
-  slopeCorrection: { required: true, maxSlopeSingleFace: 10, tempCorrection: true, pressureCorrection: true, sagCorrection: true, regulation: 'Applicable national standard' },
-  curvilinearBoundary: { maxTacheometricDistance: 200, maxOffsetSmall: 50, maxOffsetLarge: 75, regulation: 'Applicable national standard' },
-  beacon: { mustReferenceUnderground: false, verifyWithKnownPoints: true, verifyMethod: 'traverse', regulation: 'Applicable national standard' },
-  fieldNoteRules: { noErasures: true, correctionsMethod: 'single_line', regulation: 'Applicable national standard — retain field notes 5 years minimum' },
-  surveyorReport: { required: true, mustInclude: ['Method', 'Control used', 'Accuracies achieved', 'Any anomalies'], counterSignRequired: false, regulation: 'Applicable national standard' },
-  generalNotes: ['Apply the relevant national survey regulations for the jurisdiction'],
 }
 
 const SAUDI_ARABIA_STD: CountrySurveyStandard = {
@@ -1155,7 +1128,9 @@ export function getTraverseOrderForEnvironment(
   }
 
   if (country === 'rwanda' || country === 'burundi' || country === 'south_sudan' || country === 'zambia') {
-    if (environment === 'first_order' || environment === 'geodetic') return orders.find((o) => o.order === 'geodetic' || o.order === 'primary_control')
+    if (environment === 'first_order' || environment === 'geodetic') {
+      return orders.find((o) => o.order === 'geodetic' || o.order === 'primary_control') ?? orders[0]
+    }
     return orders.find((o) => o.order === 'cadastral') ?? orders[0]
   }
 

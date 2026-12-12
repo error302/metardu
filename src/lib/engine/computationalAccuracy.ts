@@ -18,6 +18,9 @@
  * - Survey Act Cap 299 (Kenya)
  */
 
+import { distanceBearing } from './distance'
+import { shoelaceArea } from './area'
+
 // ---------------------------------------------------------------------------
 // Kahan Summation (eliminates floating-point round-off error)
 // ---------------------------------------------------------------------------
@@ -236,10 +239,9 @@ export interface AreaComputation {
 }
 
 /**
- * Compute polygon area using the Shoelace formula with Kahan summation
- * for numerical stability.
- *
- * A = ½|Σ(x_i * y_{i+1} - x_{i+1} * y_i)|
+ * Compute polygon area using the canonical Shoelace implementation
+ * (`shoelaceArea` in `./area`, which translates to a local origin) plus a
+ * coordinate-precision error estimate.
  *
  * @param vertices - Array of {easting, northing} in projected CRS (EPSG:21037)
  * @param coordinatePrecisionM - Precision of input coordinates (default 0.001m = 1mm)
@@ -259,17 +261,10 @@ export function computeAreaWithPrecision(
     }
   }
 
-  // Shoelace with Kahan summation
-  const crossProducts: number[] = []
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n
-    const cross = vertices[i].easting * vertices[j].northing - vertices[j].easting * vertices[i].northing
-    crossProducts.push(cross)
-  }
+  // Canonical polygon area: @/lib/engine/area.shoelaceArea.
+  const area = shoelaceArea(vertices)
 
-  const area = Math.abs(kahanSum(crossProducts) / 2)
-
-  // Perimeter
+  // Perimeter (Kahan-summed for numerical stability)
   const distances: number[] = []
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n
@@ -298,25 +293,18 @@ export function computeAreaWithPrecision(
 /**
  * Compute bearing and distance between two points in a projected CRS.
  *
- * For UTM, this gives grid bearing. To get true bearing, apply
- * grid convergence correction.
+ * Canonical inverse is `distanceBearing` in `./distance`. For UTM this gives
+ * grid bearing; to get true bearing, apply grid convergence correction.
+ * Coincident points return an indeterminate (`NaN`) bearing, never 0°.
  *
- * @returns Bearing in decimal degrees (0-360), distance in meters
+ * @returns Bearing in decimal degrees (0-360) or NaN if indeterminate, distance in meters
  */
 export function computeBearingAndDistance(
   from: { easting: number; northing: number },
   to: { easting: number; northing: number },
-): { bearing: number; distance: number } {
-  const dE = to.easting - from.easting
-  const dN = to.northing - from.northing
-
-  // Bearing: atan2(dE, dN) gives clockwise from north
-  let bearing = Math.atan2(dE, dN) * 180 / Math.PI
-  if (bearing < 0) bearing += 360
-
-  const distance = Math.sqrt(dE * dE + dN * dN)
-
-  return { bearing, distance }
+): { bearing: number; distance: number; indeterminate: boolean } {
+  const r = distanceBearing(from, to)
+  return { bearing: r.bearing, distance: r.distance, indeterminate: r.indeterminate }
 }
 
 /**

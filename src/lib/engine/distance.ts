@@ -13,19 +13,41 @@ import { toRadians, toDegrees, normalizeBearing, bearingToString, wcbToQuadrant,
 
 export { backBearing } from './angles';
 
+/**
+ * Canonical inverse (bearing/distance) between two grid points.
+ *
+ * Coincident points have no direction: the result explicitly reports
+ * `indeterminate: true` with a `NaN` bearing instead of silently returning
+ * 0° (which would be indistinguishable from due north).
+ */
 export function distanceBearing(
   from: Point2D,
   to: Point2D
 ): DistanceBearingResult {
   const deltaE = to.easting - from.easting;
   const deltaN = to.northing - from.northing;
-  
+
   const distance = Math.sqrt(deltaE * deltaE + deltaN * deltaN);
+
+  if (distance === 0) {
+    return {
+      distance: 0,
+      bearing: Number.NaN,
+      bearingDMS: 'Indeterminate',
+      backBearing: Number.NaN,
+      backBearingDMS: 'Indeterminate',
+      quadrant: 'Indeterminate',
+      deltaE: 0,
+      deltaN: 0,
+      indeterminate: true,
+    };
+  }
+
   let bearing = toDegrees(Math.atan2(deltaE, deltaN));
   bearing = normalizeBearing(bearing);
-  
+
   const back = backBearing(bearing);
-  
+
   return {
     distance,
     bearing,
@@ -34,7 +56,8 @@ export function distanceBearing(
     backBearingDMS: bearingToString(back),
     quadrant: wcbToQuadrant(bearing),
     deltaE,
-    deltaN
+    deltaN,
+    indeterminate: false,
   };
 }
 

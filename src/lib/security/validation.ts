@@ -113,6 +113,14 @@ export function validateInput<T>(
  *
  * @returns A new sanitized object — the input is never mutated.
  */
+/**
+ * Keys that can rewrite an object's prototype when assigned. `sanitized` is a
+ * fresh plain object, so `sanitized['__proto__'] = value` would mutate its
+ * prototype rather than create an own property (prototype pollution). These
+ * keys are dropped at every nesting level instead.
+ */
+const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
 export function sanitizeObject<T extends Record<string, unknown>>(
   obj: T
 ): T {
@@ -133,6 +141,7 @@ export function sanitizeObject<T extends Record<string, unknown>>(
 
   const sanitized: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(obj)) {
+    if (FORBIDDEN_OBJECT_KEYS.has(key)) continue
     if (value === null || value === undefined) {
       sanitized[key] = value
     } else if (typeof value === 'string') {

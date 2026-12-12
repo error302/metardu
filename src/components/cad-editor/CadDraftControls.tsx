@@ -19,7 +19,7 @@ export function CadDraftShape({ shape, selected = false }: { shape: CADAnnotatio
 
 export function CadLineStyleControl({ value, onChange }: { value: CadLineStyle; onChange: (style: CadLineStyle) => void }) {
   return <label className="block text-xs">Draft line style
-    <select value={value} className="mt-1 min-h-10 w-full rounded border border-gray-800 bg-gray-900 px-2 capitalize" onChange={event => {
+    <select value={value} className="mt-1 min-h-11 w-full rounded border border-gray-800 bg-gray-900 px-2 capitalize" onChange={event => {
       const style = cadLineStyles.find(option => option === event.currentTarget.value)
       if (style) onChange(style)
     }}>
@@ -47,13 +47,13 @@ export function CadCopyControls({ referenced, onCopy, onError }: {
   return <form onSubmit={submit} className="space-y-2 border-t border-gray-800 pt-2">
     <div className="grid grid-cols-2 gap-2">
       <label className="min-w-0 text-xs">{referenced ? 'East offset (m)' : 'Right offset (canvas units)'}
-        <input required name="x" inputMode="decimal" className="input mt-1 min-h-10 w-full text-xs" />
+        <input required name="x" inputMode="decimal" className="input mt-1 min-h-11 w-full text-xs" />
       </label>
       <label className="min-w-0 text-xs">{referenced ? 'North offset (m)' : 'Down offset (canvas units)'}
-        <input required name="y" inputMode="decimal" className="input mt-1 min-h-10 w-full text-xs" />
+        <input required name="y" inputMode="decimal" className="input mt-1 min-h-11 w-full text-xs" />
       </label>
     </div>
-    <button type="submit" className="btn btn-secondary min-h-10 w-full text-xs">Copy as draft geometry</button>
+    <button type="submit" className="btn btn-secondary min-h-11 w-full text-xs">Copy as draft geometry</button>
   </form>
 }
 
@@ -72,14 +72,14 @@ export function CadRasterRotation({ image, onRotate, onFit, onError }: {
   return <div className="space-y-2">
     <form onSubmit={submit} className="flex items-end gap-2">
       <label className="min-w-0 flex-1 text-xs">Image rotation (degrees)
-        <input key={image.rotation} required name="angle" inputMode="decimal" defaultValue={image.rotation} disabled={image.locked} className="input mt-1 min-h-10 w-full text-xs" />
+        <input key={image.rotation} required name="angle" inputMode="decimal" defaultValue={image.rotation} disabled={image.locked} className="input mt-1 min-h-11 w-full text-xs" />
       </label>
-      <button type="submit" disabled={image.locked} className="btn btn-secondary min-h-10 text-xs">Apply</button>
+      <button type="submit" disabled={image.locked} className="btn btn-secondary min-h-11 text-xs">Apply</button>
     </form>
     <div className="grid grid-cols-3 gap-1">
-      <button type="button" disabled={image.locked} onClick={() => onRotate(image.rotation - 90)} className="btn btn-secondary min-h-10 text-xs">Left 90°</button>
-      <button type="button" disabled={image.locked} onClick={() => onRotate(image.rotation + 90)} className="btn btn-secondary min-h-10 text-xs">Right 90°</button>
-      <button type="button" onClick={onFit} className="btn btn-secondary min-h-10 text-xs">Fit image</button>
+      <button type="button" disabled={image.locked} onClick={() => onRotate(image.rotation - 90)} className="btn btn-secondary min-h-11 text-xs">Left 90°</button>
+      <button type="button" disabled={image.locked} onClick={() => onRotate(image.rotation + 90)} className="btn btn-secondary min-h-11 text-xs">Right 90°</button>
+      <button type="button" onClick={onFit} className="btn btn-secondary min-h-11 text-xs">Fit image</button>
     </div>
   </div>
 }

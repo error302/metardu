@@ -201,7 +201,9 @@ export const SUPPORTED_EXTENSIONS: Record<ParsedInputType, string[]> = {
   DWG: ['dwg'],
   IFC: ['ifc', 'ifcxml'],
   PDF: ['pdf'],
-  IMAGE: ['jpg', 'jpeg', 'png', 'webp', 'heic', 'bmp', 'gif', 'tiff'],
+  // tif/tiff are routed here so they are refused explicitly by content
+  // inspection (GeoTIFF vs plain TIFF), never silently accepted as a photo.
+  IMAGE: ['jpg', 'jpeg', 'png', 'webp', 'heic', 'bmp', 'gif', 'tif', 'tiff'],
   GLTF: ['glb', 'gltf'],
   OBJ: ['obj'],
   BOQ: ['xlsx', 'xls', 'csv'],

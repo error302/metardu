@@ -14,6 +14,9 @@
 
 // ─── Types ───────────────────────────────────────────────────────
 
+import { distanceBearing } from '@/lib/engine/distance';
+import { bowditchCorrections } from '@/lib/engine/traverse';
+
 export interface TraverseStation {
   name: string;
   easting?: number;    // Known for control points
@@ -30,19 +33,28 @@ export interface TraverseLeg {
   stdDevDistance?: number; // Standard deviation of distance (meters)
 }
 
+export type TraverseClosureStatus = 'acceptable' | 'excessive' | 'not_evaluated'
+
 export interface TraverseResult {
   stations: AdjustedStation[];
   misclosure: {
-    easting: number;       // meters
-    northing: number;      // meters
-    linear: number;        // meters (total linear misclosure)
+    easting: number | null;       // meters (null when closure could not be evaluated)
+    northing: number | null;      // meters
+    linear: number | null;        // meters (total linear misclosure)
     angular: number | null; // seconds (null when independent angle observations are unavailable)
-    ratio: string;         // e.g., "1:25000"
-    ratioValue: number;    // numeric ratio denominator
+    ratio: string | null;         // e.g., "1:25000"; null when not evaluated or exactly closed
+    ratioValue: number | null;    // numeric ratio denominator
   };
   adjustmentMethod: 'bowditch' | 'least_squares';
   order: number;           // 1st, 2nd, 3rd, 4th
-  passesOrder: boolean;    // Whether misclosure meets the order requirement
+  /**
+   * Whether misclosure meets the order requirement. `null` when the closure
+   * could not be evaluated (for example the closing station is not fixed
+   * control) — never treat `null` as a pass.
+   */
+  passesOrder: boolean | null;
+  /** Explicit closure verdict so an unevaluated closure is never reported as acceptable. */
+  closureStatus: TraverseClosureStatus;
   totalDistance: number;   // meters
   warnings: string[];
 }
@@ -67,6 +79,12 @@ export const ORDER_REQUIREMENTS: Record<number, number> = {
   3: 10000,    // 3rd order: 1:10,000 (Kenya cadastral minimum)
   4: 5000,     // 4th order: 1:5,000 (topographic)
 };
+
+/**
+ * Linear misclosure below this (metres) is floating-point noise, not a measured
+ * closure. Reporting a ratio for it would print a meaningless 1:10¹⁶ precision.
+ */
+const EXACT_CLOSURE_EPSILON_M = 1e-9;
 
 /** Default standard deviations for each order */
 export const ORDER_STDS: Record<number, { angle: number; distPPM: number }> = {
@@ -120,29 +138,59 @@ export function bowditchAdjustment(
   
   // Compute total traverse distance
   const totalDistance = legs.reduce((sum, leg) => sum + leg.distance, 0);
-  
-  // Compute misclosure ratio
-  const ratioValue = totalDistance / misclosure.linear;
-  misclosure.ratioValue = ratioValue;
-  misclosure.ratio = `1:${Math.round(ratioValue)}`;
-  
-  // Check against order requirement
   const requiredRatio = ORDER_REQUIREMENTS[order] ?? ORDER_REQUIREMENTS[3];
-  const passesOrder = ratioValue >= requiredRatio;
-  
-  if (!passesOrder) {
+
+  // Compute misclosure ratio only when the closing station is fixed control
+  // with coordinates. An unevaluated closure is reported explicitly instead of
+  // a fabricated 1:Infinity precision.
+  let ratioValue: number | null = null;
+  let ratio: string | null = null;
+  let passesOrder: boolean | null = null;
+  let closureStatus: TraverseClosureStatus = 'not_evaluated';
+
+  if (misclosure.linear !== null) {
+    if (misclosure.linear > EXACT_CLOSURE_EPSILON_M) {
+      ratioValue = totalDistance / misclosure.linear;
+      ratio = `1:${Math.round(ratioValue)}`;
+      passesOrder = ratioValue >= requiredRatio;
+      closureStatus = passesOrder ? 'acceptable' : 'excessive';
+    } else {
+      // Exact closure: the ratio is infinite, so report no finite ratio but
+      // record that the closure meets every order requirement.
+      passesOrder = true;
+      closureStatus = 'acceptable';
+    }
+  } else {
     warnings.push(
-      `Traverse closure ${misclosure.ratio} does NOT meet ${order} order requirement (1:${requiredRatio})`
+      'Closure not assessed: the closing station is not fixed control with known coordinates.'
+    );
+  }
+
+  misclosure.ratioValue = ratioValue;
+  misclosure.ratio = ratio;
+
+  if (passesOrder === false) {
+    warnings.push(
+      `Traverse closure ${ratio ?? 'unknown'} does NOT meet ${order} order requirement (1:${requiredRatio})`
     );
   }
   
-  // Apply Bowditch corrections
+  // Apply Bowditch corrections. The correction kernel is canonical in
+  // @/lib/engine/traverse (bowditchCorrections), so this module and the
+  // engine traverse cannot drift apart.
+  const legDistances = legs.map(l => l.distance)
+  const { correctionE, correctionN } =
+    misclosure.easting === null || misclosure.northing === null
+      ? { correctionE: legDistances.map(() => 0), correctionN: legDistances.map(() => 0) }
+      : bowditchCorrections(legDistances, misclosure.easting, misclosure.northing)
+
   const adjusted: AdjustedStation[] = [];
-  let cumulativeDistance = 0;
-  
+  let cumulativeCorrectionE = 0;
+  let cumulativeCorrectionN = 0;
+
   for (let i = 0; i < preliminary.length; i++) {
     const station = preliminary[i];
-    
+
     if (station.isFixed) {
       const fixedStation = stations.find(s => s.name === station.name)
       if (!fixedStation || fixedStation.easting === undefined || fixedStation.northing === undefined) continue
@@ -155,25 +203,23 @@ export function bowditchAdjustment(
         isFixed: true,
       });
     } else {
-      // Proportional correction based on cumulative distance
-      const proportion = cumulativeDistance / totalDistance;
-      const corrE = -misclosure.easting * proportion;
-      const corrN = -misclosure.northing * proportion;
-      
+      // Cumulative correction up to this station. Without an evaluated
+      // closure the corrections are zero, never a fabricated adjustment.
       adjusted.push({
         name: station.name,
-        easting: (station.easting ?? 0) + corrE,
-        northing: (station.northing ?? 0) + corrN,
-        correctionE: corrE,
-        correctionN: corrN,
+        easting: (station.easting ?? 0) + cumulativeCorrectionE,
+        northing: (station.northing ?? 0) + cumulativeCorrectionN,
+        correctionE: cumulativeCorrectionE,
+        correctionN: cumulativeCorrectionN,
         isFixed: false,
       });
     }
-    
-    // Add distance to next leg
-    const leg = legs.find(l => l.fromStation === station.name);
-    if (leg) {
-      cumulativeDistance += leg.distance;
+
+    // Add this leg's correction before moving to the next station.
+    const legIndex = legs.findIndex(l => l.fromStation === station.name);
+    if (legIndex >= 0) {
+      cumulativeCorrectionE += correctionE[legIndex];
+      cumulativeCorrectionN += correctionN[legIndex];
     }
   }
   
@@ -183,6 +229,7 @@ export function bowditchAdjustment(
     adjustmentMethod: 'bowditch',
     order,
     passesOrder,
+    closureStatus,
     totalDistance,
     warnings,
   };
@@ -248,37 +295,53 @@ function computeMisclosure(
   original: TraverseStation[],
   legs: TraverseLeg[]
 ): TraverseResult['misclosure'] {
+  const unevaluated: TraverseResult['misclosure'] = {
+    easting: null,
+    northing: null,
+    linear: null,
+    angular: null,
+    ratio: null,
+    ratioValue: null,
+  };
+
   // For a closed traverse, the last computed position should
   // match the closing fixed point
   const lastLeg = legs[legs.length - 1];
-  
+  if (!lastLeg) return unevaluated;
+
   // Find the last computed position
   const lastComputed = preliminary.find(s => s.name === lastLeg.toStation);
   const closingPoint = original.find(s => s.name === lastLeg.toStation && s.isFixed);
-  
-  let dE = 0, dN = 0;
-  
-  if (closingPoint && closingPoint.easting !== undefined && closingPoint.northing !== undefined) {
-    if (lastComputed?.easting !== undefined && lastComputed?.northing !== undefined) {
-      dE = lastComputed.easting - closingPoint.easting;
-      dN = lastComputed.northing - closingPoint.northing;
-    }
+
+  // Without fixed control coordinates there is no closure to measure. Returning
+  // zeros here would be reported as a perfect (1:Infinity) closure.
+  if (!closingPoint || closingPoint.easting === undefined || closingPoint.northing === undefined) {
+    return unevaluated;
   }
-  
+  if (!lastComputed || lastComputed.easting === undefined || lastComputed.northing === undefined) {
+    return unevaluated;
+  }
+
+  const dE = lastComputed.easting - closingPoint.easting;
+  const dN = lastComputed.northing - closingPoint.northing;
   const linear = Math.sqrt(dE * dE + dN * dN);
-  
+
   return {
     easting: dE,
     northing: dN,
     linear,
     angular: null,
-    ratio: '',
-    ratioValue: 0,
+    ratio: null,
+    ratioValue: null,
   };
 }
 
 /**
  * Compute forward bearing from two coordinate pairs.
+ *
+ * Delegates to the canonical inverse in `@/lib/engine/distance`. Returns
+ * `NaN` when the points coincide (direction is indeterminate), never a
+ * silent 0°.
  */
 export function computeBearing(
   fromE: number,
@@ -286,17 +349,15 @@ export function computeBearing(
   toE: number,
   toN: number
 ): number {
-  const dE = toE - fromE;
-  const dN = toN - fromN;
-  
-  let bearing = Math.atan2(dE, dN) * 180 / Math.PI;
-  if (bearing < 0) bearing += 360;
-  
-  return bearing;
+  return distanceBearing(
+    { easting: fromE, northing: fromN },
+    { easting: toE, northing: toN },
+  ).bearing;
 }
 
 /**
  * Compute distance between two coordinate pairs.
+ * Delegates to the canonical inverse in `@/lib/engine/distance`.
  */
 export function computeDistance(
   fromE: number,
@@ -304,7 +365,8 @@ export function computeDistance(
   toE: number,
   toN: number
 ): number {
-  const dE = toE - fromE;
-  const dN = toN - fromN;
-  return Math.sqrt(dE * dE + dN * dN);
+  return distanceBearing(
+    { easting: fromE, northing: fromN },
+    { easting: toE, northing: toN },
+  ).distance;
 }

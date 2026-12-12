@@ -27,7 +27,14 @@ import { env } from '@/lib/env'
 import { EngineeringPayloadSchema } from '@/lib/validation/engineeringPayload'
 import {canonicalJson} from '@/lib/provenance/canonicalJson'
 import { normalizeSyncEntryId, runWithSyncReceipt, syncPayloadHash, SYNC_ENTRY_HEADER } from '@/lib/sync/idempotency'
+import { checkPointsLimit } from '@/lib/subscription/subscriptionEngine'
 import { logger } from '@/lib/logger'
+
+// Tables whose rows are survey points/readings and therefore consume the
+// project's points allowance. Only new rows (insert/upsert) are charged.
+const POINT_BEARING_TABLES = new Set([
+  'survey_points', 'raw_observations', 'traverse_observations', 'levelling_observations',
+])
 
 function retainedRoadTerrain(value:unknown):unknown {
   if(!value||typeof value!=='object'||Array.isArray(value))return undefined
@@ -382,6 +389,67 @@ export const POST = apiHandler({ auth: false, rateLimit: { max: 120, windowMs: 6
     projectScopeId = targetProjectId
   }
 
+  // ─── Plan points allowance (Free: 50/project; paid tiers unlimited) ──
+  // This proxy is a write path for point-bearing tables, so it must charge
+  // the same allowance as the dedicated capture routes. Count the project's
+  // existing points plus this batch and refuse before anything is written.
+  // Reads, updates and deletes are not charged.
+  const pointsLimitCheck = async (reader?: Parameters<typeof checkPointsLimit>[4]) => {
+    if (!userId || (operation !== 'insert' && operation !== 'upsert') || !POINT_BEARING_TABLES.has(table as string)) {
+      return { allowed: true as const }
+    }
+    const rows = Array.isArray(payload) ? payload : (payload ? [payload] : [])
+    let incoming = Math.max(1, rows.length)
+    // An upsert of a row that already exists is an update, not a new point.
+    // Only charge ids that are genuinely new; rows without an id are treated
+    // as new because their identity cannot be proven. This mirrors the
+    // project's actual point count, which checkPointsLimit reads.
+    if (operation === 'upsert' && table === 'survey_points' && projectScopeId) {
+      const ids = rows
+        .map((row) => (row as Record<string, unknown> | null | undefined)?.id)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0)
+      if (ids.length > 0) {
+        const existingIds = await (reader ?? db).query<{ id: string }>(
+          'SELECT id FROM survey_points WHERE project_id = $1 AND deleted_at IS NULL AND id::text = ANY($2::text[])',
+          [projectScopeId, ids],
+        )
+        const existing = new Set(existingIds.rows.map((row) => row.id))
+        incoming = rows.filter((row) => {
+          const id = (row as Record<string, unknown> | null | undefined)?.id
+          return typeof id !== 'string' || !existing.has(id)
+        }).length
+        if (incoming === 0) return { allowed: true as const }
+      }
+    }
+    const rowProjectIds = rows.map((row) => {
+      const value = (row as Record<string, unknown> | null | undefined)?.project_id
+      return typeof value === 'string' ? value : null
+    })
+    const payloadProjectId = rowProjectIds.length > 0 && rowProjectIds.every((id) => id !== null && id === rowProjectIds[0])
+      ? rowProjectIds[0]
+      : null
+    const filterProjectId = Array.isArray(filters)
+      ? (filters as DbFilter[]).find((f) => f.op === 'eq' && f.column === 'project_id' && typeof f.value === 'string')?.value as string | undefined ?? null
+      : null
+    // survey_points is already pinned to the verified project scope above;
+    // the other point-bearing tables are user-scoped, so attribute the write
+    // from its payload/filter when the caller names a project.
+    const pointProjectId = projectScopeId ?? payloadProjectId ?? filterProjectId
+    if (!pointProjectId) return { allowed: true as const }
+    return checkPointsLimit(userId, userEmail ?? undefined, pointProjectId, incoming, reader)
+  }
+  const pointsLimitResponse = (check: { reason?: string; upgradeTo?: string | null }) => NextResponse.json(
+    {
+      data: null,
+      error: {
+        message: `${check.reason ?? 'Point limit reached for this project'}. Upgrade your plan to add more survey points.`,
+        code: 'PLAN_POINTS_LIMIT',
+        upgradeTo: check.upgradeTo ?? null,
+      },
+    },
+    { status: 403 },
+  )
+
   let qb = new QueryBuilder(db, table as string)
 
   // Apply operation
@@ -530,12 +598,21 @@ export const POST = apiHandler({ auth: false, rateLimit: { max: 120, windowMs: 6
   // transaction as the write, so an identical replay returns the original
   // result and a changed payload under the same identity is refused.
   const isMutation = operation === 'insert' || operation === 'update' || operation === 'upsert' || operation === 'delete'
+  // A replay must keep returning its committed result even if the project has
+  // since reached its plan allowance, so the allowance is checked inside the
+  // receipt transaction: a refusal returns an error and is never pinned.
+  let refusedPointsCheck: { reason?: string; upgradeTo?: string | null } | null = null
   if (syncEntryId && requestFingerprint && isMutation && userId) {
     const outcome = await db.transaction((client) =>
       runWithSyncReceipt(
         client,
         { userId, entryId: syncEntryId, payloadHash: requestFingerprint },
         async () => {
+          const pointsCheck = await pointsLimitCheck(client)
+          if (!pointsCheck.allowed) {
+            refusedPointsCheck = pointsCheck
+            return { data: null, error: { message: pointsCheck.reason ?? 'Point limit reached for this project', code: 'PLAN_POINTS_LIMIT' } }
+          }
           const result = await qb.withExecutor(client)
           // A rejected engineering write must not be pinned as a receipt:
           // return it as an error so a retry can re-evaluate after review.
@@ -551,12 +628,16 @@ export const POST = apiHandler({ auth: false, rateLimit: { max: 120, windowMs: 6
         { status: 409 },
       )
     }
+    if (outcome.result.error?.code === 'PLAN_POINTS_LIMIT') return pointsLimitResponse(refusedPointsCheck ?? {})
     if (outcome.result.error?.code === 'ENGINEERING_CONFLICT') return engineeringConflict()
     return NextResponse.json(
       outcome.result,
       outcome.kind === 'replay' ? { headers: { 'X-Sync-Replay': 'true' } } : undefined,
     )
   }
+
+  const pointsCheck = await pointsLimitCheck()
+  if (!pointsCheck.allowed) return pointsLimitResponse(pointsCheck)
 
   const result = await qb
   if (engineeringInvalid(result)) return engineeringConflict()

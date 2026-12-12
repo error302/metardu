@@ -13,6 +13,7 @@ describe('surfaceCutFillVolumeGrid', () => {
       existing: GRID_POINTS(10),
       design: GRID_POINTS(5),
       gridSpacing: 5,
+      power: 2,
     })
     expect(r.cutVolume).toBeGreaterThan(0)
     expect(approxEqual(r.fillVolume, 0, 10 ** -1)).toBe(true)
@@ -23,6 +24,7 @@ describe('surfaceCutFillVolumeGrid', () => {
       existing: GRID_POINTS(0),
       design: GRID_POINTS(5),
       gridSpacing: 5,
+      power: 2,
     })
     expect(r.fillVolume).toBeGreaterThan(0)
     expect(approxEqual(r.cutVolume, 0, 10 ** -1)).toBe(true)
@@ -33,6 +35,7 @@ describe('surfaceCutFillVolumeGrid', () => {
       existing: GRID_POINTS(8),
       design: GRID_POINTS(5),
       gridSpacing: 5,
+      power: 2,
     })
     expect(approxEqual(r.netVolume, r.cutVolume - r.fillVolume, 10 ** -4)).toBe(true)
   })
@@ -42,6 +45,7 @@ describe('surfaceCutFillVolumeGrid', () => {
       existing: GRID_POINTS(5),
       design: GRID_POINTS(5),
       gridSpacing: 5,
+      power: 2,
     })
     expect(Math.abs(r.netVolume)).toBeLessThan(0.001)
   })
@@ -51,6 +55,7 @@ describe('surfaceCutFillVolumeGrid', () => {
       existing: GRID_POINTS(10),
       design: GRID_POINTS(5),
       gridSpacing: 5,
+      power: 2,
     })
     expect(r.cellCount).toBeGreaterThan(0)
   })

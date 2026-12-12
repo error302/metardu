@@ -167,15 +167,15 @@ export function SubdivisionPlanModal({
   if (!isOpen) return null
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex flex-col p-4 md:p-6 overflow-hidden">
+    <div role="dialog" aria-modal="true" aria-label="Subdivision or amalgamation scheme plan" className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-black/80 p-2 backdrop-blur-md sm:p-4 md:p-6">
       {/* Top Header */}
-      <div className="bg-gray-900 border border-gray-800 rounded-t-xl px-5 py-3.5 flex items-center justify-between shrink-0 shadow-lg">
-        <div className="flex items-center gap-3">
+      <div className="flex shrink-0 flex-wrap items-start justify-between gap-2 rounded-t-xl border border-gray-800 bg-gray-900 px-3 py-3 shadow-lg sm:px-5 sm:py-3.5">
+        <div className="flex min-w-0 items-center gap-3">
           <div className="p-2 bg-amber-500/10 border border-amber-500/30 rounded-lg text-amber-400">
             <Building className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-sm md:text-base font-bold text-gray-100 flex items-center gap-2">
+            <h2 className="flex flex-wrap items-center gap-2 text-sm font-bold text-gray-100 md:text-base">
               Subdivision / Amalgamation Scheme Plan
               <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-300">
                 Draft · not an authority form
@@ -188,12 +188,12 @@ export function SubdivisionPlanModal({
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <Button
             size="sm"
             variant="outline"
             onClick={handleCopySVG}
-            className="text-xs h-8 bg-gray-800 border-gray-700 hover:bg-gray-700 text-gray-200"
+            className="min-h-11 text-xs bg-gray-800 border-gray-700 hover:bg-gray-700 text-gray-200"
             title="Copy SVG markup to clipboard"
           >
             {copied ? <Check className="w-3.5 h-3.5 text-emerald-400 mr-1" /> : <Copy className="w-3.5 h-3.5 mr-1" />}
@@ -203,7 +203,7 @@ export function SubdivisionPlanModal({
           <Button
             size="sm"
             onClick={handleDownloadSVG}
-            className="text-xs h-8 bg-cyan-600 hover:bg-cyan-500 text-white font-medium"
+            className="min-h-11 text-xs bg-cyan-600 hover:bg-cyan-500 text-white font-medium"
           >
             <Download className="w-3.5 h-3.5 mr-1" /> Download SVG
           </Button>
@@ -211,14 +211,15 @@ export function SubdivisionPlanModal({
           <Button
             size="sm"
             onClick={handlePrintPDF}
-            className="text-xs h-8 bg-amber-600 hover:bg-amber-500 text-white font-medium"
+            className="min-h-11 text-xs bg-amber-600 hover:bg-amber-500 text-white font-medium"
           >
             <Printer className="w-3.5 h-3.5 mr-1" /> Print / PDF (A3)
           </Button>
 
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-gray-800 transition-colors ml-2"
+            aria-label="Close scheme plan"
+            className="ml-1 inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-800 hover:text-white"
           >
             <X className="w-5 h-5" />
           </button>
@@ -226,11 +227,11 @@ export function SubdivisionPlanModal({
       </div>
 
       {/* Main Container: Left Sidebar & Right SVG Viewer */}
-      <div className="flex-1 flex flex-col md:flex-row bg-gray-950 border-x border-b border-gray-800 rounded-b-xl overflow-hidden">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-xl border-x border-b border-gray-800 bg-gray-950 md:flex-row">
         {/* Left Form Panel */}
-        <div className="w-full md:w-80 lg:w-96 bg-gray-900/70 border-r border-gray-800 p-4 overflow-y-auto space-y-4 shrink-0">
+        <div className="max-h-[40dvh] w-full min-h-0 shrink-0 space-y-4 overflow-y-auto overscroll-contain border-b border-gray-800 bg-gray-900/70 p-4 md:max-h-none md:w-80 md:border-b-0 md:border-r lg:w-96">
           {/* Tabs */}
-          <div className="flex border-b border-gray-800 pb-2 gap-2 text-xs font-mono">
+          <div className="flex flex-wrap gap-2 border-b border-gray-800 pb-2 font-mono text-xs">
             <button
               onClick={() => setActiveTab('preview')}
               className={`px-3 py-1 rounded transition-colors ${activeTab === 'preview' ? 'bg-cyan-500/20 text-cyan-400 font-bold' : 'text-gray-400 hover:text-gray-200'}`}
@@ -474,7 +475,7 @@ export function SubdivisionPlanModal({
         </div>
 
         {/* Right SVG Preview Canvas */}
-        <div className="flex-1 bg-gray-900/40 p-4 md:p-6 flex items-center justify-center overflow-auto relative">
+        <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto bg-gray-900/40 p-3 sm:p-4 md:p-6">
           <div
             className="w-full max-w-5xl aspect-[420/297] bg-white shadow-2xl rounded-sm border border-gray-700 overflow-hidden [&>svg]:block [&>svg]:w-full [&>svg]:h-full"
             dangerouslySetInnerHTML={{ __html: svgOutput }}

@@ -54,9 +54,12 @@ export interface SurfaceVolumeGridInput {
   existing: SurfacePoint[]
   design: SurfacePoint[]
   gridSpacing: number // metres
-  /** IDW power, default 2 */
+  /**
+   * IDW power. Required at runtime: there is no invented default. The caller
+   * must choose the interpolation weighting appropriate to the surface.
+   */
   power?: number
-  /** Max influence radius (m). If not provided, uses 3×gridSpacing. */
+  /** Max influence radius (m). If not provided, uses 3×gridSpacing (search radius only). */
   maxDistance?: number
 }
 
@@ -273,11 +276,14 @@ export function surfaceCutFillVolumeGrid(input: SurfaceVolumeGridInput): Surface
   if (!(spacing > 0)) {
     throw new Error('gridSpacing must be > 0')
   }
+  const power = input.power
+  if (typeof power !== 'number' || !Number.isFinite(power) || power <= 0) {
+    throw new RangeError('IDW power must be an explicit finite positive input.')
+  }
   if (input.existing.length < 3 || input.design.length < 3) {
     throw new Error('Both existing and design surfaces require at least 3 points.')
   }
 
-  const power = input.power ?? 2
   const maxDist = input.maxDistance ?? spacing * 3
   const a = bboxOf(input.existing)
   const b = bboxOf(input.design)

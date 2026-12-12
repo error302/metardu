@@ -119,7 +119,7 @@ export default function AppSidebar({ variant, className, onNavigate }: AppSideba
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 p-3 space-y-2 overflow-y-auto">
+      <nav className="flex-1 min-h-0 p-3 space-y-2 overflow-y-auto overscroll-contain">
         {navSections.map((section, sectionIndex) => (
           <div key={section.label ?? `section-${sectionIndex}`}>
             {section.label && (
@@ -143,7 +143,7 @@ export default function AppSidebar({ variant, className, onNavigate }: AppSideba
                     href={href}
                     onClick={onNavigate}
                     className={cn(
-                      'flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors no-underline',
+                      'flex min-h-11 items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors no-underline',
                       isActive
                         ? 'bg-[var(--accent)] text-[var(--bg-primary)] font-medium'
                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]',
@@ -181,7 +181,7 @@ export default function AppSidebar({ variant, className, onNavigate }: AppSideba
           <Link
             href="/dashboard"
             onClick={onNavigate}
-            className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors no-underline"
+            className="flex min-h-11 items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] transition-colors no-underline"
           >
             <ChevronLeft className="w-4 h-4" />
             Back to App
@@ -191,7 +191,7 @@ export default function AppSidebar({ variant, className, onNavigate }: AppSideba
             <Link
               href="/admin"
               onClick={onNavigate}
-              className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-[var(--accent)] hover:bg-[color-mix(in_srgb,var(--accent)_5%,transparent)] transition-colors no-underline"
+              className="flex min-h-11 items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-[var(--accent)] hover:bg-[color-mix(in_srgb,var(--accent)_5%,transparent)] transition-colors no-underline"
             >
               <ShieldCheck className="w-4 h-4" />
               Admin Panel

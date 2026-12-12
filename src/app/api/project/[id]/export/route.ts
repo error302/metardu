@@ -36,6 +36,7 @@ import { db } from '@/lib/db'
 import { generateGeoJSON } from '@/lib/export/generateGeoJSON'
 import { generateLandXML, type LandXMLPoint } from '@/lib/export/generateLandXML'
 import { generateDXF, type SurveyPoint } from '@/lib/export/generateDXF'
+import { buildCoordinateScheduleCsv } from '@/lib/export/coordinateScheduleCsv'
 import {
   DRAFT_EXPORT_NOTICE,
   DRAFT_UNSUPPORTED_MESSAGE,
@@ -118,21 +119,6 @@ async function resolveDataRevision(projectId: string): Promise<string | null> {
   const row = rows[0];
   if (!row) return null;
   return row.revision != null ? `R${String(row.revision).padStart(2, '0')}` : null;
-}
-
-/** Coordinate schedule CSV — the portable interchange every office accepts. */
-function buildCoordinateScheduleCsv(points: SurveyPoint[]): string {
-  const header = 'point_name,easting,northing,elevation,type'
-  const rows = points.map((p) =>
-    [
-      `"${p.name.replace(/"/g, '""')}"`,
-      p.easting.toFixed(4),
-      p.northing.toFixed(4),
-      p.elevation == null ? '' : Number(p.elevation).toFixed(4),
-      p.is_control ? 'control' : 'survey',
-    ].join(',')
-  )
-  return [header, ...rows].join('\r\n')
 }
 
 /**

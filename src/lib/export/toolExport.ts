@@ -8,13 +8,14 @@
  */
 
 import { buildPrintDocument, openPrint } from '@/lib/print/buildPrintDocument'
+import { neutralizeCsvFormula } from './csvSafety'
 
 /**
  * Download a 2D array as CSV.
  */
 export function downloadResultCSV(filename: string, rows: (string | number)[][]): void {
   const csv = rows.map(r => r.map(c => {
-    const s = String(c)
+    const s = neutralizeCsvFormula(String(c))
     return s.includes(',') || s.includes('"') ? `"${s.replace(/"/g, '""')}"` : s
   }).join(',')).join('\n')
   const blob = new Blob([csv], { type: 'text/csv' })

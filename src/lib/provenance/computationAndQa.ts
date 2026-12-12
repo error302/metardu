@@ -112,9 +112,23 @@ export async function recordComputationRun(
 
 export type QaResultKind = 'PASS' | 'WARN' | 'FAIL' | 'INFO'
 
+/**
+ * A computed verdict can also be indeterminate: the check could not be
+ * evaluated because its inputs were absent. `NOT_EVALUATED` is a first-class
+ * outcome but is never a pass, and the `qa_results` table only accepts
+ * PASS/WARN/FAIL/INFO, so it is persisted as INFO with `details.outcome`
+ * preserving the original verdict.
+ */
+export type QaOutcome = QaResultKind | 'NOT_EVALUATED'
+
+/** The verdict stored in the qa_results table for a computed outcome. */
+export function storedQaResult(outcome: QaOutcome): QaResultKind {
+  return outcome === 'NOT_EVALUATED' ? 'INFO' : outcome
+}
+
 export interface QaResultInput {
   checkType: string
-  result: QaResultKind
+  result: QaOutcome
   measuredValue?: number | null
   thresholdValue?: number | null
   unit?: string | null
@@ -145,6 +159,8 @@ export interface QaRunSummary {
   pass: number
   warn: number
   fail: number
+  /** Checks whose inputs were absent and which were therefore not judged. */
+  notEvaluated: number
 }
 
 interface ToleranceProfileRow {
@@ -195,7 +211,7 @@ export async function recordQaRun(input: RecordQaRunInput, transactionClient?: P
       projectId: input.projectId, entityType: 'qa_run', entityId: summary.runId,
       eventType: 'QA_CHECKED', userId: input.userId ?? undefined,
       details: { pass: summary.pass, warn: summary.warn, fail: summary.fail,
-        checks: input.results.length, data_revision: input.dataRevision ?? null,
+        not_evaluated: summary.notEvaluated, checks: input.results.length, data_revision: input.dataRevision ?? null,
         design_revision: input.designRevision ?? null,
         tolerance_profile_version: summary.toleranceProfileVersion, trigger: input.trigger ?? 'manual' },
     }).catch(() => { /* The committed run remains the record; the timeline is additive. */ });
@@ -235,6 +251,10 @@ export async function recordQaRun(input: RecordQaRunInput, transactionClient?: P
   if (!runId) throw new Error('QA run was not recorded.')
 
   for (const item of input.results) {
+    const outcome = item.result
+    const details = outcome === 'NOT_EVALUATED'
+      ? { ...(item.details ?? {}), outcome }
+      : (item.details ?? {})
     await database.query(
       `INSERT INTO qa_results
          (qa_run_id, check_type, result, measured_value, threshold_value, unit, message, details)
@@ -242,12 +262,12 @@ export async function recordQaRun(input: RecordQaRunInput, transactionClient?: P
       [
         runId,
         item.checkType,
-        item.result,
+        storedQaResult(outcome),
         item.measuredValue ?? null,
         item.thresholdValue ?? null,
         item.unit ?? null,
         item.message ?? null,
-        JSON.stringify(item.details ?? {}),
+        JSON.stringify(details),
       ]
     )
   }
@@ -257,14 +277,21 @@ export async function recordQaRun(input: RecordQaRunInput, transactionClient?: P
       if (item.result === 'PASS') acc.pass += 1;
       else if (item.result === 'WARN') acc.warn += 1;
       else if (item.result === 'FAIL') acc.fail += 1;
+      else if (item.result === 'NOT_EVALUATED') acc.notEvaluated += 1;
       return acc;
     },
-    { pass: 0, warn: 0, fail: 0 }
+    { pass: 0, warn: 0, fail: 0, notEvaluated: 0 }
   )
 
   await database.query(
     `UPDATE qa_runs SET summary = $2 WHERE id = $1`,
-    [runId, JSON.stringify({ ...counts, checks: input.results.length })]
+    [runId, JSON.stringify({
+      pass: counts.pass,
+      warn: counts.warn,
+      fail: counts.fail,
+      not_evaluated: counts.notEvaluated,
+      checks: input.results.length,
+    })]
   )
 
   return {
@@ -288,6 +315,11 @@ export interface QaResultRow {
   details: Record<string, unknown>
 }
 
+/** Recover the computed outcome of a stored QA result (NOT_EVALUATED is stored as INFO). */
+export function qaOutcomeOf(row: Pick<QaResultRow, 'result' | 'details'>): QaOutcome {
+  return row.details?.outcome === 'NOT_EVALUATED' ? 'NOT_EVALUATED' : row.result
+}
+
 /** The QA evidence for a project, newest run first — the Verify stage reads this. */
 export async function listQaRuns(
   projectId: string,
@@ -301,7 +333,7 @@ export async function listQaRuns(
     data_revision: string | null
     design_revision: string | null
     trigger: string
-    summary: { pass?: number; warn?: number; fail?: number; checks?: number }
+    summary: { pass?: number; warn?: number; fail?: number; not_evaluated?: number; checks?: number }
   }>(
     `SELECT id, tolerance_profile_id, tolerance_profile_version, started_at, data_revision, design_revision, trigger, summary
        FROM qa_runs WHERE project_id = $1
@@ -322,6 +354,7 @@ export async function listQaRuns(
       pass: run.summary?.pass ?? 0,
       warn: run.summary?.warn ?? 0,
       fail: run.summary?.fail ?? 0,
+      notEvaluated: run.summary?.not_evaluated ?? 0,
       started_at: run.started_at,
       data_revision: run.data_revision, design_revision: run.design_revision, trigger: run.trigger,
       results: results.rows,

@@ -40,11 +40,26 @@ describe('getTopoConfigForCountry', () => {
     expect(cfg.defaultScale).toBe('1:1,250')
   })
 
-  it('unknown country: defaults to 2m, Class 2', () => {
+  it('unknown country: requires user/project criteria instead of Kenyan numbers', () => {
     const cfg = getTopoConfigForCountry('other')
-    expect(cfg.defaultContourInterval).toBe(2.0)
-    expect(cfg.rmseClass).toBe(2)
+    expect(cfg.state).toBe('criteria_required')
+    expect(cfg.defaultContourInterval).toBeNull()
+    expect(cfg.rmseClass).toBeNull()
+    expect(cfg.requiresDTM).toBeNull()
+    expect(cfg.criteria).toMatch(/User\/project criteria required/i)
   })
+
+  it.each(['rwanda', 'burundi', 'south_sudan'] as const)(
+    'EAC entry %s without a reviewed pack does not reuse Kenyan topo values',
+    (country) => {
+      const cfg = getTopoConfigForCountry(country)
+      expect(cfg.state).toBe('criteria_required')
+      expect(cfg.defaultContourInterval).toBeNull()
+      expect(cfg.defaultScale).toBeNull()
+      expect(cfg.rmseClass).toBeNull()
+      expect(cfg.regulation).not.toMatch(/Kenya/i)
+    },
+  )
 })
 
 describe('ASPRS Planimetric Table', () => {
@@ -86,30 +101,40 @@ describe('ASPRS Topographic Table', () => {
 describe('getBoundaryTolerance', () => {
   it('Kenya: 0.10m tolerance', () => {
     const t = getBoundaryTolerance('kenya')
-    expect(approxEqual(t.tolerance, 0.10, 10 ** -1)).toBe(true)
+    expect(approxEqual(t.tolerance as number, 0.10, 10 ** -1)).toBe(true)
     expect(t.unit).toBe('metres')
   })
 
   it('Bahrain: 0.05m tolerance', () => {
     const t = getBoundaryTolerance('bahrain')
-    expect(approxEqual(t.tolerance, 0.05, 10 ** -1)).toBe(true)
+    expect(approxEqual(t.tolerance as number, 0.05, 10 ** -1)).toBe(true)
   })
 
   it('US: ALTA formula (20mm + 50ppm)', () => {
     const t = getBoundaryTolerance('us', 1000)
-    expect(approxEqual(t.tolerance, 0.020 + 0.00005 * 1000, 10 ** -3)).toBe(true)
+    expect(approxEqual(t.tolerance as number, 0.020 + 0.00005 * 1000, 10 ** -3)).toBe(true)
     expect(t.unit).toBe('metres')
   })
 
   it('UK: 0.10m tolerance', () => {
     const t = getBoundaryTolerance('uk')
-    expect(approxEqual(t.tolerance, 0.10, 10 ** -1)).toBe(true)
+    expect(approxEqual(t.tolerance as number, 0.10, 10 ** -1)).toBe(true)
   })
 
   it('NZ: 0.05m tolerance', () => {
     const t = getBoundaryTolerance('new_zealand')
-    expect(approxEqual(t.tolerance, 0.05, 10 ** -1)).toBe(true)
+    expect(approxEqual(t.tolerance as number, 0.05, 10 ** -1)).toBe(true)
   })
+
+  it.each(['rwanda', 'burundi', 'south_sudan', 'other'] as const)(
+    'unreviewed jurisdiction %s asks for criteria instead of a Kenyan tolerance',
+    (country) => {
+      const t = getBoundaryTolerance(country)
+      expect(t.state).toBe('criteria_required')
+      expect(t.tolerance).toBeNull()
+      expect(t.criteria).toMatch(/User\/project criteria required/i)
+    },
+  )
 })
 
 describe('NSSDA Accuracy', () => {

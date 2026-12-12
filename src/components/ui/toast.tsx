@@ -16,7 +16,10 @@ const ToastViewport = React.forwardRef<
   <ToastPrimitives.Viewport
     ref={ref}
     className={cn(
-      "fixed top-0 z-[200] flex max-h-screen w-full flex-col-reverse p-4 sm:bottom-0 sm:right-0 sm:top-auto sm:flex-col md:max-w-[420px]",
+      // Below the sticky app bar on phones (never over the menu/search
+      // controls), respecting the notch; bottom-right on larger screens.
+      "fixed z-40 flex max-h-[100dvh] w-full flex-col-reverse p-4 pt-[calc(env(safe-area-inset-top,0px)+4.5rem)]",
+      "md:bottom-0 md:right-0 md:top-auto md:flex-col md:pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] md:pt-4 md:max-w-[420px]",
       className
     )}
     {...props}

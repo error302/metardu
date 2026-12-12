@@ -12,6 +12,8 @@
  * All coordinates in metres. No external dependencies.
  */
 
+import { neutralizeCsvFormula } from './csvSafety'
+
 // ─── Types ──────────────────────────────────────────────────────────────────
 
 export interface MachineControlPoint {
@@ -58,11 +60,11 @@ export const MACHINE_FORMATS: FormatDescriptor[] = [
   },
   {
     id: 'leica_gsi',
-    label: 'Leica GSI-8',
+    label: 'Leica GSI-16',
     software: 'Leica Geo Office',
     extension: '.gsi',
     description:
-      'Leica GSI-8 fixed-width data record format for total station and GNSS instruments.',
+      'Leica GSI-16 fixed-width data record format for total station and GNSS instruments.',
   },
   {
     id: 'topcon_csv',
@@ -127,82 +129,89 @@ export function exportTrimbleCSV(points: MachineControlPoint[]): string {
   return lines.join('\n');
 }
 
-// ─── Leica GSI-8 ────────────────────────────────────────────────────────────
+// ─── Leica GSI-16 ───────────────────────────────────────────────────────────
 
 /**
- * Encode a GSI-8 word.
+ * Encode a GSI-16 word (23 characters, without the leading '*').
  *
- * Format: *WWTTTT+NNNNNNNNN (16 characters total)
- *   *  = start marker
- *   WW = word type (2 digits)
- *   TTTT = point index (4 digits)
+ *   WW   = word index (2 digits)
+ *   IIII = information field (4 chars, e.g. '..00' for metric coordinates)
  *   +/-  = sign
- *   NNNNNNNNN = value (9 digits, padded with leading zeros)
+ *   DDDD…= 16-digit data field
  *
- * For string codes (word 81), the value field contains the code
- * left-justified and space-padded to 8 characters (no sign).
+ * Numeric values are written in millimetres with unit flag 0 (metres × 1000),
+ * which is what the METARDU GSI importers divide by 1000.  The 16-digit data
+ * field holds full UTM coordinates without truncation.
+ *
+ * String values (point ID, code) are left-padded with zeros so that the
+ * importers' leading-zero stripping returns the original text unchanged.
  */
-function gsi8Word(
-  wordType: number,
-  pointIndex: number,
+function gsi16Word(
+  wordIndex: number,
+  info: string,
   value: string | number
 ): string {
-  const wt = String(wordType).padStart(2, '0');
-  const pi = String(pointIndex).padStart(4, '0');
+  const wi = String(wordIndex).padStart(2, '0');
+  const infoField = info.padEnd(4, '0').slice(0, 4);
 
-  let content: string;
   if (typeof value === 'string') {
-    // String value: left-justified, space-padded to 8 chars
-    content = value.padEnd(8, ' ').substring(0, 8);
-  } else {
-    // Numeric value: sign + 9 digits
-    const sign = value >= 0 ? '+' : '-';
-    const abs = Math.abs(value);
-    const integer = Math.floor(abs);
-    const decimal = Math.round((abs - integer) * 1000); // 3 decimal places
-    const combined = integer * 1000 + decimal;
-    content = sign + String(combined).padStart(9, '0');
+    // Whitespace would split the word block for every GSI importer; encode it
+    // as an underscore so the rest of the record stays readable.
+    const text = value.replace(/\s+/g, '_');
+    const data = text.slice(0, 16).padStart(16, '0');
+    return `${wi}${infoField}+${data}`;
   }
 
-  return `*${wt}${pi}${content}`;
+  const sign = value < 0 ? '-' : '+';
+  const millimetres = Math.round(Math.abs(value) * 1000);
+  const data = String(millimetres);
+
+  if (data.length > 16) {
+    throw new Error(
+      `GSI-16 cannot represent ${value} in millimetres (16-digit field); ` +
+      'coordinate magnitude is out of range.'
+    );
+  }
+
+  return `${wi}${infoField}${millimetres === 0 ? '+' : sign}${data.padStart(16, '0')}`;
 }
 
 /**
- * Export points in Leica GSI-8 format.
+ * Export points in Leica GSI-16 format.
  *
- * Each point is represented by 4 word records:
- *   11 = Point ID (name encoded as numeric index)
- *   21 = Easting
- *   22 = Northing
- *   31 = Elevation
- *   81 = Code (alphanumeric)
+ * Each line is one point block, matching what Leica instruments emit and what
+ * the METARDU GSI importers read:
+ *   11 = Point ID
+ *   81 = Easting  (E)
+ *   82 = Northing (N)
+ *   83 = Elevation / reduced level
+ *   71 = Feature code
  *
- * Points are separated by blank lines.
+ * Only the first word of a line carries the '*' line marker; the remaining
+ * words are space-separated (the importers strip a single leading '*').
  *
  * @param points Machine control points to export
- * @returns Leica GSI-8 formatted string
+ * @returns Leica GSI-16 formatted string
  */
 export function exportLeicaGSI(points: MachineControlPoint[]): string {
-  const lines: string[] = [
-    '# Metardu Machine Control Export — Leica GSI-8',
-    `# Points: ${points.length}`,
-    `# Date: ${new Date().toISOString()}`,
-    '',
-  ];
+  const lines: string[] = [];
 
   for (let i = 0; i < points.length; i++) {
     const p = points[i];
     const idx = i + 1;
+    const idInfo = String(idx).padStart(4, '0');
 
-    lines.push(gsi8Word(11, idx, idx)); // Point ID
-    lines.push(gsi8Word(21, idx, p.easting)); // Easting
-    lines.push(gsi8Word(22, idx, p.northing)); // Northing
-    lines.push(gsi8Word(31, idx, p.elevation)); // Elevation
-    lines.push(gsi8Word(81, idx, p.code)); // Code
-    lines.push(''); // Blank separator
+    const words = [
+      gsi16Word(11, idInfo, String(idx)), // Point ID
+      gsi16Word(81, '..00', p.easting), // Easting
+      gsi16Word(82, '..00', p.northing), // Northing
+      gsi16Word(83, '..00', p.elevation), // Elevation
+      gsi16Word(71, '..00', p.code), // Feature code
+    ];
+
+    lines.push(`*${words[0]} ${words.slice(1).join(' ')}`);
   }
 
-  lines.push('# End');
   return lines.join('\n');
 }
 
@@ -388,8 +397,10 @@ export function exportMachineControl(
       content = exportGenericCSV(points);
   }
 
-  // Inject coordinate system info into header if provided
-  if (coordinateSystem && format !== 'alignment_xml') {
+  // Inject coordinate system info into header if provided.
+  // GSI has no comment syntax: any '#' line would corrupt the fixed-width
+  // records, so the coordinate system is not injected into it.
+  if (coordinateSystem && format !== 'alignment_xml' && format !== 'leica_gsi') {
     const csLine = `# Coordinate System: ${coordinateSystem}`;
     if (zone) {
       const zoneLine = `# UTM Zone: ${zone}`;
@@ -412,11 +423,12 @@ export function exportMachineControl(
  * newline, or double quote. Double any internal double quotes.
  */
 function escapeCsvField(value: string): string {
-  if (!value) return '';
-  if (value.includes(',') || value.includes('\n') || value.includes('"')) {
-    return `"${value.replace(/"/g, '""')}"`;
+  const safe = neutralizeCsvFormula(value);
+  if (!safe) return '';
+  if (safe.includes(',') || safe.includes('\n') || safe.includes('"')) {
+    return `"${safe.replace(/"/g, '""')}"`;
   }
-  return value;
+  return safe;
 }
 
 /**

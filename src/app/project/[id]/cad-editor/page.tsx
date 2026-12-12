@@ -14,7 +14,7 @@ import workspaceStyles from '@/components/cad-editor/CadWorkspace.module.css'
 const CADEditor = dynamic(() => import('@/components/cad-editor/CADEditor'), {
   ssr: false,
   loading: () => (
-    <div className="flex flex-col items-center justify-center h-screen bg-gray-950 text-gray-400 gap-3">
+    <div className="flex h-full min-h-[50dvh] flex-col items-center justify-center gap-3 bg-gray-950 text-gray-400">
       <Loader2 className="w-8 h-8 animate-spin text-blue-500" />
       <span className="text-sm font-mono">Loading Project CAD Editor...</span>
     </div>
@@ -222,7 +222,7 @@ export default function CADEditorPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center h-screen bg-gray-950 text-gray-400 gap-3">
+      <div className="flex h-full min-h-[50dvh] flex-col items-center justify-center gap-3 bg-gray-950 text-gray-400">
         <Loader2 className="w-8 h-8 animate-spin text-blue-500" />
         <span className="text-sm font-mono">Loading project plan...</span>
       </div>
@@ -287,13 +287,14 @@ export default function CADEditorPage() {
       </div>
       {saveStatus === 'saved' && saveNotice && <p role="status" className="shrink-0 bg-[var(--bg-secondary)] px-4 py-2 text-xs text-amber-300">{saveNotice}</p>}
 
+      {loadError && doc && (
+        <div role="status" className="shrink-0 border-b border-amber-700/60 bg-amber-950/90 px-3 py-2 text-xs text-amber-200">
+          {loadError} Resolve this before treating the drawing as a survey-coordinate deliverable.
+        </div>
+      )}
+
       {/* CAD Canvas Editor */}
-      <div className="flex-1 overflow-hidden relative">
-        {loadError && doc && (
-          <div role="status" className="absolute top-2 left-2 right-2 z-20 rounded-md border border-amber-700/60 bg-amber-950/90 px-3 py-2 text-xs text-amber-200">
-            {loadError} Resolve this before treating the drawing as a survey-coordinate deliverable.
-          </div>
-        )}
+      <div className="relative flex-1 overflow-hidden">
         {doc && (
           <CADEditor
             initialDocument={doc}

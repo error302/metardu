@@ -194,14 +194,39 @@ export async function rateLimit(
   return Promise.resolve(inMemoryRateLimit(identifier, maxRequests, windowMs))
 }
 
+/**
+ * Whether this deployment's origin accepts traffic only through Cloudflare
+ * (origin locked to Cloudflare's published IP ranges), making
+ * `CF-Connecting-IP` trustworthy.
+ *
+ * Config: `METARDU_TRUST_CF_CONNECTING_IP=true`.
+ *
+ * Default is `false` (fail safe): `CF-Connecting-IP` is an ordinary request
+ * header that any client can set when it can reach the origin directly, so it
+ * is ignored unless the operator has explicitly confirmed the Cloudflare-only
+ * topology. When it is ignored, identity falls back to the rightmost
+ * X-Forwarded-For hop / X-Real-IP, which are only authoritative behind the
+ * appending reverse proxy (the documented production topology). Do not enable
+ * this on a directly reachable origin.
+ */
+export function trustsCloudflareConnectingIp(): boolean {
+  return process.env.METARDU_TRUST_CF_CONNECTING_IP === 'true'
+}
+
 export function getClientIdentifier(request: Request): string {
   // SECURITY (audit H-08, 2026-08-30): derive identity from the RIGHTMOST
-  // X-Forwarded-For hop (the one our own reverse proxy appended) or
-  // CF-Connecting-IP. The FIRST XFF entry is client-controlled behind an
-  // appending proxy — trusting it let attackers rotate a fake IP per request
-  // to defeat every rate limit keyed on this value.
-  const cfIp = request.headers.get('cf-connecting-ip')
-  if (cfIp) return cfIp.trim()
+  // X-Forwarded-For hop (the one our own reverse proxy appended). The FIRST
+  // XFF entry is client-controlled behind an appending proxy — trusting it
+  // let attackers rotate a fake IP per request to defeat every rate limit
+  // keyed on this value.
+  //
+  // CF-Connecting-IP is only trusted when the origin is configured as
+  // Cloudflare-only (see trustsCloudflareConnectingIp). Otherwise an attacker
+  // could set it directly and rotate identities per request.
+  if (trustsCloudflareConnectingIp()) {
+    const cfIp = request.headers.get('cf-connecting-ip')
+    if (cfIp) return cfIp.trim()
+  }
 
   const forwarded = request.headers.get('x-forwarded-for')
   if (forwarded) {

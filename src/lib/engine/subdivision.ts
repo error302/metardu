@@ -974,6 +974,7 @@ function subdivideByArea(
     const edgeEnd = remaining[(longestEdge + 1) % n]
     const dx = edgeEnd.easting - edgeStart.easting
     const dy = edgeEnd.northing - edgeStart.northing
+    if (longestLen === 0) throw new RangeError('Cannot determine a cut bearing from a zero-length boundary.')
 
     // Determine cut bearing
     const edgeBearing = normalizeBearing(Math.atan2(dx, dy) * 180 / Math.PI)

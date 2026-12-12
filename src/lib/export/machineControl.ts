@@ -20,6 +20,7 @@
  */
 
 import type { TINSurface } from '@/lib/engine/contours'
+import { neutralizeCsvFormula } from './csvSafety'
 
 export interface AlignmentPoint {
   chainage: number
@@ -161,6 +162,7 @@ export function generateStakeoutCSV(
   interval: number = 20,
 ): string {
   const lines = ['point_name,easting,northing,design_elevation,chainage,offset']
+  // Stakeout point names are text cells; neutralise spreadsheet formulas.
 
   // Generate stakeout points at regular intervals
   let currentChainage = alignmentPoints[0]?.chainage || 0
@@ -193,7 +195,7 @@ export function generateStakeoutCSV(
       }
 
       const name = `CH${String(Math.round(currentChainage)).padStart(4, '0')}${offset > 0 ? '_R' : offset < 0 ? '_L' : ''}`
-      lines.push(`${name},${offsetE.toFixed(3)},${offsetN.toFixed(3)},${point.elevation.toFixed(3)},${currentChainage.toFixed(3)},${offset.toFixed(3)}`)
+      lines.push(`${neutralizeCsvFormula(name)},${offsetE.toFixed(3)},${offsetN.toFixed(3)},${point.elevation.toFixed(3)},${currentChainage.toFixed(3)},${offset.toFixed(3)}`)
     }
 
     currentChainage += interval

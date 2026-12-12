@@ -44,102 +44,161 @@ import type { FieldBookRow } from '@/types/fieldbook'
 import type { SurveyType } from '@/types/project'
 import { adjustLevelNetwork } from '@/lib/survey/digitalLevel/levelNetworkAdjustment'
 import type { LevelObservation, LevelControlPoint } from '@/lib/survey/digitalLevel/digitalLevelTypes'
+import {
+  getRegisteredCrsDefinition,
+  resolveEpsg,
+  transformPoint,
+} from '@/lib/spatial/projectCrs'
 
 
-// ─── Coordinate Transform Implementation ─────────────────────────────────
-// Simple Transverse Mercator / UTM inverse and forward using proj4 formulas
-// For production, we use the actual proj4 library, but in the worker we
-// implement a lightweight version to avoid module loading issues.
+// ─── Coordinate Transform ───────────────────────────────────────────────
+// Every transform goes through the project CRS authority
+// (src/lib/spatial/projectCrs) — the same proj4 registry the API, exporters
+// and the map use. A datum change can therefore never be silently ignored:
+// each registered CRS carries its own datum parameters (Arc 1960 → WGS 84 is
+// the EPSG:1122 3-parameter translation +towgs84=-160,-6,-302).
 
 const PI = Math.PI
 const DEG2RAD = PI / 180
 const RAD2DEG = 180 / PI
 
-interface CoordTransformParams {
-  fromEpsg: number
-  toEpsg: number
-  coordinates: Array<{ latitude: number; longitude: number } | { northing: number; easting: number }>
+/** A coordinate in geographic (lat/lng) or projected (northing/easting) form. */
+export interface TransformCoordinate {
+  latitude?: number
+  longitude?: number
+  /** WorkerBridge sends geographic coordinates as lat/lng. */
+  lat?: number
+  lng?: number
+  northing?: number
+  easting?: number
+}
+
+export interface CoordTransformParams {
+  fromEpsg: number | string
+  toEpsg: number | string
+  coordinates: TransformCoordinate[]
+}
+
+function epsgCode(code: number | string | undefined, role: 'fromEpsg' | 'toEpsg'): string {
+  if (code === undefined || code === null || (typeof code === 'string' && code.trim() === '')) {
+    throw new Error(
+      `TRANSFORM_COORDINATES requires an explicit ${role}: METARDU never assumes a datum or projection.`,
+    )
+  }
+  return typeof code === 'number' ? `EPSG:${code}` : code.trim()
 }
 
 /**
- * WGS84 to Arc1960 / UTM Zone 37S approximation
- * Uses simplified transformation parameters for Kenya
+ * Refuse pairs that need a datum/grid shift this runtime cannot apply.
+ *
+ * proj4js has no NTv2 grid support, so a `+nadgrids=` definition (other than
+ * the `@null` sphere marker used by Web Mercator) would transform as if no
+ * shift existed. A CRS on one datum with no shift parameters at all is
+ * equally unsafe when the other side is on a different datum. Both cases are
+ * refused with a clear error instead of being approximated silently.
+ */
+function assertTransformSupported(fromCode: string, toCode: string): void {
+  const from = getRegisteredCrsDefinition(fromCode)
+  const to = getRegisteredCrsDefinition(toCode)
+
+  for (const { info, def } of [from, to]) {
+    const grid = /\+nadgrids=([^\s]+)/.exec(def)?.[1]
+    if (grid && grid !== '@null') {
+      throw new Error(
+        `Cannot transform ${info.code} (${info.name}): it requires the '${grid}' grid shift, which is not available in this runtime. Register it with an equivalent 3/7-parameter +towgs84 transformation instead.`,
+      )
+    }
+  }
+
+  if (from.info.datum !== to.info.datum) {
+    for (const { info, def } of [from, to]) {
+      const hasShift = /\+towgs84=/.test(def) || /\+nadgrids=/.test(def) || /\+datum=/.test(def)
+      if (!hasShift) {
+        throw new Error(
+          `Cannot transform from ${from.info.code} to ${to.info.code}: ${info.code} is on datum '${info.datum}' but declares no datum-shift parameters. Register it with an explicit +towgs84 or +nadgrids definition.`,
+        )
+      }
+    }
+  }
+}
+
+function round(value: number, decimals: number): number {
+  const scale = 10 ** decimals
+  return Math.round(value * scale) / scale
+}
+
+/**
+ * Transform coordinates between two declared EPSG codes.
+ *
+ * Input axes follow the SOURCE CRS: easting/northing for a projected CRS,
+ * latitude/longitude (or lat/lng) for a geographic one. Output axes follow
+ * the TARGET CRS. Unknown CRS codes and unavailable datum/grid shifts throw.
+ */
+export function transformCoordinates(
+  params: CoordTransformParams,
+): Array<{ northing: number; easting: number } | { latitude: number; longitude: number }> {
+  const fromCode = epsgCode(params.fromEpsg, 'fromEpsg')
+  const toCode = epsgCode(params.toEpsg, 'toEpsg')
+  assertTransformSupported(fromCode, toCode)
+
+  const fromInfo = resolveEpsg(fromCode)
+  const toInfo = resolveEpsg(toCode)
+  const coordinates = params.coordinates ?? []
+
+  return coordinates.map((coord) => {
+    let x: number
+    let y: number
+    if (fromInfo.projected) {
+      x = coord.easting as number
+      y = coord.northing as number
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        throw new Error(
+          `Coordinate is missing easting/northing, but source CRS ${fromInfo.code} (${fromInfo.name}) is projected.`,
+        )
+      }
+    } else {
+      const lat = coord.latitude ?? coord.lat
+      const lon = coord.longitude ?? coord.lng
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+        throw new Error(
+          `Coordinate is missing latitude/longitude, but source CRS ${fromInfo.code} (${fromInfo.name}) is geographic.`,
+        )
+      }
+      x = lon as number
+      y = lat as number
+    }
+
+    const [tx, ty] = transformPoint(x, y, fromInfo.code, toInfo.code)
+
+    if (toInfo.projected) {
+      return { northing: round(ty, 3), easting: round(tx, 3) }
+    }
+    return { latitude: round(ty, 8), longitude: round(tx, 8) }
+  })
+}
+
+/**
+ * WGS 84 geographic → Arc 1960 / UTM zone 37S (EPSG:4326 → EPSG:21037).
+ * Includes the registered Arc 1960 datum shift (EPSG:1122) — this is NOT a
+ * pure WGS84 UTM projection.
  */
 export function wgs84ToArc1960UTM37S(lat: number, lng: number): { northing: number; easting: number } {
-  // UTM Zone 37S parameters
-  const a = 6378137.0       // WGS84 semi-major axis
-  const f = 1 / 298.257223563
-  const e2 = 2 * f - f * f
-  const ePrime2 = e2 / (1 - e2)
-  const k0 = 0.9996
-  const lon0 = 39 * DEG2RAD // Central meridian Zone 37
-  const N0 = 10000000       // False northing (southern hemisphere)
-
-  const latRad = lat * DEG2RAD
-  const lngRad = lng * DEG2RAD
-
-  const N = a / Math.sqrt(1 - e2 * Math.sin(latRad) * Math.sin(latRad))
-  const T = Math.tan(latRad) * Math.tan(latRad)
-  const C = ePrime2 * Math.cos(latRad) * Math.cos(latRad)
-  const A = Math.cos(latRad) * (lngRad - lon0)
-  const M = a * (
-    (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 * e2 * e2 / 256) * latRad
-    - (3 * e2 / 8 + 3 * e2 * e2 / 32 + 45 * e2 * e2 * e2 / 1024) * Math.sin(2 * latRad)
-    + (15 * e2 * e2 / 256 + 45 * e2 * e2 * e2 / 1024) * Math.sin(4 * latRad)
-    - (35 * e2 * e2 * e2 / 3072) * Math.sin(6 * latRad)
-  )
-
-  const easting = k0 * N * (A + (1 - T + C) * A * A * A / 6
-    + (5 - 18 * T + T * T + 72 * C - 58 * ePrime2) * A * A * A * A * A / 120) + 500000
-
-  const northing = k0 * (M + N * Math.tan(latRad) * (
-    A * A / 2 + (5 - T + 9 * C + 4 * C * C) * A * A * A * A / 24
-    + (61 - 58 * T + T * T + 600 * C - 330 * ePrime2) * A * A * A * A * A * A / 720
-  )) + N0
-
-  return { northing: Math.round(northing * 100) / 100, easting: Math.round(easting * 100) / 100 }
+  const [result] = transformCoordinates({
+    fromEpsg: 4326,
+    toEpsg: 21037,
+    coordinates: [{ latitude: lat, longitude: lng }],
+  }) as Array<{ northing: number; easting: number }>
+  return result
 }
 
-/**
- * Arc1960 / UTM Zone 37S to WGS84 inverse transformation
- */
-function arc1960UTM37SToWGS84(northing: number, easting: number): { lat: number; lng: number } {
-  const a = 6378137.0
-  const f = 1 / 298.257223563
-  const e2 = 2 * f - f * f
-  const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2))
-  const k0 = 0.9996
-  const lon0 = 39 * DEG2RAD
-  const N0 = 10000000
-  const E0 = 500000
-
-  const M = (northing - N0) / k0
-  const mu = M / (a * (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 * e2 * e2 / 256))
-
-  const phi1 = mu + (3 * e1 / 2 - 27 * e1 * e1 * e1 / 32) * Math.sin(2 * mu)
-    + (21 * e1 * e1 / 16 - 55 * e1 * e1 * e1 * e1 / 32) * Math.sin(4 * mu)
-    + (151 * e1 * e1 * e1 / 96) * Math.sin(6 * mu)
-
-  const N1 = a / Math.sqrt(1 - e2 * Math.sin(phi1) * Math.sin(phi1))
-  const T1 = Math.tan(phi1) * Math.tan(phi1)
-  const C1 = (e2 / (1 - e2)) * Math.cos(phi1) * Math.cos(phi1)
-  const R1 = a * (1 - e2) / Math.pow(1 - e2 * Math.sin(phi1) * Math.sin(phi1), 1.5)
-  const D = (easting - E0) / (N1 * k0)
-
-  const lat = phi1 - (N1 * Math.tan(phi1) / R1) * (
-    D * D / 2 - (5 + 3 * T1 + 10 * C1 - 4 * C1 * C1 - 9 * e2) * D * D * D * D / 24
-    + (61 + 90 * T1 + 298 * C1 + 45 * T1 * T1 - 252 * e2 - 3 * C1 * C1) * D * D * D * D * D * D / 720
-  )
-
-  const lng = lon0 + (
-    D - (1 + 2 * T1 + C1) * D * D * D / 6
-    + (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * e2 + 24 * T1 * T1) * D * D * D * D * D / 120
-  ) / Math.cos(phi1)
-
-  return {
-    lat: Math.round(lat * RAD2DEG * 10000000) / 10000000,
-    lng: Math.round(lng * RAD2DEG * 10000000) / 10000000
-  }
+/** Arc 1960 / UTM zone 37S → WGS 84 geographic (EPSG:21037 → EPSG:4326). */
+export function arc1960UTM37SToWGS84(northing: number, easting: number): { lat: number; lng: number } {
+  const [result] = transformCoordinates({
+    fromEpsg: 21037,
+    toEpsg: 4326,
+    coordinates: [{ northing, easting }],
+  }) as Array<{ latitude: number; longitude: number }>
+  return { lat: result.latitude, lng: result.longitude }
 }
 
 // ─── CSV Parsing ─────────────────────────────────────────────────────────
@@ -556,16 +615,8 @@ self.onmessage = function (event: MessageEvent) {
       }
 
       case 'TRANSFORM_COORDINATES': {
-        const { coordinates } = payload as CoordTransformParams
-        const results = coordinates.map((coord) => {
-          if ('latitude' in coord && 'longitude' in coord) {
-            // WGS84 → UTM
-            return wgs84ToArc1960UTM37S(coord.latitude, coord.longitude)
-          } else {
-            // UTM → WGS84
-            return arc1960UTM37SToWGS84(coord.northing, coord.easting)
-          }
-        })
+        const { fromEpsg, toEpsg, coordinates } = payload as CoordTransformParams
+        const results = transformCoordinates({ fromEpsg, toEpsg, coordinates })
         self.postMessage({ type: 'TRANSFORM_COMPLETE', payload: { coordinates: results, count: results.length }, id })
         break
       }

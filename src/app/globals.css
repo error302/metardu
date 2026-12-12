@@ -14,6 +14,8 @@ html {
   scroll-behavior: smooth;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   overflow-x: clip;
   text-wrap: pretty;
 }
@@ -1056,7 +1058,20 @@ main, section, header, footer, nav, article, aside {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* --- Touch targets optimization -------------------------------------- */
+/* --- Safe-area helpers (notch, rounded corners, home indicator) ------ */
+.pt-safe { padding-top: env(safe-area-inset-top, 0px); }
+.pb-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }
+.pl-safe { padding-left: env(safe-area-inset-left, 0px); }
+.pr-safe { padding-right: env(safe-area-inset-right, 0px); }
+
+/* Anchored navigation (skip link, in-page links) must land below the
+   sticky app bar instead of underneath it. */
+#main-content,
+[id]:target {
+  scroll-margin-top: calc(4.5rem + env(safe-area-inset-top, 0px));
+}
+
+/* Touch targets optimization -------------------------------------- */
 .btn, .card, a, button, select, input {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;

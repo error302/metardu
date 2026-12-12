@@ -33,7 +33,8 @@ import type {
   IFCControlPoint,
   IFCEquipmentRecord,
 } from '@/types/ifc';
-import { shoelaceArea } from '@/lib/engine/area';
+import { shoelaceArea } from '@/lib/engine/area'
+import { createConversionReport, recordOmission, type ConversionReport } from './conversionReport';
 
 // ─── STEP String helpers ──────────────────────────────────────────────────
 
@@ -194,7 +195,8 @@ function emitSharedDirs(w: EntityWriter): SharedDirs {
 
 // ─── DATA section builder ─────────────────────────────────────────────────
 
-function buildData(opts: IFCExportOptions): string {
+function buildData(opts: IFCExportOptions): { data: string; conversionReport: ConversionReport } {
+  const conversionReport = createConversionReport();
   const w = new EntityWriter();
   const d = emitSharedDirs(w);
 
@@ -326,7 +328,7 @@ function buildData(opts: IFCExportOptions): string {
   // ── 7. PARCELS → IFCBUILDING ──────────────────────────────────────────────
 
   for (const parcel of parcels) {
-    emitParcel(w, parcel, ohId, siteId, sitePlcId, repCtx3dId, d, originE, originN);
+    emitParcel(w, parcel, ohId, siteId, sitePlcId, repCtx3dId, d, originE, originN, conversionReport);
   }
 
   // ── 8. CONTROL POINTS → IFCANNOTATION ────────────────────────────────────
@@ -341,7 +343,7 @@ function buildData(opts: IFCExportOptions): string {
   // ── 9. TRAVERSE LINES → IFCGEOMETRICCURVESET ─────────────────────────────
 
   if (tLines.length > 0) {
-    emitTraverseLines(w, tLines, cpByLabel, originE, originN);
+    emitTraverseLines(w, tLines, cpByLabel, originE, originN, conversionReport);
   }
 
   // ── 10. EQUIPMENT → IFCPROJECTLIBRARY ────────────────────────────────────
@@ -350,7 +352,7 @@ function buildData(opts: IFCExportOptions): string {
     emitEquipment(w, eq, ohId, projectId);
   }
 
-  return w.render();
+  return { data: w.render(), conversionReport };
 }
 
 // ─── Parcel emitter ───────────────────────────────────────────────────────
@@ -365,9 +367,17 @@ function emitParcel(
   dirs: SharedDirs,
   oE: number,
   oN: number,
+  conversionReport: ConversionReport,
 ): void {
   const verts = parcel.vertices;
-  if (verts.length < 3) return;
+  if (verts.length < 3) {
+    recordOmission(
+      conversionReport,
+      `parcel ${parcel.id || '(unnamed)'}`,
+      `only ${verts.length} boundary vertices; an IFC extrusion needs at least 3.`,
+    );
+    return;
+  }
 
   // Centroid in mm for building placement
   const [cx, cy] = centroidMM(verts, oE, oN);
@@ -504,13 +514,22 @@ function emitTraverseLines(
   cpByLabel: Map<string, IFCControlPoint>,
   oE: number,
   oN: number,
+  conversionReport: ConversionReport,
 ): void {
   const plIds: number[] = [];
 
   for (const tl of lines) {
     const from = cpByLabel.get(tl.fromPoint);
     const to = cpByLabel.get(tl.toPoint);
-    if (!from || !to) continue;
+    if (!from || !to) {
+      const missing = [!from ? tl.fromPoint : null, !to ? tl.toPoint : null].filter(Boolean).join(', ');
+      recordOmission(
+        conversionReport,
+        `traverse line ${tl.fromPoint} → ${tl.toPoint}`,
+        `endpoint control point(s) not found: ${missing}.`,
+      );
+      continue;
+    }
 
     const [x1, y1, z1] = toMM(from.easting, from.northing, from.elevation, oE, oN);
     const [x2, y2, z2] = toMM(to.easting, to.northing, to.elevation, oE, oN);
@@ -571,9 +590,20 @@ function emitEquipment(
  * @returns Valid ISO-10303-21 plain text.
  */
 export function generateIFC4(options: IFCExportOptions): string {
+  return generateIFC4WithReport(options).content;
+}
+
+/**
+ * Generate IFC4 together with a conversion report naming every entity that
+ * could not be represented (missing traverse endpoints, degenerate parcels).
+ */
+export function generateIFC4WithReport(options: IFCExportOptions): { content: string; conversionReport: ConversionReport } {
   const header = buildHeader(options);
-  const data = buildData(options);
-  return [header, 'DATA;', data, 'ENDSEC;', 'END-ISO-10303-21;'].join('\n');
+  const { data, conversionReport } = buildData(options);
+  return {
+    content: [header, 'DATA;', data, 'ENDSEC;', 'END-ISO-10303-21;'].join('\n'),
+    conversionReport,
+  };
 }
 
 /**

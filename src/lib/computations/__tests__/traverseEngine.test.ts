@@ -9,7 +9,7 @@
  * VA convention: zenith angle, 90° = horizontal (HD = SD × sin(VA)).
  */
 
-import { computeTraverse } from '../traverseEngine'
+import { computeTraverse, computeLevelBook } from '../traverseEngine'
 import { approxEqual } from '@/test-utils/approx'
 
 describe('computeTraverse — WCB Propagation', () => {
@@ -156,5 +156,38 @@ describe('computeTraverse — Bowditch Adjustment', () => {
 
     expect(result.linearError).toBeLessThan(0.001)
     expect(result.isClosed).toBe(true)
+  })
+})
+
+describe('computeLevelBook — closure verdicts', () => {
+  // Known-answer level book: ΣBS = 2.800, ΣFS = 2.800, closing RL = opening RL.
+  const rows = [
+    { station: 'BM1', bs: 1.500 },
+    { station: 'TP1', fs: 1.700 },
+    { station: 'TP1', bs: 1.300 },
+    { station: 'TP2', fs: 1.100 },
+  ]
+
+  it('accepts a complete closure within the 10√K reference', () => {
+    const result = computeLevelBook({ openingRL: 100, closingRL: 100, distanceKm: 1, method: 'rise_and_fall', rows })
+    expect(result.closureStatus).toBe('acceptable')
+    expect(result.isAcceptable).toBe(true)
+    expect(result.misclosure).toBeCloseTo(0, 10)
+    expect(result.arithmeticPass).toBe(true)
+    expect(result.rows.at(-1)?.rl).toBeCloseTo(100, 10)
+  })
+
+  it('reports a missing closing RL as not evaluated instead of a pass', () => {
+    const result = computeLevelBook({ openingRL: 100, distanceKm: 1, method: 'rise_and_fall', rows })
+    expect(result.closureStatus).toBe('not_evaluated')
+    expect(result.isAcceptable).toBeNull()
+    expect(result.closureMessage).toMatch(/not assessed/i)
+  })
+
+  it('fails a closure that exceeds the 10√K reference', () => {
+    const result = computeLevelBook({ openingRL: 100, closingRL: 99.95, distanceKm: 1, method: 'rise_and_fall', rows })
+    expect(result.closureStatus).toBe('excessive')
+    expect(result.isAcceptable).toBe(false)
+    expect(result.misclosure).toBeCloseTo(0.05, 10)
   })
 })

@@ -57,7 +57,7 @@ export function OfflineIndicator() {
       </Link>
       <button
         onClick={() => setDismissed(true)}
-        className="ml-2 hover:bg-amber-700 rounded p-0.5 transition-colors"
+        className="ml-2 grid h-11 w-11 shrink-0 place-items-center rounded-lg hover:bg-amber-700 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
         aria-label="Dismiss offline indicator"
       >
         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2.5}>

@@ -43,8 +43,9 @@ export function coordinateArea(points: Point2D[]): AreaResult {
     doubleArea += e1 * n2 - e2 * n1;
   }
   
-  const signedArea = doubleArea / 2;
-  const areaSqm = Math.abs(signedArea);
+  // Canonical polygon area: shoelaceArea (this module). The local signed sum is
+  // retained only for the centroid denominator.
+  const areaSqm = shoelaceArea(points);
   
   // Calculate perimeter
   let perimeter = 0;
@@ -179,10 +180,12 @@ export function averageOrdinateArea(ordinates: number[], totalLength: number): A
 /**
  * Simple shoelace polygon area — returns just the number (m²).
  *
- * This is the canonical implementation. Previously duplicated in 7+
- * files across the codebase (statutoryGate, overlapDetection,
- * statutoryGateLoader, deedPlanRenderer, etc.). All local copies
- * should import from here.
+ * This is THE canonical planar polygon-area implementation. Every other
+ * polygon-area routine in the codebase must delegate here (directly or via
+ * `coordinateArea`) or be explicitly documented as an independent
+ * cross-check. Previously duplicated in 7+ files across the codebase
+ * (statutoryGate, overlapDetection, statutoryGateLoader, deedPlanRenderer,
+ * etc.). All local copies should import from here.
  *
  * @param vertices Array of {easting, northing} points (minimum 3)
  * @returns Area in square metres (always positive)

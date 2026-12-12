@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { BoltIcon, XIcon, ChevronRightIcon } from '@/components/map/PremiumIcons'
 
@@ -127,13 +127,33 @@ const TOOLS = [
 
 export function QuickCompute() {
   const [open, setOpen] = useState(false)
+  const fabRef = useRef<HTMLButtonElement>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
+
+  // Escape closes; focus moves into the panel and returns to the trigger.
+  useEffect(() => {
+    if (!open) return
+    const trigger = fabRef.current
+    closeRef.current?.focus()
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      trigger?.focus()
+    }
+  }, [open])
 
   return (
     <>
       {/* ── FAB Button ────────────────────────────────────────── */}
       <button
+        ref={fabRef}
         onClick={() => setOpen(true)}
         aria-label="Quick Compute tools"
+        aria-expanded={open}
+        aria-haspopup="dialog"
         className="fixed right-4 z-[51] flex items-center gap-2.5
                    bg-gradient-to-r from-[#FFB84D] to-[#D17B47] text-white
                    px-5 py-3 rounded-2xl font-semibold text-sm
@@ -141,7 +161,7 @@ export function QuickCompute() {
                    hover:shadow-[0_0_30px_rgba(209, 123, 71,0.45)]
                    transition-all duration-300 hover:scale-[1.02]
                    active:scale-[1.02]
-                   bottom-20 md:bottom-6"
+                   bottom-[calc(env(safe-area-inset-bottom,0px)+5.75rem)] md:bottom-6"
       >
         <BoltIcon className="w-4 h-4" active />
         <span className="hidden sm:inline">Quick Compute</span>
@@ -150,24 +170,29 @@ export function QuickCompute() {
       {/* ── Slide-in Panel ────────────────────────────────────── */}
       <div
         className={`fixed inset-0 z-[60] flex transition-all duration-300 ease-out ${
-          open ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+          open ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none invisible'
         }`}
       >
         {/* Backdrop */}
         <div
           className="flex-1 bg-black/60 backdrop-blur-sm transition-opacity duration-300"
           onClick={() => setOpen(false)}
+          aria-hidden="true"
         />
 
         {/* Panel */}
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Quick Compute"
+          aria-hidden={!open}
           className={`w-full sm:w-80 bg-[color-mix(in_srgb,var(--bg-secondary)_98%,transparent)] backdrop-blur-xl border-l border-[var(--border-color)]/[0.06]
-                      overflow-y-auto custom-scrollbar-quick
+                      overflow-y-auto overscroll-contain custom-scrollbar-quick
                       transition-transform duration-300 ease-out
                       ${open ? 'translate-x-0' : 'translate-x-full'}`}
         >
           {/* Panel header */}
-          <div className="sticky top-0 z-10 p-4 bg-[color-mix(in_srgb,var(--bg-secondary)_95%,transparent)] backdrop-blur-xl border-b border-[var(--border-color)]/[0.06]">
+          <div className="sticky top-0 z-10 p-4 pt-[calc(env(safe-area-inset-top,0px)+1rem)] bg-[color-mix(in_srgb,var(--bg-secondary)_95%,transparent)] backdrop-blur-xl border-b border-[var(--border-color)]/[0.06]">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="w-7 h-7 rounded-lg bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] flex items-center justify-center">
@@ -176,9 +201,10 @@ export function QuickCompute() {
                 <h2 className="font-semibold text-white text-base tracking-wide">Quick Compute</h2>
               </div>
               <button
+                ref={closeRef}
                 onClick={() => setOpen(false)}
                 aria-label="Close Quick Compute panel"
-                className="w-7 h-7 flex items-center justify-center rounded-lg text-gray-500 hover:text-white hover:bg-white/[0.06] transition-colors"
+                className="grid h-11 w-11 place-items-center rounded-lg text-gray-500 hover:text-white hover:bg-white/[0.06] transition-colors"
               >
                 <XIcon className="w-4 h-4" />
               </button>
@@ -189,7 +215,7 @@ export function QuickCompute() {
           </div>
 
           {/* Tools list */}
-          <div className="p-4 space-y-6">
+          <div className="p-4 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] space-y-6">
             {TOOLS.map(group => (
               <div key={group.category}>
                 <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-[0.15em] mb-2 px-1">

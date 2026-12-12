@@ -56,31 +56,40 @@ export interface MassHaulResult {
 
 export interface MassHaulOptions {
   /** Shrinkage factor: cut material volume reduces when compacted as fill.
-   *  Typical: 0.85-0.90 (1m³ cut → 0.85m³ fill) */
-  shrinkageFactor?: number
+   *  Project-specific; typical values 0.85-0.90 (1m³ cut → 0.85m³ fill). */
+  shrinkageFactor: number
   /** Bulking factor: cut material expands when loosened.
-   *  Typical: 1.15-1.25 (1m³ cut → 1.20m³ loose) */
-  bulkingFactor?: number
+   *  Project-specific; typical values 1.15-1.25 (1m³ cut → 1.20m³ loose). */
+  bulkingFactor: number
   /** Free haul distance: material can be moved this distance at no extra cost (meters).
-   *  Typical: 150-300m */
-  freeHaulDistance?: number
+   *  Project-specific; typical 150-300m. */
+  freeHaulDistance: number
 }
 
 /**
  * Compute mass haul diagram from station volumes.
  *
+ * Material conversion factors are REQUIRED project inputs: there is no
+ * invented default shrinkage, bulking or free-haul distance.
+ *
  * @param rawStations - Array of { station, cutVolume, fillVolume }
- * @param options - Shrinkage, bulking, free haul parameters
+ * @param options - Declared shrinkage, bulking and free haul parameters
  */
 export function computeMassHaul(
   rawStations: Array<{ station: number; cutVolume: number; fillVolume: number }>,
-  options: MassHaulOptions = {},
+  options: MassHaulOptions,
 ): MassHaulResult {
-  const {
-    shrinkageFactor = 0.87,  // 13% shrinkage
-    bulkingFactor = 1.20,    // 20% bulking
-    freeHaulDistance = 200,  // 200m free haul
-  } = options
+  const { shrinkageFactor, bulkingFactor, freeHaulDistance } = options
+
+  for (const [label, value] of [
+    ['shrinkageFactor', shrinkageFactor],
+    ['bulkingFactor', bulkingFactor],
+    ['freeHaulDistance', freeHaulDistance],
+  ] as const) {
+    if (!Number.isFinite(value) || value <= 0) {
+      throw new RangeError(`${label} must be a finite positive project input.`)
+    }
+  }
 
   if (rawStations.length === 0) {
     return {
@@ -221,8 +230,8 @@ export function generateMassHaulReport(result: MassHaulResult): string {
   report += `Stations: ${result.stations.length}\n`
   report += `Total Cut (raw): ${result.totalCut.toFixed(1)} m³\n`
   report += `Total Fill (raw): ${result.totalFill.toFixed(1)} m³\n`
-  report += `Total Cut (adjusted, +20% bulking): ${result.totalAdjustedCut.toFixed(1)} m³\n`
-  report += `Total Fill (adjusted, /0.87 shrinkage): ${result.totalAdjustedFill.toFixed(1)} m³\n`
+  report += `Total Cut (adjusted, declared bulking): ${result.totalAdjustedCut.toFixed(1)} m³\n`
+  report += `Total Fill (adjusted, declared shrinkage): ${result.totalAdjustedFill.toFixed(1)} m³\n`
   report += `Net Volume: ${result.netVolume.toFixed(1)} m³`
   report += ` (${result.netVolume > 0 ? 'SURPLUS — waste' : 'DEFICIT — borrow'})\n\n`
 

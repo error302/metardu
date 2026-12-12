@@ -1,7 +1,7 @@
 import { distanceBearing } from '../src/lib/engine/distance'
 import { bearingIntersection, tienstraResection } from '../src/lib/engine/cogo'
-import { bowditchAdjustment } from '../src/lib/engine/traverse'
-import { coordinateArea } from '../src/lib/engine/area'
+import { bowditchAdjustment, crandallAdjustment, TraverseAdjustmentError } from '../src/lib/engine/traverse'
+import { coordinateArea, shoelaceArea } from '../src/lib/engine/area'
 import { curveElements } from '../src/lib/engine/curves'
 import { riseAndFall } from '../src/lib/engine/leveling'
 import { leastSquaresAdjustment } from '../src/lib/engine/leastSquares'
@@ -192,6 +192,63 @@ section('UTM Round-Trip (internal consistency)')
     }
     assert(dE < 0.001 && dN < 0.001, `UTM round-trip <1mm (case ${i + 1})`)
   }
+}
+
+section('Canonical Area Parity')
+{
+  const ring = [
+    { easting: 1_000_000, northing: 2_000_000 },
+    { easting: 1_000_100, northing: 2_000_000 },
+    { easting: 1_000_100, northing: 2_000_050 },
+    { easting: 1_000_040, northing: 2_000_050 },
+    { easting: 1_000_040, northing: 2_000_120 },
+    { easting: 1_000_000, northing: 2_000_120 },
+  ]
+  assert(near(shoelaceArea(ring), coordinateArea(ring).areaSqm, 1e-6), 'shoelaceArea and coordinateArea agree')
+}
+
+section('Indeterminate Inverse')
+{
+  const p = { easting: 100, northing: 100 }
+  const r = distanceBearing(p, p)
+  assert(r.indeterminate === true, 'coincident points are indeterminate')
+  assert(Number.isNaN(r.bearing), 'coincident bearing is NaN, never 0')
+}
+
+section('Degree of Curvature (30 m arc)')
+{
+  const e = curveElements(100, 60)
+  assert(near(e.degreeOfCurve, (30 / 100) * 180 / Math.PI, 1e-9), 'degree of curve uses the 30 m arc basis')
+}
+
+section('Crandall Singular System')
+{
+  let threw = false
+  try {
+    crandallAdjustment({
+      points: [{ name: 'A', easting: 0, northing: 0 }],
+      distances: [100, 100],
+      bearings: [0, 0],
+    })
+  } catch (error) {
+    threw = error instanceof TraverseAdjustmentError && error.code === 'singular_normal_equations'
+  }
+  assert(threw, 'Crandall reports a singular system instead of falling back to Bowditch')
+}
+
+section('Level Book Unknown Closure')
+{
+  const r = riseAndFall({
+    method: 'rise_and_fall',
+    openingRL: 100,
+    distanceKm: 1,
+    readings: [
+      { station: 'BM', bs: 1.5 },
+      { station: 'TP', fs: 1.2 },
+    ],
+  })
+  assert(r.closureStatus === 'not_evaluated', 'missing closing RL is not evaluated')
+  assert(r.isAcceptable === false, 'missing closing RL is not a pass')
 }
 
 console.log(`\nPassed: ${passed}, Failed: ${failed}`)

@@ -228,12 +228,12 @@ export function OnboardingTour() {
 
       {/* Tour card */}
       <div
-        className="fixed bottom-8 left-1/2 -translate-x-1/2 z-[9991] w-[440px] max-w-[calc(100vw-2rem)]"
+        className="fixed left-1/2 -translate-x-1/2 z-[9991] w-[440px] max-w-[calc(100vw-2rem)] bottom-[max(2rem,calc(env(safe-area-inset-bottom,0px)+5.5rem))] md:bottom-8"
         role="dialog"
         aria-modal="true"
         aria-labelledby="tour-title"
       >
-        <div className="bg-[color-mix(in_srgb,var(--bg-card)_95%,transparent)] backdrop-blur-2xl border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] rounded-2xl shadow-2xl overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-300">
+        <div className="bg-[color-mix(in_srgb,var(--bg-card)_95%,transparent)] backdrop-blur-2xl border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] rounded-2xl shadow-2xl overflow-y-auto overscroll-contain max-h-[calc(100dvh-2rem)] animate-in fade-in slide-in-from-bottom-4 duration-300">
           {/* Progress bar */}
           <div className="h-1 bg-white/[0.06]">
             <div
@@ -251,7 +251,7 @@ export function OnboardingTour() {
             </div>
             <button
               onClick={handleSkip}
-              className="w-7 h-7 flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--border-color)] transition-colors"
+              className="grid h-11 w-11 place-items-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--border-color)] transition-colors"
               title="Skip tour"
               aria-label="Skip onboarding tour"
             >
@@ -287,7 +287,7 @@ export function OnboardingTour() {
             <div className="flex items-center justify-between pt-2">
               <button
                 onClick={handleSkip}
-                className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition-colors"
+                className="inline-flex min-h-11 items-center px-2 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition-colors"
               >
                 Skip tour
               </button>
@@ -295,7 +295,7 @@ export function OnboardingTour() {
                 {!isFirst && (
                   <button
                     onClick={handleBack}
-                    className="flex items-center gap-1 px-3 h-8 rounded-lg bg-[var(--bg-tertiary)] border border-[var(--border-color)] text-xs text-[var(--text-secondary)] hover:bg-[var(--border-color)] transition-colors"
+                    className="flex min-h-11 items-center gap-1 px-3 rounded-lg bg-[var(--bg-tertiary)] border border-[var(--border-color)] text-xs text-[var(--text-secondary)] hover:bg-[var(--border-color)] transition-colors"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
                     Back
@@ -303,7 +303,7 @@ export function OnboardingTour() {
                 )}
                 <button
                   onClick={handleNext}
-                  className="flex items-center gap-1 px-4 h-8 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-dim)] text-[var(--bg-primary)] text-xs font-semibold transition-colors"
+                  className="flex min-h-11 items-center gap-1 px-4 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-dim)] text-[var(--bg-primary)] text-xs font-semibold transition-colors"
                 >
                   {isLast ? (
                     <>

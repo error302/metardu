@@ -13,7 +13,26 @@ import { logger } from '@/lib/logger'
 import { readFieldPointId } from '@/lib/field/pointIds'
 import { assertProjectedCrs, transformPoint, WGS84_CRS } from '@/lib/spatial/projectCrs'
 import { hasAcknowledgedFieldObservation } from './observationReceipt'
+import { clearStationSetup, loadStationSetup, saveStationSetup } from './stationSetupStore'
 import type { ObservationSupersession } from '@/lib/offline/fieldBookDB'
+
+/**
+ * Identity for a captured observation. Prefers the platform CSPRNG so two
+ * devices cannot mint the same id; the timestamp+random shape is retained only
+ * as a legacy fallback for engines without Web Crypto.
+ */
+export function generateObservationId(): string {
+  const cryptoObject = globalThis.crypto as Crypto | undefined
+  if (cryptoObject && typeof cryptoObject.randomUUID === 'function') {
+    return `obs-${cryptoObject.randomUUID()}`
+  }
+  if (cryptoObject && typeof cryptoObject.getRandomValues === 'function') {
+    const bytes = cryptoObject.getRandomValues(new Uint8Array(6))
+    const suffix = Array.from(bytes, byte => byte.toString(36).padStart(2, '0')).join('').slice(0, 8)
+    return `obs-${Date.now()}-${suffix}`
+  }
+  return `obs-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+}
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -107,13 +126,18 @@ export interface FieldSessionState {
 
 class FieldSession {
   private state: FieldSessionState
+  /** Owning account for every raw observation this session persists. */
+  private ownerId?: string
   private listeners: Set<(state: FieldSessionState) => void> = new Set()
 
-  constructor(projectId: string, surveyType: SurveyType) {
+  constructor(projectId: string, surveyType: SurveyType, ownerId?: string) {
+    this.ownerId = ownerId?.trim() || undefined
     this.state = {
       projectId,
       surveyType,
-      setup: null,
+      // Restore the same owner's setup after reload/restart. A record left by
+      // another account is cleared by the store instead of being reused.
+      setup: loadStationSetup(this.ownerId, projectId),
       measurements: [],
       stakeoutTarget: null,
       toleranceStatus: null,
@@ -140,6 +164,14 @@ class FieldSession {
 
   setupStation(setup: StationSetup) {
     this.setState({ setup })
+    // Persist for this owner only; a shared device must not inherit it.
+    saveStationSetup(this.ownerId, this.state.projectId, setup)
+  }
+
+  /** Discard the active setup and its persisted copy for this owner. */
+  clearSetup() {
+    this.setState({ setup: null })
+    clearStationSetup(this.ownerId, this.state.projectId)
   }
 
   isReady(): boolean {
@@ -163,6 +195,14 @@ class FieldSession {
     reading?: FieldInstrumentReading
   }): Promise<FieldMeasurement | null> {
     if (!this.state.setup) {
+      return null
+    }
+
+    // A raw observation must be attributable to the signed-in account. Without
+    // one, refusing is safer than writing an anonymous row another account
+    // could later read on a shared device.
+    if (!this.ownerId) {
+      logger.warn('[field-session] Capture was refused because no owning account is known.')
       return null
     }
 
@@ -238,7 +278,7 @@ class FieldSession {
       ? noteText
       : [noteText, `INSTRUMENT_READING_ID=${instrumentReadingId}`].filter(Boolean).join('; ')
     const measurement: FieldMeasurement = {
-      id: `obs-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      id: generateObservationId(),
       timestamp: readingTimestamp,
       pointId: params.pointId,
       stationFrom: this.state.setup.stationName,
@@ -268,6 +308,7 @@ class FieldSession {
       await saveObservation({
         id: measurement.id,
         projectId: this.state.projectId,
+        ownerId: this.ownerId,
         pointId: measurement.pointId,
         surveyType: measurement.mode as 'traverse' | 'leveling' | 'topo' | 'gnss' | 'hydro' | 'mining',
         station: measurement.stationFrom,
@@ -337,12 +378,14 @@ class FieldSession {
 
     try {
       const { syncObservations,getObservations } = await import('@/lib/offline/fieldBookDB')
-      const result = options.automatic ? await syncObservations(this.state.projectId) : await syncObservations(this.state.projectId,{retryBlocked:true})
+      const result = options.automatic
+        ? await syncObservations(this.state.projectId, { ownerId: this.ownerId })
+        : await syncObservations(this.state.projectId, { ownerId: this.ownerId, retryBlocked: true })
 
       const syncedCount = result.synced || 0
       const failedCount = result.failed || 0
 
-      const recorded=await getObservations(this.state.projectId)
+      const recorded=await getObservations(this.state.projectId,this.ownerId??'')
       const projectRecords=recorded.filter(obs=>obs.projectId===this.state.projectId)
       const receiptIds=await Promise.all(projectRecords.map(async obs=>await hasAcknowledgedFieldObservation(obs)?obs.id:null))
       const acknowledged=new Set(receiptIds.filter((id):id is string=>id!==null))
@@ -387,9 +430,12 @@ class FieldSession {
    * Load existing measurements from IndexedDB (for session resume).
    */
   async loadMeasurements(): Promise<boolean> {
+    // No account means no owned rows can be read; report the failure so the
+    // collector pauses instead of silently showing an empty book.
+    if (!this.ownerId) return false
     try {
       const { getObservations } = await import('@/lib/offline/fieldBookDB')
-      const observations = await getObservations(this.state.projectId)
+      const observations = await getObservations(this.state.projectId, this.ownerId)
       // Superseded observations stay in IndexedDB for audit/sync receipts but
       // must not reappear as active measurements in a resumed session.
       const acknowledgements = new Map(await Promise.all(observations.map(async observation => [
@@ -441,11 +487,13 @@ class FieldSession {
 
 const sessions = new Map<string, FieldSession>()
 
-export function getFieldSession(projectId: string, surveyType: SurveyType = 'cadastral'): FieldSession {
-  const key = `${projectId}:${surveyType}`
+export function getFieldSession(projectId: string, surveyType: SurveyType = 'cadastral', ownerId?: string): FieldSession {
+  // Include the owner in the key so two accounts on one device never share a
+  // session (and therefore never share its in-memory measurements).
+  const key = `${ownerId?.trim() || 'unowned'}:${projectId}:${surveyType}`
   let session = sessions.get(key)
   if (!session) {
-    session = new FieldSession(projectId, surveyType)
+    session = new FieldSession(projectId, surveyType, ownerId)
     sessions.set(key, session)
   }
   return session
@@ -456,7 +504,8 @@ export function getFieldSession(projectId: string, surveyType: SurveyType = 'cad
 export function useFieldSession(options: {
   projectId: string
   surveyType?: SurveyType
+  ownerId?: string
 }): FieldSession {
-  const { projectId, surveyType = 'cadastral' } = options
-  return getFieldSession(projectId, surveyType)
+  const { projectId, surveyType = 'cadastral', ownerId } = options
+  return getFieldSession(projectId, surveyType, ownerId)
 }

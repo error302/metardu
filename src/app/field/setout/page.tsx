@@ -48,7 +48,7 @@ interface ObservationDraft {
 const EMPTY_OBSERVED = { e: '', n: '', z: '' }
 
 const inputClass =
-  'w-full px-3 py-3 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded text-sm text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none'
+  'w-full min-w-0 px-3 py-3 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded text-sm text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none'
 const numberClass = `${inputClass} font-mono text-right`
 const registerKey = (definitionId: string, label: string) => `${definitionId}:${label}`
 
@@ -474,30 +474,27 @@ function PointSetOutCollector() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg-primary)]">
-      <header className="flex items-center gap-3 p-3 bg-[var(--bg-secondary)] border-b border-[var(--border-color)]">
-        <Link href="/field" aria-label="Back to field" className="p-1">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--border-color)] bg-[var(--bg-secondary)] p-3">
+        <Link href="/field" aria-label="Back to field" className="flex min-h-11 min-w-11 items-center justify-center rounded-md">
           <ArrowLeft className="w-5 h-5" />
         </Link>
-        <div className="flex-1 min-w-0">
+        <div className="min-w-0 flex-1">
           <p className="text-xs uppercase tracking-wider text-[var(--text-muted)]">Set out</p>
           <p className="text-sm font-semibold truncate">
             {currentDefinition?.name ?? 'No definition'}
           </p>
           {currentDefinition?.crs && <p className="text-[10px] text-[var(--text-muted)]">CRS {currentDefinition.crs}{currentDefinition.metadata?.source === 'project_drainage' ? ' · Drainage' : ''}</p>}
         </div>
-        <span className="text-[10px] font-mono text-[var(--text-muted)]">
+        <span className="shrink-0 text-[10px] font-mono text-[var(--text-muted)]">
           {points.length
             ? `${recordedCount}/${points.length} recorded`
             : '—'}
         </span>
         {pendingShots > 0 && (
-          <span className="text-[10px] font-mono text-amber-400" role="status">
+          <span className="basis-full break-words text-[10px] font-mono text-amber-400 sm:basis-auto" role="status">
             {pendingShots} shot{pendingShots === 1 ? '' : 's'} only on this device
             {rejectedShots > 0 ? ` · ${rejectedShots} need review` : ''}
           </span>
-        )}
-        {queueState === 'unavailable' && (
-          <span className="text-[10px] font-mono text-red-300" role="status">Local queue unavailable</span>
         )}
       </header>
 
@@ -537,25 +534,28 @@ function PointSetOutCollector() {
 
       {definitionId && points.length > 0 && Number.isInteger(points[0].revision) && points[0].revision > 0 && (
         <div className="mx-3 mt-3 text-xs text-[var(--text-muted)]">
-          <a href={`/api/project/${encodeURIComponent(projectId)}/setout/export?definitionId=${encodeURIComponent(definitionId)}&revision=${points[0].revision}`}
-            className="inline-flex min-h-[44px] items-center rounded border border-[var(--border-color)] px-3 text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]">
-            Download saved set-out shot history (CSV)
-          </a>
-          <a href={`/api/project/${encodeURIComponent(projectId)}/setout/export?definitionId=${encodeURIComponent(definitionId)}&revision=${points[0].revision}&format=html`}
-            className="ml-2 inline-flex min-h-[44px] items-center rounded border border-[var(--border-color)] px-3 text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]">
-            Download printable draft cut sheet
-          </a>
-          <a href={`/api/project/${encodeURIComponent(projectId)}/setout/export?definitionId=${encodeURIComponent(definitionId)}&revision=${points[0].revision}&format=pdf`}
-            className="ml-2 inline-flex min-h-[44px] items-center rounded border border-[var(--border-color)] px-3 text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]">
-            Download draft cut sheet (PDF)
-          </a>
+          <div className="flex flex-wrap gap-2">
+            <a href={`/api/project/${encodeURIComponent(projectId)}/setout/export?definitionId=${encodeURIComponent(definitionId)}&revision=${points[0].revision}`}
+              className="inline-flex min-h-11 items-center rounded border border-[var(--border-color)] px-3 text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]">
+              Download saved set-out shot history (CSV)
+            </a>
+            <a href={`/api/project/${encodeURIComponent(projectId)}/setout/export?definitionId=${encodeURIComponent(definitionId)}&revision=${points[0].revision}&format=html`}
+              className="inline-flex min-h-11 items-center rounded border border-[var(--border-color)] px-3 text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]">
+              Download printable draft cut sheet
+            </a>
+            <a href={`/api/project/${encodeURIComponent(projectId)}/setout/export?definitionId=${encodeURIComponent(definitionId)}&revision=${points[0].revision}&format=pdf`}
+              className="inline-flex min-h-11 items-center rounded border border-[var(--border-color)] px-3 text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]">
+              Download draft cut sheet (PDF)
+            </a>
+          </div>
           <p className="mt-1">Includes saved re-stakes for this revision and recorded criteria. Device-only shots are excluded. Recorded status is historical; review capture evidence before acceptance. Download the paginated draft PDF or open the printable HTML.</p>
         </div>
       )}
 
       {queueState === 'unavailable' && (
         <section role="alert" className="m-3 rounded-xl border border-red-700 bg-red-950/40 p-3 text-sm text-red-100">
-          METARDU could not read this device’s local set-out queue. The pending shot count is unknown; do not clear browser data or uninstall the app until the queue is readable again.
+          <p className="font-semibold">Local queue unavailable</p>
+          <p className="mt-1">METARDU could not read this device’s local set-out queue. The pending shot count is unknown; do not clear browser data or uninstall the app until the queue is readable again.</p>
         </section>
       )}
 
@@ -658,7 +658,7 @@ function PointSetOutCollector() {
           </p>
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto p-3 space-y-3">
+        <div className="min-h-0 flex-1 overflow-y-auto p-3 space-y-3">
           <section className="p-3 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-color)]">
             <div className="flex items-center justify-between">
               <p className="text-xs uppercase tracking-wider text-[var(--text-muted)]">
@@ -668,7 +668,7 @@ function PointSetOutCollector() {
                 {index + 1} / {points.length}
               </span>
             </div>
-            <div className="mt-2 font-mono text-xl">
+            <div className="mt-2 break-all font-mono text-lg sm:text-xl">
               <div>E {String(target.easting)}</div>
               <div>N {String(target.northing)}</div>
               <div>{target.design_rl != null ? `RL ${String(target.design_rl)}` : 'RL not designed'}</div>
@@ -728,7 +728,7 @@ function PointSetOutCollector() {
                 onClick={() => selectTarget(i)}
                   title={status ? `${p.label} · ${status}` : `${p.label} · not recorded`}
                   aria-label={status ? `${p.label}, latest result ${status}` : `${p.label}, not recorded`}
-                  className={`h-11 rounded-lg text-[11px] font-mono border ${
+                  className={`h-11 min-w-0 truncate rounded-lg px-1 text-[11px] font-mono border ${
                     i === index
                       ? `border-[var(--accent)] bg-[var(--bg-tertiary)] ${statusText}`
                       : status
@@ -826,19 +826,19 @@ function PointSetOutCollector() {
                     : 'bg-amber-500/10 border-amber-500/40 text-amber-400'
               }`}
             >
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2">
-                  <Ruler className="w-4 h-4" />
-                  {verdict.message}
+              <div className="flex items-start justify-between gap-2">
+                <span className="flex min-w-0 items-start gap-2">
+                  <Ruler className="mt-0.5 w-4 h-4 shrink-0" />
+                  <span className="min-w-0 break-words">{verdict.message}</span>
                 </span>
-                <span className="font-mono text-xs">
+                <span className="shrink-0 font-mono text-xs">
                   {verdict.result === 'PASS' ? 'ON TARGET' : verdict.result}
                 </span>
               </div>
                   <div className="grid grid-cols-3 gap-2 mt-2 font-mono text-xs">
-                    <div>dE {verdict.dE >= 0 ? '+' : ''}{(verdict.dE * 1000).toFixed(0)} mm</div>
-                    <div>dN {verdict.dN >= 0 ? '+' : ''}{(verdict.dN * 1000).toFixed(0)} mm</div>
-                <div>
+                    <div className="min-w-0 break-words">dE {verdict.dE >= 0 ? '+' : ''}{(verdict.dE * 1000).toFixed(0)} mm</div>
+                    <div className="min-w-0 break-words">dN {verdict.dN >= 0 ? '+' : ''}{(verdict.dN * 1000).toFixed(0)} mm</div>
+                <div className="min-w-0 break-words">
                   dZ{' '}
                       {verdict.dZ == null ? '—' : `${verdict.dZ >= 0 ? '+' : ''}${(verdict.dZ * 1000).toFixed(0)} mm`}
                     </div>
@@ -849,9 +849,9 @@ function PointSetOutCollector() {
                       Add these signed corrections to the observed coordinates. E/N follow the project CRS grid axes; they are not compass directions.
                     </p>
                     <div className="grid grid-cols-3 gap-2 mt-2 font-mono text-xs">
-                      <div>ΔE {verdict.moveE >= 0 ? '+' : ''}{(verdict.moveE * 1000).toFixed(0)} mm</div>
-                      <div>ΔN {verdict.moveN >= 0 ? '+' : ''}{(verdict.moveN * 1000).toFixed(0)} mm</div>
-                      <div>ΔRL {verdict.moveZ == null ? '—' : `${verdict.moveZ >= 0 ? '+' : ''}${(verdict.moveZ * 1000).toFixed(0)} mm`}</div>
+                      <div className="min-w-0 break-words">ΔE {verdict.moveE >= 0 ? '+' : ''}{(verdict.moveE * 1000).toFixed(0)} mm</div>
+                      <div className="min-w-0 break-words">ΔN {verdict.moveN >= 0 ? '+' : ''}{(verdict.moveN * 1000).toFixed(0)} mm</div>
+                      <div className="min-w-0 break-words">ΔRL {verdict.moveZ == null ? '—' : `${verdict.moveZ >= 0 ? '+' : ''}${(verdict.moveZ * 1000).toFixed(0)} mm`}</div>
                     </div>
                   </div>
                 </section>
@@ -866,27 +866,27 @@ function PointSetOutCollector() {
         </div>
       )}
 
-      <footer className="sticky bottom-0 p-3 bg-[var(--bg-secondary)] border-t border-[var(--border-color)] flex gap-2">
+      <footer className="sticky bottom-0 z-10 flex gap-2 border-t border-[var(--border-color)] bg-[var(--bg-secondary)] p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
         <button
           onClick={() => selectTarget(index - 1)}
           disabled={saving}
-          className="px-4 py-4 rounded-lg border border-[var(--border-color)] text-sm"
+          className="min-h-12 shrink-0 rounded-lg border border-[var(--border-color)] px-3 py-3 text-sm sm:px-4"
         >
           Back
         </button>
         <button
           onClick={() => void recordShot()}
           disabled={saving || !verdict || verdict.result === 'INFO' || (usingOfflinePlan && !offlinePlanConfirmed)}
-          className="flex-1 py-4 rounded-lg bg-emerald-600 text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40"
+          className="flex min-h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-2 py-3 text-xs font-bold text-white disabled:opacity-40 sm:text-sm"
         >
-          <Check className="w-4 h-4" />
-          {saving ? 'Recording…' : verdict?.result === 'INFO' ? 'Improve fix / complete required reading' : 'Record field observation'}
+          <Check className="w-4 h-4 shrink-0" />
+          <span className="min-w-0 text-balance">{saving ? 'Recording…' : verdict?.result === 'INFO' ? 'Improve fix / complete required reading' : 'Record field observation'}</span>
         </button>
         <button
           onClick={() => selectTarget(index + 1)}
           disabled={saving}
           aria-label="Next point"
-          className="px-4 py-4 rounded-lg border border-[var(--border-color)]"
+          className="min-h-12 min-w-12 shrink-0 rounded-lg border border-[var(--border-color)] px-3 py-3 sm:px-4"
         >
           <ChevronRight className="w-4 h-4" />
         </button>

@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSession } from 'next-auth/react'
 import Link from 'next/link'
-import { Wifi, WifiOff, CloudUpload, CheckCircle, AlertTriangle, Image as ImageIcon } from 'lucide-react';
+import { Wifi, WifiOff, CloudUpload, CheckCircle, Image as ImageIcon } from 'lucide-react';
 import { offlineStorage, type FieldObservation } from '@/lib/mobile/offlineStorage'
 import { syncService } from '@/lib/mobile/syncService'
 import { prepareCapturedPhotoData } from '@/lib/mobile/capturedPhotoData'
@@ -120,6 +120,7 @@ function OwnedFieldBookMobile({ projectId, ownerId }: { projectId: string; owner
 
     await offlineStorage.saveFieldObservationWithPhotos(newObs, photoData)
     setShowAddModal(false);
+    setSyncResult(null)
     setSyncMessage('Saved on this device. Server delivery is pending.')
     try {
       if (online) await syncService.syncPending()
@@ -131,11 +132,21 @@ function OwnedFieldBookMobile({ projectId, ownerId }: { projectId: string; owner
   };
 
   const unsyncedCount = pendingCount;
+  // One status line, most recent outcome first: banners must not stack into a wall of text.
+  const statusSummary = syncMessage
+    ? `${syncMessage}${syncResult ? ` · ${syncResult.synced} delivered, ${syncResult.failed} retained.` : ''}`
+    : syncResult
+      ? syncResult.failed === 0
+        ? `Delivery complete: ${syncResult.synced} field item${syncResult.synced === 1 ? '' : 's'} sent.`
+        : `${syncResult.synced} field item${syncResult.synced === 1 ? '' : 's'} sent; ${syncResult.failed} retained on this device for retry.`
+      : unsyncedCount > 0
+        ? `${unsyncedCount} reading${unsyncedCount === 1 ? '' : 's'} saved on this device await delivery. Manual Sync retries up to 20 at a time.`
+        : null;
 
   return (
-    <div className="flex flex-col h-screen bg-gray-50">
-      {syncMessage && <p role="status" className="px-4 py-2 text-sm text-gray-700">{syncMessage}</p>}
-      <div className="sticky top-0 z-10 flex items-center justify-between px-4 py-3 bg-white border-b shadow-sm">
+    <div className="flex h-[100dvh] flex-col bg-gray-50">
+      {statusSummary && <p role="status" className="shrink-0 px-4 py-2 text-sm text-gray-700">{statusSummary}</p>}
+      <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b bg-white px-4 py-3 shadow-sm">
         <div className="flex items-center gap-2">
           {online ? (
             <>
@@ -161,7 +172,7 @@ function OwnedFieldBookMobile({ projectId, ownerId }: { projectId: string; owner
             onClick={handleSync}
             disabled={!online || syncing || unsyncedCount === 0}
             className={[
-              'flex items-center gap-2 px-4 py-2 rounded-lg font-medium text-sm transition-colors',
+              'flex min-h-11 items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors',
               online && !syncing && unsyncedCount > 0
                 ? 'bg-blue-600 text-white hover:bg-blue-700'
                 : 'bg-gray-200 text-gray-400 cursor-not-allowed',
@@ -182,27 +193,7 @@ function OwnedFieldBookMobile({ projectId, ownerId }: { projectId: string; owner
         </div>
       </div>
 
-      {unsyncedCount>0&&<p className="px-4 py-2 text-xs text-gray-600">Manual Sync sends pending readings and retries up to 20 held records. Review their original sources before retrying; server retry delays still apply.</p>}
-      {syncResult && (
-        <div className={[
-          'flex items-center gap-2 px-4 py-2 text-sm',
-          syncResult.failed === 0 ? 'bg-green-50 text-green-700' : 'bg-yellow-50 text-yellow-700',
-        ].join(' ')}>
-          {syncResult.failed === 0 ? (
-            <>
-              <CheckCircle className="w-4 h-4" />
-              Synced {syncResult.synced} field items
-            </>
-          ) : (
-            <>
-              <AlertTriangle className="w-4 h-4" />
-              Synced {syncResult.synced} field items, failed {syncResult.failed}
-            </>
-          )}
-        </div>
-      )}
-
-      <div className="flex-1 overflow-auto p-4">
+      <div className="min-h-0 flex-1 overflow-auto p-4">
         {projectId && <div className="mb-4"><LegacyDeviceRecovery actorId={ownerId} projectId={projectId} onRefresh={loadObservations} /></div>}
         {observations.length === 0 ? (
           <div className="flex flex-col items-center justify-center h-full text-gray-500">
@@ -223,10 +214,10 @@ function OwnedFieldBookMobile({ projectId, ownerId }: { projectId: string; owner
         )}
       </div>
 
-      <div className="sticky bottom-0 p-4 bg-white border-t">
+      <div className="sticky bottom-0 border-t bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
         <button
           onClick={() => setShowAddModal(true)}
-          className="w-full py-4 bg-blue-600 text-white rounded-lg font-semibold text-lg flex items-center justify-center gap-2 active:bg-blue-700"
+          className="flex w-full min-h-14 items-center justify-center gap-2 rounded-lg bg-blue-600 py-4 text-lg font-semibold text-white active:bg-blue-700"
         >
           <span className="text-2xl">+</span>
           Add Observation

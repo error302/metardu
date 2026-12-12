@@ -39,10 +39,15 @@ export interface DMS {
 
 export type SurveyResult<T> = 
   | { ok: true; value: T }
-  | { ok: false; error: string };
+  | { ok: false; error: string; code?: string };
 
 export interface DistanceBearingResult {
   distance: number;
+  /**
+   * WCB 0-360° clockwise from North, or `NaN` when the two points are
+   * coincident (the direction is indeterminate). Check `indeterminate`
+   * before using the bearing; never interpret `NaN` as 0°.
+   */
   bearing: number;
   bearingDMS: string;
   backBearing: number;
@@ -50,6 +55,8 @@ export interface DistanceBearingResult {
   quadrant: string;
   deltaE: number;
   deltaN: number;
+  /** True when the points coincide, so bearing/backBearing are indeterminate. */
+  indeterminate: boolean;
 }
 
 export interface TraverseLeg {
@@ -79,6 +86,11 @@ export interface TraverseResult {
   isClosed: boolean;
   surveyType?: SurveyTypeKey;
   passesQA?: boolean;
+  /**
+   * Explicit closure verdict. 'not_evaluated' when there is no traverse
+   * geometry to close; never treat an absent verdict as a pass.
+   */
+  closureStatus?: 'acceptable' | 'excessive' | 'not_evaluated';
 }
 
 export interface LevelingReading {
@@ -94,10 +106,17 @@ export interface LevelingReading {
 
 export interface LevelingResult {
   readings: LevelingReading[];
+  /**
+   * Closing misclosure in metres. Only meaningful when `closingRLProvided`
+   * is true (or `closureStatus` is not 'not_evaluated'); it is 0 otherwise
+   * for backward compatibility and must not be read as a perfect closure.
+   */
   misclosure: number;
   arithmeticCheck: boolean;
   allowableMisclosure?: number;
   isAcceptable: boolean;
+  /** Explicit closure verdict; 'not_evaluated' when a closing RL or run length is absent. */
+  closureStatus: 'acceptable' | 'excessive' | 'not_evaluated';
   /** True only when a known closing benchmark was supplied to the computation. */
   closingRLProvided: boolean;
   method: 'rise_and_fall' | 'height_of_collimation';

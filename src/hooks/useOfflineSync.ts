@@ -56,7 +56,7 @@ type SyncStatus = SyncState['status'];
 
 // ─── Hook ────────────────────────────────────────────────────────────────
 
-export function useOfflineSync(): UseOfflineSyncReturn {
+export function useOfflineSync(ownerId?: string): UseOfflineSyncReturn {
   const [state, setState] = useState<SyncState>(() => {
     if (typeof window !== 'undefined') {
       return getSyncManager().getState();
@@ -112,9 +112,9 @@ export function useOfflineSync(): UseOfflineSyncReturn {
 
   const deleteObservation = useCallback(
     async (id: string) => {
-      return managerRef.current.deleteObservation(id);
+      return managerRef.current.deleteObservation(id, ownerId);
     },
-    []
+    [ownerId]
   );
 
   const getObservations = useCallback(

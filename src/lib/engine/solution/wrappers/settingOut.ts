@@ -69,6 +69,9 @@ export function bearingDistanceSolved(input: { stationE: number; stationN: numbe
   solution: Solution
 } {
   const r = distanceBearing({ easting: input.stationE, northing: input.stationN }, { easting: input.targetE, northing: input.targetN })
+  if (r.indeterminate) {
+    throw new Error('Bearing is undefined because the station and target coincide.')
+  }
   const check = Math.abs(r.distance * r.distance - (r.deltaE * r.deltaE + r.deltaN * r.deltaN))
 
   const moveEW = `${r.deltaE >= 0 ? 'E' : 'W'} ${Math.abs(r.deltaE).toFixed(2)} m`

@@ -2,6 +2,7 @@ import JSZip from 'jszip';
 import db from '@/lib/db';
 import { logger } from '@/lib/logger';
 import { computeDeedPlanGeometry } from './deedPlanGeometry';
+import { buildBeaconCoordinatesCsv } from './beaconCoordinateCsv';
 import { downloadFile, downloadFileBounded } from '@/lib/storage';
 import { requireSubmissionAdmission } from '@/lib/submission/submissionAdmission';
 import { fetchSurveyorProfile } from '@/lib/survey/fetchSurveyorProfile';
@@ -191,13 +192,7 @@ export async function generateFullPackage(
   try {
     const preAdjusted = await computeDeedPlanGeometry(projectId);
     if (preAdjusted?.stations && preAdjusted.stations.length > 0) {
-      const csvLines = [
-        'Beacon_ID,Easting,Northing,Elevation,Beacon_Type,Status',
-        ...preAdjusted.stations.map((st) =>
-          `"${st.station.replace(/"/g, '""')}",${st.easting.toFixed(3)},${st.northing.toFixed(3)},${typeof st.elevation === 'number' && Number.isFinite(st.elevation) ? st.elevation.toFixed(3) : ''},"${(st.monument || '').replace(/"/g, '""')}","${(st.markStatus || '').replace(/"/g, '""')}"`
-        ),
-      ];
-      const csvData = Buffer.from(csvLines.join('\r\n'));
+      const csvData = Buffer.from(buildBeaconCoordinatesCsv(preAdjusted.stations));
       folder.file('06_Beacon_Coordinates.csv', csvData);
       includedFiles.push('06_Beacon_Coordinates.csv');
       packageFiles.push(hashPackageFile('06_Beacon_Coordinates.csv', csvData));

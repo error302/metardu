@@ -1,5 +1,6 @@
 import { createHash } from 'crypto'
 import { jsPDF } from 'jspdf'
+import { csvTextCell } from '@/lib/export/csvSafety'
 import type { ResolvedLogo, WatermarkStrategy } from '@/lib/documents/resolve-logo'
 
 export interface ClientPackageFile {
@@ -82,7 +83,7 @@ export function safePackagePhotoName(input: string | null | undefined, used: Set
 }
 
 function csvCell(value: string | null | undefined): string {
-  return `"${(value ?? '').replace(/"/g, '""')}"`
+  return csvTextCell(value)
 }
 
 export function buildPhotoIndexCsv(photos: ClientPackagePhoto[]): string {

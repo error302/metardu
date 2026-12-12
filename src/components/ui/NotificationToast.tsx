@@ -141,7 +141,7 @@ function Toast({
       className={cn(
         // Base
         'relative flex items-start gap-3 rounded-xl border shadow-xl backdrop-blur-md overflow-hidden',
-        'w-[360px] max-w-[calc(100vw-2rem)]',
+        'w-full sm:w-[360px] sm:max-w-[calc(100vw-2rem)]',
         'bg-[#14141e]/95',
 
         // Animations
@@ -202,7 +202,7 @@ function Toast({
         <button
           onClick={handleClose}
           className={cn(
-            'flex-shrink-0 p-1 rounded-lg',
+            'flex-shrink-0 grid h-11 w-11 -mr-2 -my-1 place-items-center rounded-lg',
             'text-white/30 hover:text-white/70',
             'hover:bg-white/[0.06]',
             'transition-colors duration-150',
@@ -233,7 +233,18 @@ export function NotificationToast() {
   return (
     <div
       aria-label="Notifications"
-      className="fixed top-4 right-4 z-50 flex flex-col gap-2.5 pointer-events-none"
+      aria-live="polite"
+      aria-relevant="additions"
+      className={cn(
+        // Sits below the sticky app bar and clear of the notch on phones, and
+        // stays below dialogs/sheets (z-50+) so it can never cover a modal's
+        // close button or a primary action.
+        'pointer-events-none fixed z-40 flex flex-col gap-2.5',
+        'left-3 right-3 top-[calc(env(safe-area-inset-top,0px)+4.5rem)]',
+        'sm:left-auto sm:right-4 sm:w-[360px]',
+        // Never let a burst of toasts swallow the viewport on small screens.
+        'max-h-[min(60dvh,32rem)] overflow-y-auto overscroll-contain',
+      )}
     >
       {visible.map((n) => (
         <div key={n.id} className="pointer-events-auto">

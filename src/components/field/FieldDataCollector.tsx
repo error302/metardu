@@ -44,7 +44,7 @@ import { buildRoadFieldStations, formatRoadChainage, parseRoadFieldPlan, resolve
 import { appendFieldCorrectionAge, appendFieldCorrectionToken, appendFieldPointCode, appendFieldPointId, appendFieldQualityToken, nextFieldPointNumber } from '@/lib/field/pointIds'
 import { assessFieldFix, verdictToken } from '@/lib/field/fixVerdict'
 import { getCorrectionSnapshot } from '@/lib/gnss/correctionSession'
-import { useInstrumentStore, selectIsConnected } from '@/stores/instrumentStore'
+import { useInstrumentStore } from '@/stores/instrumentStore'
 import { FixVerdictBadge } from './FixVerdictBadge'
 import { apiGet } from '@/lib/api/client'
 import { fieldProjectsSchema } from '@/lib/field/projectContext'
@@ -71,10 +71,10 @@ export function FieldDataCollector({
   surveyType = 'cadastral',
   roadSurvey = false,
 }: FieldDataCollectorProps) {
-  const sessionState = useFieldSessionState(projectId, surveyType)
-  const session = useFieldSession(projectId, surveyType)
   const { data: authSession } = useSession()
   const actorId = authSession?.user?.id
+  const sessionState = useFieldSessionState(projectId, surveyType, actorId)
+  const session = useFieldSession(projectId, surveyType, actorId)
 
   const [showSetup, setShowSetup] = useState(!sessionState.setup)
   const [activePanel, setActivePanel] = useState<Panel>('measure')
@@ -123,7 +123,6 @@ export function FieldDataCollector({
   // Say whether this fix is good enough before the point is stored, not later
   // in the office: the crew cannot re-walk a boundary from memory.
   const latestReading = useInstrumentStore(state => state.latestPoint)
-  const isConnected = useInstrumentStore(selectIsConnected)
   // The badge reads the correction snapshot too, so a stale app-managed
   // correction stream shows the downgraded verdict before the crew shoots.
   const fixAssessment = useMemo(
@@ -496,7 +495,7 @@ export function FieldDataCollector({
             </button>
             <button
               type="button"
-              onClick={() => { setMeasurementSource('gnss'); setShowSetup(false) }}
+              onClick={() => { setMeasurementSource('gnss'); setShowSetup(!sessionState.setup) }}
               className="flex min-h-14 items-center gap-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] px-4 py-3 text-left transition-colors hover:border-[var(--accent)]"
             >
               <Satellite className="h-5 w-5 shrink-0 text-[var(--accent)]" aria-hidden />
@@ -507,7 +506,7 @@ export function FieldDataCollector({
             </button>
             <button
               type="button"
-              onClick={() => { setMeasurementSource('manual'); setShowSetup(false) }}
+              onClick={() => { setMeasurementSource('manual'); setShowSetup(!sessionState.setup) }}
               className="flex min-h-14 items-center gap-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] px-4 py-3 text-left transition-colors hover:border-[var(--accent)]"
             >
               <Keyboard className="h-5 w-5 shrink-0 text-[var(--accent)]" aria-hidden />
@@ -608,12 +607,14 @@ export function FieldDataCollector({
       <div className={`flex items-center gap-2 px-4 py-2 border-b ${isSunlightMode ? 'bg-yellow-300 text-black border-black border-b-2 font-black' : 'bg-[var(--bg-secondary)] border-[var(--border-color)]'}`}>
         <div className="min-w-0 flex-1">
           {projectName && <p className="truncate text-sm font-semibold" title={projectName}>{projectName}</p>}
-          <span className={`text-sm font-mono font-bold ${isSunlightMode ? 'text-black underline' : 'text-[var(--accent)]'}`}>
-            {sessionState.setup?.stationName}
-          </span>
-          <span className="ml-2 hidden text-xs opacity-70 sm:inline">
-            IH: {sessionState.setup?.instrumentHeight}m | TH: {sessionState.setup?.targetHeight}m
-          </span>
+          <p className="truncate">
+            <span className={`font-mono text-sm font-bold ${isSunlightMode ? 'text-black underline' : 'text-[var(--accent)]'}`}>
+              {sessionState.setup?.stationName}
+            </span>
+            <span className="ml-2 hidden text-xs opacity-70 sm:inline">
+              IH: {sessionState.setup?.instrumentHeight}m | TH: {sessionState.setup?.targetHeight}m
+            </span>
+          </p>
         </div>
 
         <button
@@ -645,6 +646,7 @@ export function FieldDataCollector({
           poleHeight={gnssPoleHeight}
           onPoleHeightChange={setGnssPoleHeight}
           onConnect={() => setShowInstrumentPanel(true)}
+          onSetup={() => setShowSetup(true)}
           onChangeSource={() => setMeasurementSource(null)}
         />
       )}
@@ -656,6 +658,13 @@ export function FieldDataCollector({
             {projectName && <p className="truncate text-sm font-semibold" title={projectName}>{projectName}</p>}
             <span className="text-sm text-[var(--text-secondary)]">Manual entry — keyed coordinates, no instrument</span>
           </div>
+          <button
+            type="button"
+            onClick={() => setShowSetup(true)}
+            className="min-h-11 shrink-0 px-2 text-xs font-semibold text-[var(--text-secondary)]"
+          >
+            Setup
+          </button>
           <button
             type="button"
             onClick={() => setMeasurementSource(null)}
@@ -815,13 +824,27 @@ export function FieldDataCollector({
                 <button type="button" onClick={() => void loadMeasurements()} className="ml-2 font-semibold underline underline-offset-2">Retry</button>
               </div>
             )}
-            {instrumentImportStatus && <p role="status" aria-live="polite" className="mb-3 max-w-md text-center text-sm text-[var(--text-secondary)]">{instrumentImportStatus}</p>}
-            {!roadSurvey && <FixVerdictBadge assessment={fixAssessment} sunlightMode={isSunlightMode} />}
-            {!isConnected && !roadSurvey && (
-              <div role="status" className="mb-4 w-full max-w-md rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] p-3 text-sm text-[var(--text-secondary)]">
-                No instrument connected. Connect one from the panel below, switch to the Leveling or Traverse workflow for keyed readings, or record points with manual entry.
+            {instrumentImportStatus && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mb-3 flex w-full max-w-md items-start justify-center gap-1 text-center text-sm text-[var(--text-secondary)]"
+              >
+                <p className="min-w-0 flex-1 py-1">{instrumentImportStatus}</p>
+                <button
+                  type="button"
+                  onClick={() => setInstrumentImportStatus(null)}
+                  aria-label="Dismiss import status"
+                  className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  <X className="h-4 w-4" aria-hidden />
+                </button>
               </div>
             )}
+            {!roadSurvey && (measurementSource === 'gnss' || (measurementSource === 'total-station' && latestReading)) && (
+              <FixVerdictBadge assessment={fixAssessment} sunlightMode={isSunlightMode} />
+            )}
+            {measurementSource !== 'manual' && (
             <FieldMeasureButton
               onCapture={(pointId) => handleCapture(
                 pointId,
@@ -839,6 +862,7 @@ export function FieldDataCollector({
               nextPointNumber={nextPointNumber}
               featureCode={activeFeatureCode}
             />
+            )}
 
             {/* Feature coding for non-road survey profiles. The code decides the
                 CAD layer, so it is picked from the same table field-to-finish
@@ -856,7 +880,7 @@ export function FieldDataCollector({
             )}
 
             {/* Instrument Connection CTA */}
-            {!showInstrumentPanel && (
+            {measurementSource !== 'manual' && !showInstrumentPanel && (
               <InstrumentPanelToggle onShow={() => setShowInstrumentPanel(true)} />
             )}
 
@@ -984,13 +1008,13 @@ function InstrumentConnectionModal({
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center">
       <div className="bg-[var(--bg-primary)] w-full sm:max-w-2xl sm:rounded-xl rounded-t-xl max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between p-4 border-b border-[var(--border-color)]">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--border-color)] bg-[var(--bg-primary)] p-4">
           <h3 className="font-semibold text-[var(--text-primary)]">Connect Instrument</h3>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close connection panel"
-            className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            className="flex min-h-11 min-w-11 items-center justify-center rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           >
             <X className="w-5 h-5" aria-hidden />
           </button>
@@ -1010,11 +1034,13 @@ function GnssSessionBar({
   poleHeight,
   onPoleHeightChange,
   onConnect,
+  onSetup,
   onChangeSource,
 }: {
   poleHeight: string
   onPoleHeightChange: (value: string) => void
   onConnect: () => void
+  onSetup: () => void
   onChangeSource: () => void
 }) {
   const { status, device, instrumentInfo, latestPoint } = useInstrumentStore()
@@ -1039,6 +1065,13 @@ function GnssSessionBar({
             Connect receiver
           </button>
         )}
+        <button
+          type="button"
+          onClick={onSetup}
+          className="min-h-11 shrink-0 px-2 text-xs font-semibold text-[var(--text-secondary)]"
+        >
+          Setup
+        </button>
         <button
           type="button"
           onClick={onChangeSource}
@@ -1102,7 +1135,7 @@ function NavButton({
       onClick={onClick}
       disabled={disabled}
       aria-current={active ? 'page' : undefined}
-      className={`flex-1 flex flex-col items-center gap-0.5 py-2 transition-colors disabled:opacity-30 ${
+      className={`flex min-h-11 flex-1 flex-col items-center justify-center gap-0.5 px-1 py-2 transition-colors disabled:opacity-30 ${
         active
           ? 'text-[var(--accent)]'
           : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)]'
@@ -1116,7 +1149,7 @@ function NavButton({
           </span>
         )}
       </div>
-      <span className="text-[10px] font-medium">{label}</span>
+      <span className="max-w-full truncate text-[10px] font-medium">{label}</span>
     </button>
   )
 }
@@ -1125,7 +1158,7 @@ function InstrumentPanelToggle({ onShow }: { onShow: () => void }) {
   return (
     <button
       onClick={onShow}
-      className="mt-6 flex items-center gap-2 px-4 py-2 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-sm text-[var(--text-secondary)] hover:text-[var(--accent)] hover:border-[color-mix(in_srgb,var(--accent)_30%,transparent)]"
+      className="mt-6 flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] px-4 py-2 text-sm text-[var(--text-secondary)] hover:border-[color-mix(in_srgb,var(--accent)_30%,transparent)] hover:text-[var(--accent)]"
     >
       <Settings className="w-4 h-4" /> Connect Instrument
       <ChevronRight className="w-4 h-4" />
@@ -1187,7 +1220,7 @@ function StakeoutPanel({
         <h3 className="font-semibold text-[var(--text-primary)] flex items-center gap-2">
           <Target className="w-5 h-5 text-[var(--accent)]" /> Voice-Guided Stakeout
         </h3>
-        <button onClick={onClose} className="p-1 text-[var(--text-muted)] hover:text-[var(--error)]" aria-label="Close stakeout">
+        <button onClick={onClose} className="flex min-h-11 min-w-11 items-center justify-center rounded-md text-[var(--text-muted)] hover:text-[var(--error)]" aria-label="Close stakeout">
           <X className="w-5 h-5" />
         </button>
       </div>
@@ -1195,9 +1228,9 @@ function StakeoutPanel({
       <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-lg p-4 space-y-2">
         <div className="text-xs text-[var(--text-muted)] uppercase tracking-wider">Target Beacon Coordinates</div>
         <div className="grid grid-cols-3 gap-2 font-mono text-sm">
-          <div><span className="text-[var(--text-muted)] text-xs">E:</span> {target.e.toFixed(3)}</div>
-          <div><span className="text-[var(--text-muted)] text-xs">N:</span> {target.n.toFixed(3)}</div>
-          <div><span className="text-[var(--text-muted)] text-xs">Z:</span> {target.z.toFixed(3)}</div>
+          <div className="min-w-0 break-all"><span className="text-[var(--text-muted)] text-xs">E:</span> {target.e.toFixed(3)}</div>
+          <div className="min-w-0 break-all"><span className="text-[var(--text-muted)] text-xs">N:</span> {target.n.toFixed(3)}</div>
+          <div className="min-w-0 break-all"><span className="text-[var(--text-muted)] text-xs">Z:</span> {target.z.toFixed(3)}</div>
         </div>
       </div>
 
@@ -1207,7 +1240,7 @@ function StakeoutPanel({
           <div className="text-xs text-[var(--text-muted)] uppercase tracking-wider">Current Rover Position</div>
           <button
             onClick={() => setVoiceEnabled(!voiceEnabled)}
-            className={`text-xs px-2 py-1 rounded font-medium border ${
+            className={`min-h-11 rounded border px-2 py-1 text-xs font-medium ${
               voiceEnabled ? 'bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] text-[var(--accent)] border-[var(--accent)]' : 'bg-transparent text-[var(--text-muted)] border-[var(--border-color)]'
             }`}
           >
@@ -1254,7 +1287,7 @@ function StakeoutPanel({
 
         <button
           onClick={triggerVoiceGuidance}
-          className="w-full py-2 bg-[var(--accent)] text-[var(--bg-primary)] font-bold text-xs rounded hover:bg-[var(--accent-dim)] transition-colors flex items-center justify-center gap-2"
+          className="flex min-h-11 w-full items-center justify-center gap-2 rounded bg-[var(--accent)] py-2 text-xs font-bold text-[var(--bg-primary)] transition-colors hover:bg-[var(--accent-dim)]"
         >
           <Volume2 className="h-4 w-4" aria-hidden="true" /><span>Speak Navigation Guidance</span>
         </button>
@@ -1291,9 +1324,9 @@ function SyncPanel({
             {sessionState.isOnline ? 'Online' : 'Offline'}
           </span>
         </div>
-        <div className="flex justify-between">
+        <div className="flex justify-between gap-2">
           <span className="text-sm text-[var(--text-secondary)]">Pending</span>
-          <span className="text-sm font-mono text-[var(--text-primary)]">
+          <span className="break-words text-right font-mono text-sm text-[var(--text-primary)]">
             {sessionState.pendingSyncCount} measurement{sessionState.pendingSyncCount !== 1 ? 's' : ''}
           </span>
         </div>
@@ -1316,7 +1349,7 @@ function SyncPanel({
       <button
         onClick={onSync}
         disabled={!sessionState.isOnline || sessionState.isSyncing || sessionState.pendingSyncCount === 0}
-        className="w-full px-4 py-3 bg-[var(--accent)] text-[var(--bg-primary)] rounded-lg font-semibold hover:bg-[var(--accent-dim)] disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+        className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 py-3 font-semibold text-[var(--bg-primary)] hover:bg-[var(--accent-dim)] disabled:cursor-not-allowed disabled:opacity-40"
       >
         <Cloud className="w-4 h-4" />
         {sessionState.isSyncing ? 'Syncing…' : `Sync ${sessionState.pendingSyncCount} Pending`}

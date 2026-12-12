@@ -712,7 +712,7 @@ export function MobileFieldbookShell({
       {/* Reject-with-reason dialog. The observation is never deleted. */}
       {rejectTarget && (
         <div className="fixed inset-0 z-[75] flex items-end bg-black/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Reject observation">
-          <div className="w-full rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4">
+          <div className="max-h-[90dvh] w-full overflow-y-auto overscroll-contain rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
             <h2 className="text-sm font-semibold text-[var(--text-primary)]">Reject this observation?</h2>
             <p className="mt-1 text-xs text-[var(--text-secondary)]">
               It stays in the book, struck through, is excluded from computation, and the rejection is recorded in the audit trail.
@@ -730,7 +730,7 @@ export function MobileFieldbookShell({
             <div className="mt-3 flex gap-2">
               <button
                 type="button"
-                className="flex-1 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-2.5 text-sm font-semibold text-amber-300"
+                className="min-h-11 flex-1 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-2.5 text-sm font-semibold text-amber-300"
                 onClick={() => {
                   const reason = rejectReason.trim()
                   if (!reason) { setRejectError('Enter the reason for rejecting this observation.'); return }
@@ -743,7 +743,7 @@ export function MobileFieldbookShell({
               </button>
               <button
                 type="button"
-                className="flex-1 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 py-2.5 text-sm font-semibold text-[var(--text-secondary)]"
+                className="min-h-11 flex-1 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 py-2.5 text-sm font-semibold text-[var(--text-secondary)]"
                 onClick={() => { setRejectTarget(null); setRejectReason(''); setRejectError('') }}
               >
                 Cancel

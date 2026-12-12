@@ -1,8 +1,26 @@
 import { extractEXIFGPS } from '@/lib/engineering/exifPhoto'
 import type { ParsedInput } from './types'
+import { inspectTiff, rasterRefusal } from './rasterFormats'
+
+/** Read at most the TIFF header and first IFD, never the whole raster. */
+const TIFF_HEADER_PROBE_BYTES = 1024 * 1024
 
 /** Extract GPS and camera metadata from JPEG EXIF without interpreting pixels. */
 export async function parseImageFile(file: File, base: ParsedInput): Promise<ParsedInput> {
+  // Content-based: a .tif that is really a GeoTIFF is refused for what it is,
+  // not accepted because of its extension.
+  let head = new Uint8Array(0)
+  try {
+    head = new Uint8Array(await file.slice(0, TIFF_HEADER_PROBE_BYTES).arrayBuffer())
+  } catch {
+    head = new Uint8Array(0)
+  }
+  const tiff = inspectTiff(head)
+  const refusal = rasterRefusal(tiff, file.name)
+  if (refusal) {
+    return { ...base, errors: [refusal], warnings: ['No image content was interpreted.'] }
+  }
+
   if (!/\.(jpe?g)$/i.test(file.name)) {
     return {
       ...base,

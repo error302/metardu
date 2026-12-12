@@ -43,6 +43,7 @@ export type CrsErrorCode =
   | 'CRS_DISPLAY_ONLY_FOR_SURVEY'
   | 'CRS_NOT_PROJECTED'
   | 'CRS_INVALID'
+  | 'CRS_GRID_UNAVAILABLE'
   | 'PRS_INCOMPLETE'
   | 'GEODESIC_NON_CONVERGENT'
 
@@ -57,6 +58,34 @@ export class CrsError extends Error {
 
 // ─── CRS metadata ───────────────────────────────────────────────────────────
 
+/** Linear units a CRS may be expressed in. */
+export type LinearUnit = 'metres' | 'international_feet' | 'us_survey_feet'
+
+/** Unit of a CRS coordinate: linear (projected) or angular (geographic). */
+export type CrsUnit = LinearUnit | 'degrees'
+
+/**
+ * Order in which coordinate pairs are presented for a CRS.
+ *
+ * This is the AUTHORITY axis order. METARDU's internal mathematics always uses
+ * (x, y) = (easting, northing) for a projected CRS and (lon, lat) for a
+ * geographic one; `toInternalPosition` / `fromInternalPosition` convert at the
+ * boundary. Axis order is metadata, never inferred from coordinate magnitude.
+ */
+export type AxisOrder = 'easting_northing' | 'northing_easting' | 'lon_lat' | 'lat_lon'
+
+/** A geodetic grid shift (e.g. OSTN15 for OSGB36) that a transform depends on. */
+export interface GridShiftRequirement {
+  /** Grid resource name, e.g. 'OSTN15' or 'OSTN15_NTv2_GEOGRAPHIC_GRID'. */
+  grid: string
+  /**
+   * Whether the grid data is actually available in this deployment. Omitted
+   * means "not available": a transform that needs it must be refused rather
+   * than silently falling back to a Helmert approximation.
+   */
+  available?: boolean
+}
+
 export interface CrsInfo {
   /** Canonical code, e.g. 'EPSG:21037'. */
   code: string
@@ -64,7 +93,9 @@ export interface CrsInfo {
   name: string
   /** Datum name, e.g. 'Arc 1960', 'WGS 84'. */
   datum: string
-  units: 'metres' | 'degrees'
+  units: CrsUnit
+  /** Authority axis order of coordinate pairs (see AxisOrder). */
+  axisOrder?: AxisOrder
   /** True for projected CRS, false for geographic. */
   projected: boolean
   /** UTM zone when applicable. */
@@ -72,6 +103,8 @@ export interface CrsInfo {
   hemisphere?: 'N' | 'S'
   /** Display-only CRS — may never be used for survey mathematics. */
   displayOnly?: boolean
+  /** Grid shift this CRS depends on; transforms must refuse if unavailable. */
+  gridShift?: GridShiftRequirement
   /** Professional caveats surfaced in the UI. */
   notes?: string
 }
@@ -121,6 +154,7 @@ function utmInfoFromCode(code: string): CrsInfo | null {
     name: `WGS 84 / UTM zone ${zone}${south ? 'S' : 'N'}`,
     datum: 'WGS 84',
     units: 'metres',
+    axisOrder: 'easting_northing',
     projected: true,
     zone,
     hemisphere: south ? 'S' : 'N',
@@ -129,7 +163,16 @@ function utmInfoFromCode(code: string): CrsInfo | null {
 
 // Built-ins registered eagerly: everything used by the platform today.
 addCrs(
-  { code: WGS84_CRS, name: 'WGS 84 (geographic 2D)', datum: 'WGS 84', units: 'degrees', projected: false },
+  {
+    code: WGS84_CRS,
+    name: 'WGS 84 (geographic 2D)',
+    datum: 'WGS 84',
+    units: 'degrees',
+    // EPSG presents geographic coordinates latitude-first. METARDU's internal
+    // pairs are (lon, lat); convert at the boundary with toInternalPosition().
+    axisOrder: 'lat_lon',
+    projected: false,
+  },
   DEF_4326,
 )
 addCrs(
@@ -138,6 +181,7 @@ addCrs(
     name: 'WGS 84 / Pseudo-Mercator (Web Mercator)',
     datum: 'WGS 84 (sphere)',
     units: 'metres',
+    axisOrder: 'easting_northing',
     projected: true,
     displayOnly: true,
     notes: 'DISPLAY ONLY. Distances and areas in EPSG:3857 are distorted by 1/cos(latitude) — up to 40% at high latitudes. Never use for survey mathematics.',
@@ -150,6 +194,7 @@ addCrs(
     name: 'Arc 1960 / UTM zone 36S',
     datum: 'Arc 1960',
     units: 'metres',
+    axisOrder: 'easting_northing',
     projected: true,
     zone: 36,
     hemisphere: 'S',
@@ -163,6 +208,7 @@ addCrs(
     name: 'Arc 1960 / UTM zone 37S',
     datum: 'Arc 1960',
     units: 'metres',
+    axisOrder: 'easting_northing',
     projected: true,
     zone: 37,
     hemisphere: 'S',
@@ -188,6 +234,88 @@ export function registerCrs(info: CrsInfo, def: string): void {
     )
   }
   addCrs(info, def)
+}
+
+// ─── Units and axis order ────────────────────────────────────────────────────
+
+/** Exact metres per linear unit. The US survey foot is 1200/3937 m. */
+const METRES_PER_LINEAR_UNIT: Record<LinearUnit, number> = {
+  metres: 1,
+  international_feet: 0.3048,
+  us_survey_feet: 1200 / 3937,
+}
+
+/** Convert a length in `unit` to metres. */
+export function linearUnitToMetres(value: number, unit: LinearUnit): number {
+  return value * METRES_PER_LINEAR_UNIT[unit]
+}
+
+/** Convert a length between two linear units without intermediate rounding. */
+export function convertLinearLength(value: number, from: LinearUnit, to: LinearUnit): number {
+  return (value * METRES_PER_LINEAR_UNIT[from]) / METRES_PER_LINEAR_UNIT[to]
+}
+
+function axisOrderOf(code: string): AxisOrder {
+  const info = resolveEpsg(code)
+  return info.axisOrder ?? (info.projected ? 'easting_northing' : 'lon_lat')
+}
+
+/**
+ * Convert an authority-ordered coordinate pair to METARDU's internal pair:
+ * (easting, northing) for a projected CRS, (lon, lat) for a geographic one.
+ */
+export function toInternalPosition(position: Position2D, crs: string): Position2D {
+  const order = axisOrderOf(crs)
+  return order === 'lat_lon' || order === 'northing_easting'
+    ? [position[1], position[0]]
+    : [position[0], position[1]]
+}
+
+/** Convert METARDU's internal coordinate pair to the authority's axis order. */
+export function fromInternalPosition(position: Position2D, crs: string): Position2D {
+  // The conversion is its own inverse (a pure swap).
+  return toInternalPosition(position, crs)
+}
+
+// ─── Grid shift availability ────────────────────────────────────────────────
+
+const availableGridShifts = new Set<string>()
+
+/**
+ * Declare that a geodetic grid shift resource (e.g. OSTN15) is actually
+ * installed. Call this only after the grid data is loaded for proj4; a name
+ * alone must never enable a transform that would then run as Helmert.
+ */
+export function registerGridShift(name: string): void {
+  const trimmed = String(name ?? '').trim()
+  if (!trimmed) throw new CrsError('CRS_INVALID', 'Grid shift name must be a non-empty string')
+  availableGridShifts.add(trimmed)
+}
+
+export function isGridShiftAvailable(name: string): boolean {
+  return availableGridShifts.has(String(name ?? '').trim())
+}
+
+function requiredGridShifts(entry: RegisteredCrs): string[] {
+  const required = new Set<string>()
+  if (entry.info.gridShift) required.add(entry.info.gridShift.grid)
+  for (const match of entry.def.matchAll(/\+nadgrids=([^\s]+)/g)) {
+    const raw = match[1]
+    if (!raw || raw === '@null' || raw === 'null') continue
+    required.add(raw.replace(/^@/, ''))
+  }
+  return [...required]
+}
+
+function assertGridShiftsAvailable(entry: RegisteredCrs): void {
+  for (const grid of requiredGridShifts(entry)) {
+    if (!isGridShiftAvailable(grid)) {
+      throw new CrsError(
+        'CRS_GRID_UNAVAILABLE',
+        `Transforming through ${entry.info.code} (${entry.info.name}) requires the "${grid}" grid shift, which is not available in this deployment. METARDU refuses the transform rather than substituting a Helmert approximation. Install the grid resource and register it with registerGridShift() before using this CRS.`,
+      )
+    }
+  }
 }
 
 function lookup(code: string): RegisteredCrs {
@@ -410,7 +538,10 @@ export interface ProjectReferenceSystem {
   /** Resolved name, e.g. 'Arc 1960 / UTM zone 37S'. */
   horizontalName: string
   datum: string
-  units: 'metres'
+  /** Linear unit of the declared CRS (never assumed). */
+  units: LinearUnit
+  /** Authority axis order of the declared CRS (never inferred from values). */
+  axisOrder: AxisOrder
   zone?: number
   hemisphere?: 'N' | 'S'
   /** Vertical datum description, e.g. 'Kenya orthometric (mean sea level)'. */
@@ -450,11 +581,18 @@ export function createProjectReferenceSystem(
     )
   }
   const info = assertProjectedCrs(input.horizontalCrs)
+  if (info.units === 'degrees') {
+    throw new CrsError(
+      'CRS_NOT_PROJECTED',
+      `${info.code} is geographic. A project reference system requires a projected CRS with a linear unit.`,
+    )
+  }
   return {
     horizontalCrs: info.code,
     horizontalName: info.name,
     datum: info.datum,
-    units: 'metres',
+    units: info.units,
+    axisOrder: info.axisOrder ?? 'easting_northing',
     zone: info.zone,
     hemisphere: info.hemisphere,
     verticalDatum: input.verticalDatum,
@@ -476,7 +614,7 @@ export function describeProjectReferenceSystem(prs: ProjectReferenceSystem): str
       ? `Vertical datum: ${prs.verticalDatum} (${prs.verticalReference ?? 'unspecified reference'})`
       : 'Vertical datum: NOT SPECIFIED',
     `Distances: ${prs.distanceMode}${prs.combinedScaleFactor ? ` (adopted combined factor ${prs.combinedScaleFactor.toFixed(6)})` : ''}`,
-    `Units: metres; coordinates shown to ${prs.coordinatePrecision} decimals`,
+    `Units: ${prs.units}; axis order: ${prs.axisOrder}; coordinates shown to ${prs.coordinatePrecision} decimals`,
   ]
   if (prs.notes) lines.push(prs.notes)
   return lines
@@ -493,6 +631,8 @@ export function transformPoint(
 ): [number, number] {
   const fromEntry = lookup(from)
   const toEntry = lookup(to)
+  assertGridShiftsAvailable(fromEntry)
+  assertGridShiftsAvailable(toEntry)
   ensureProj4Registered(fromEntry)
   ensureProj4Registered(toEntry)
   const [tx, ty] = proj4(fromEntry.info.code, toEntry.info.code, [x, y])

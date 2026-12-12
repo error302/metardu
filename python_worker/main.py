@@ -353,55 +353,116 @@ async def bowditch_traverse(params: dict):
         "passes_rural": precision >= LINEAR_MISCLOSURE_RURAL,
     }
 
+def _levelling_reading(obs: dict, key: str):
+    """Return a staff reading, preserving an absent value as None (never zero)."""
+    value = obs.get(key)
+    if value is None or value == "":
+        return None
+    try:
+        reading = float(value)
+    except (TypeError, ValueError):
+        return None
+    return reading
+
+
 @register_task("levelling_closure")
 async def levelling_closure(params: dict):
-    """Rise & Fall + Height of Collimation with 10√K mm closure check."""
+    """Rise & Fall level book with a 10√K mm closure check.
+
+    Intermediate sights (IS) are reduced from the current instrument height but
+    are not turning points: they never change the height of collimation or the
+    ΣBS − ΣFS check. A missing closing RL (or an unreducible row) yields an
+    explicit not-evaluated verdict instead of a pass.
+    """
     observations = params.get("observations", [])
     start_rl = params.get("start_rl", 0)
     close_rl = params.get("closing_rl", None)
     total_distance_m = params.get("total_distance_m", 0)
 
     K = total_distance_m / 1000  # km
-    tolerance_mm = LEVELLING_TOLERANCE_MM_PER_SQRTKM * math.sqrt(K) if K > 0 else 0
+    tolerance_mm = LEVELLING_TOLERANCE_MM_PER_SQRTKM * math.sqrt(K) if K > 0 else None
 
-    # Rise & Fall method
-    current_rl = start_rl
+    current_rl = float(start_rl)
+    hi = None  # height of instrument (collimation)
     rf_results = []
-    sum_bs = 0
-    sum_fs = 0
-    sum_rise = 0
-    sum_fall = 0
+    sum_bs = 0.0
+    sum_fs = 0.0
+    sum_rise = 0.0
+    sum_fall = 0.0
+    unresolved = False
 
     for obs in observations:
-        bs = obs.get("backsight", 0)
-        fs = obs.get("foresight", 0)
-        rise = bs - fs
-        fall = fs - bs
+        bs = _levelling_reading(obs, "backsight")
+        fs = _levelling_reading(obs, "foresight")
+        is_ = _levelling_reading(obs, "intermediate")
 
-        if bs > 0: sum_bs += bs
-        if fs > 0: sum_fs += fs
+        rl = current_rl
+        diff = None
 
-        if rise >= 0:
-            sum_rise += rise
-        else:
-            sum_fall += abs(fall) if fall < 0 else 0
+        # A foresight closes the setup: reduce it against the current HI first.
+        if fs is not None:
+            sum_fs += fs
+            if hi is None:
+                unresolved = True
+                rl = None
+            else:
+                rl = hi - fs
+            hi = None
 
-        current_rl += rise
+        # A backsight opens the next setup from the (new) reduced level.
+        if bs is not None:
+            sum_bs += bs
+            hi = (rl if rl is not None else current_rl) + bs
+
+        # An intermediate sight is reduced from the HI but never moves it.
+        if is_ is not None and fs is None:
+            if hi is None:
+                unresolved = True
+                rl = None
+            else:
+                rl = hi - is_
+
+        if rl is not None:
+            diff = rl - current_rl
+            current_rl = rl
+            if diff > 0:
+                sum_rise += diff
+            elif diff < 0:
+                sum_fall += -diff
+
         rf_results.append({
             "station": obs.get("station", ""),
-            "bs": bs, "is": obs.get("intermediate", 0), "fs": fs,
-            "rise": rise, "fall": fall,
-            "rl": current_rl,
+            "bs": bs, "is": is_, "fs": fs,
+            "rise": diff if diff is not None and diff > 0 else (0.0 if diff is not None else None),
+            "fall": -diff if diff is not None and diff < 0 else (0.0 if diff is not None else None),
+            "rl": rl,
             "distance": obs.get("distance", 0),
         })
 
-    last_rl = rf_results[-1]["rl"] if rf_results else start_rl
     check1 = sum_bs - sum_fs
     check2 = sum_rise - sum_fall
-    check3 = last_rl - start_rl
+    check3 = current_rl - start_rl
 
-    closure_mm = abs(last_rl - close_rl) * 1000 if close_rl is not None else 0
-    passes = closure_mm <= tolerance_mm if close_rl is not None else True
+    if close_rl is None:
+        closure_mm = None
+        passes = None
+        closure_status = "not_evaluated"
+        not_evaluated_reason = "No closing RL was supplied."
+    elif unresolved:
+        closure_mm = None
+        passes = None
+        closure_status = "not_evaluated"
+        not_evaluated_reason = "A sight could not be reduced (missing instrument height)."
+    else:
+        closure_mm = abs(current_rl - close_rl) * 1000
+        if tolerance_mm is None:
+            passes = None
+            closure_status = "not_evaluated"
+            not_evaluated_reason = "Run length is required to compute the closure tolerance."
+        else:
+            passes = closure_mm <= tolerance_mm
+            closure_status = "acceptable" if passes else "excessive"
+            not_evaluated_reason = None
 
     return {
         "method": "rise_fall",
@@ -412,11 +473,13 @@ async def levelling_closure(params: dict):
             "check_bs_minus_fs": check1,
             "check_rise_minus_fall": check2,
             "check_last_minus_first": check3,
-            "arithmetic_agree": abs(check1 - check2) < 0.001 and abs(check2 - check3) < 0.001,
+            "arithmetic_agree": not unresolved and abs(check1 - check2) < 0.001 and abs(check2 - check3) < 0.001,
         },
         "closure_mm": closure_mm,
         "tolerance_mm": tolerance_mm,
         "passes": passes,
+        "closure_status": closure_status,
+        "not_evaluated_reason": not_evaluated_reason,
         "k_km": K,
     }
 

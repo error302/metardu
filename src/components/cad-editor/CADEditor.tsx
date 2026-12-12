@@ -322,6 +322,13 @@ export default function CADEditor({
   const [propertiesOpen, setPropertiesOpen] = useState(false)
   const [toolsCollapsed,setToolsCollapsed]=useState(false)
   const propertiesId = React.useId()
+  // A phone in landscape has very little vertical room: start with the
+  // drawing controls collapsed so the canvas and command bar stay usable.
+  // The full toolbar remains one tap away through "Show drawing tools".
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return
+    if (window.matchMedia('(max-height: 500px)').matches) setToolsCollapsed(true)
+  }, [])
 
   // Viewport transforms
   const isCameraDragActive = useCallback(() => dragRef.current !== null, [])
@@ -1318,7 +1325,7 @@ export default function CADEditor({
 
       {/* ── Top Header Toolbar ── */}
       {toolsCollapsed&&<div className="flex min-h-11 shrink-0 items-center justify-between border-b border-[var(--border-color)] px-3"><span className="text-xs text-[var(--text-secondary)]">Drawing controls hidden</span><button className="min-h-11 text-xs text-[var(--accent)]" aria-expanded="false" aria-controls="cad-editor-tools" onClick={()=>setToolsCollapsed(false)}>Show drawing tools</button></div>}
-      <div id="cad-editor-tools" hidden={toolsCollapsed} className={`${toolsCollapsed?'hidden':'flex'} items-center justify-between px-3 py-2 bg-[var(--bg-secondary)] border-b border-[var(--border-color)] shrink-0 gap-2 flex-wrap`}>
+      <div id="cad-editor-tools" hidden={toolsCollapsed} className={`${toolsCollapsed?'hidden':'flex'} max-h-[40dvh] shrink-0 flex-wrap items-center justify-between gap-2 overflow-y-auto overscroll-contain border-b border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 py-2`}>
         {/* Left: Mode Badge & Title */}
         <div className="flex items-center gap-2">
           {isStandalone ? (
@@ -1895,18 +1902,18 @@ export default function CADEditor({
 
           {/* Measure Result Banner */}
           {measureResult && (
-            <div className="absolute top-4 left-4 bg-gray-900/90 border border-cyan-500/40 backdrop-blur px-3 py-2 rounded-lg text-xs font-mono flex items-center gap-3 text-cyan-300">
-              <Compass className="w-4 h-4 text-cyan-400" />
+            <div className="absolute left-2 right-2 top-16 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-cyan-500/40 bg-gray-900/90 px-3 py-1.5 font-mono text-xs text-cyan-300 backdrop-blur sm:right-auto sm:max-w-[min(24rem,calc(100%-1rem))]">
+              <Compass className="w-4 h-4 shrink-0 text-cyan-400" />
               <span>Distance: <b>{measureResult.distM.toFixed(3)} m</b></span>
               <span>WCB: <b>{measureResult.bearingStr}</b></span>
-              <button onClick={() => setMeasureResult(null)} className="text-gray-400 hover:text-white"><X className="w-3.5 h-3.5" /></button>
+              <button onClick={() => setMeasureResult(null)} aria-label="Dismiss measurement" className="ml-auto inline-flex min-h-11 min-w-11 items-center justify-center rounded text-gray-400 hover:text-white"><X className="w-3.5 h-3.5" /></button>
             </div>
           )}
         </div>
 
         {/* ── Right Properties & Controls Sidebar ── */}
-        <div id={propertiesId} className={`${propertiesOpen ? 'block' : 'hidden'} absolute inset-y-0 right-0 z-20 w-72 max-w-full bg-gray-900 border-l border-gray-800 p-3 overflow-y-auto text-xs space-y-4 lg:static lg:shrink-0`}>
-          <button type="button" onClick={() => setPropertiesOpen(false)} className="flex min-h-11 w-full items-center justify-between rounded-lg border border-gray-700 px-3 text-gray-200">
+        <div id={propertiesId} className={`${propertiesOpen ? 'block' : 'hidden'} absolute inset-y-0 right-0 z-20 w-72 max-w-[calc(100%-2.5rem)] overflow-y-auto overscroll-contain border-l border-gray-800 bg-gray-900 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-xs space-y-4 lg:static lg:max-w-none lg:shrink-0`}>
+          <button type="button" onClick={() => setPropertiesOpen(false)} className="sticky top-0 z-10 flex min-h-11 w-full items-center justify-between rounded-lg border border-gray-700 bg-gray-900 px-3 text-gray-200">
             Close properties <X className="h-4 w-4" aria-hidden="true" />
           </button>
           <CadMeasurementsPanel result={topology.result} loading={topology.loading} error={topology.error}
@@ -1931,7 +1938,7 @@ export default function CADEditor({
                       const nextBg = { ...doc.backgroundImage, visible: !doc.backgroundImage.visible }
                       pushHistory({ ...doc, backgroundImage: nextBg })
                     }}
-                    className="p-1 text-gray-400 hover:text-white"
+                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded text-gray-400 hover:text-white"
                     title={doc.backgroundImage.visible ? 'Hide Image' : 'Show Image'}
                   >
                     {doc.backgroundImage.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
@@ -1942,14 +1949,14 @@ export default function CADEditor({
                       const nextBg = { ...doc.backgroundImage, locked: !doc.backgroundImage.locked }
                       pushHistory({ ...doc, backgroundImage: nextBg })
                     }}
-                    className="p-1 text-gray-400 hover:text-white"
+                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded text-gray-400 hover:text-white"
                     title={doc.backgroundImage.locked ? 'Unlock Image' : 'Lock Image'}
                   >
                     {doc.backgroundImage.locked ? <Lock className="w-3.5 h-3.5 text-amber-400" /> : <Unlock className="w-3.5 h-3.5" />}
                   </button>
                   <button
                     onClick={() => pushHistory({ ...doc, backgroundImage: null })}
-                    className="p-1 text-gray-400 hover:text-red-400"
+                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded text-gray-400 hover:text-red-400"
                     title="Remove Image"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -1983,7 +1990,7 @@ export default function CADEditor({
                   size="sm"
                   variant="outline"
                   onClick={() => { setTool('calibrate'); setCalibrationPoints([]) }}
-                  className="w-full text-[11px] h-7 border-cyan-500/40 text-cyan-400 hover:bg-cyan-500/10"
+                  className="min-h-11 w-full text-[11px] border-cyan-500/40 text-cyan-400 hover:bg-cyan-500/10"
                 >
                   <Scaling className="w-3 h-3 mr-1" />
                   Calibrate Scale (2-Pt)
@@ -2002,7 +2009,8 @@ export default function CADEditor({
                     const nextBeacons = doc.beacons.map(b => b.id === selectedBeacon.id ? { ...b, locked: !b.locked } : b)
                     pushHistory({ ...doc, beacons: nextBeacons })
                   }}
-                  className="text-gray-400 hover:text-white"
+                  aria-label={selectedBeacon.locked ? 'Unlock beacon' : 'Lock beacon'}
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded text-gray-400 hover:text-white"
                 >
                   {selectedBeacon.locked ? <Lock className="w-3.5 h-3.5 text-amber-400" /> : <Unlock className="w-3.5 h-3.5" />}
                 </button>
@@ -2019,7 +2027,7 @@ export default function CADEditor({
                     }))
                   }}
                   onBlur={() => pushHistory(doc)}
-                  className="h-7 text-xs bg-gray-900 border-gray-800 font-mono"
+                  className="min-h-11 text-xs bg-gray-900 border-gray-800 font-mono"
                 />
               </div>
               <div>
@@ -2031,7 +2039,7 @@ export default function CADEditor({
                     const next = doc.beacons.map(b => b.id === selectedBeacon.id ? { ...b, symbol: sym } : b)
                     pushHistory({ ...doc, beacons: next })
                   }}
-                  className="w-full h-7 bg-gray-900 border border-gray-800 rounded px-2 text-xs"
+                  className="min-h-11 w-full bg-gray-900 border border-gray-800 rounded px-2 text-xs"
                 >
                   <option value="concrete_beacon">Concrete Beacon (Standard)</option>
                   <option value="iron_peg">Iron Peg in Concrete</option>
@@ -2056,7 +2064,7 @@ export default function CADEditor({
                         }
                       }}
                       placeholder="Easting"
-                      className="h-7 text-xs bg-gray-900 border-gray-800 font-mono px-2"
+                      className="min-h-11 text-xs bg-gray-900 border-gray-800 font-mono px-2"
                     />
                   </div>
                   <div>
@@ -2071,12 +2079,12 @@ export default function CADEditor({
                         }
                       }}
                       placeholder="Northing"
-                      className="h-7 text-xs bg-gray-900 border-gray-800 font-mono px-2"
+                      className="min-h-11 text-xs bg-gray-900 border-gray-800 font-mono px-2"
                     />
                   </div>
                 </div>
               </div>
-              <Button size="sm" variant="destructive" onClick={deleteSelected} className="w-full text-xs h-7">
+              <Button size="sm" variant="destructive" onClick={deleteSelected} className="min-h-11 w-full text-xs">
                 Delete Beacon
               </Button>
             </div>
@@ -2104,7 +2112,7 @@ export default function CADEditor({
                     const next = doc.boundaries.map(b => b.id === selectedBoundary.id ? { ...b, type } : b)
                     pushHistory({ ...doc, boundaries: next })
                   }}
-                  className="w-full h-7 bg-gray-900 border border-gray-800 rounded px-2 text-xs"
+                  className="min-h-11 w-full bg-gray-900 border border-gray-800 rounded px-2 text-xs"
                 >
                   <option value="standard">Standard Cadastral</option>
                   <option value="road">Road Reserve</option>
@@ -2113,7 +2121,7 @@ export default function CADEditor({
                 </select>
               </div>
               <CadCopyControls key={selectedBoundary.id} referenced={hasCadReferenceFrame(doc)} onCopy={duplicateDraft} onError={setCoordinateError} />
-              <Button size="sm" variant="destructive" onClick={deleteSelected} className="w-full text-xs h-7">
+              <Button size="sm" variant="destructive" onClick={deleteSelected} className="min-h-11 w-full text-xs">
                 Delete Boundary
               </Button>
             </div>
@@ -2132,9 +2140,9 @@ export default function CADEditor({
                   }))
                 }}
                 onBlur={() => pushHistory(doc)}
-                className="h-7 text-xs bg-gray-900 border-gray-800"
+                className="min-h-11 text-xs bg-gray-900 border-gray-800"
               />
-              <Button size="sm" variant="destructive" onClick={deleteSelected} className="w-full text-xs h-7">
+              <Button size="sm" variant="destructive" onClick={deleteSelected} className="min-h-11 w-full text-xs">
                 Delete Text
               </Button>
             </div>
@@ -2164,7 +2172,7 @@ export default function CADEditor({
                   setDoc(prev => ({ ...prev, titleBlock: { ...prev.titleBlock, projectName: projectNameVal } }))
                 }}
                 onBlur={() => pushHistory(doc)}
-                className="h-6 text-[11px] bg-gray-900 border-gray-800"
+                className="min-h-11 text-[11px] bg-gray-900 border-gray-800"
               />
             </div>
             <div>
@@ -2176,7 +2184,7 @@ export default function CADEditor({
                   setDoc(prev => ({ ...prev, titleBlock: { ...prev.titleBlock, lrNumber: lrVal } }))
                 }}
                 onBlur={() => pushHistory(doc)}
-                className="h-6 text-[11px] bg-gray-900 border-gray-800"
+                className="min-h-11 text-[11px] bg-gray-900 border-gray-800"
               />
             </div>
             <div>
@@ -2188,7 +2196,7 @@ export default function CADEditor({
                   setDoc(prev => ({ ...prev, titleBlock: { ...prev.titleBlock, surveyor: sVal } }))
                 }}
                 onBlur={() => pushHistory(doc)}
-                className="h-6 text-[11px] bg-gray-900 border-gray-800"
+                className="min-h-11 text-[11px] bg-gray-900 border-gray-800"
               />
             </div>
           </div>
@@ -2196,8 +2204,8 @@ export default function CADEditor({
       </div>
 
       {/* ── Bottom AutoCAD CLI Bar ── */}
-      <div className="bg-gray-900 border-t border-gray-800 px-3 py-1.5 shrink-0 flex items-center gap-2">
-        <form onSubmit={handleCommandSubmit} className="flex-1 min-w-0 flex items-center gap-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-gray-800 bg-gray-900 px-3 py-1.5">
+        <form onSubmit={handleCommandSubmit} className="flex min-w-0 flex-1 basis-64 items-center gap-2">
           <span className="font-mono text-cyan-400 font-bold text-xs uppercase shrink-0">Command:</span>
           <input
             type="text"
@@ -2215,7 +2223,7 @@ export default function CADEditor({
           </button>
         </form>
 
-        <div className="text-[10px] font-mono text-gray-400 flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-3 font-mono text-[10px] text-gray-400">
           <span className="hidden lg:inline">X: {mousePos.x.toFixed(1)}</span>
           <span className="hidden lg:inline">Y: {mousePos.y.toFixed(1)}</span>
           <button
@@ -2236,7 +2244,7 @@ export default function CADEditor({
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm" />
           <Dialog.Content onCloseAutoFocus={event => { event.preventDefault(); calibrationReturnFocus.current?.focus() }}
-            className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-xl border bg-gray-900 border-gray-800 p-5 space-y-4 text-gray-100">
+            className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 space-y-4 overflow-y-auto overscroll-contain rounded-xl border border-gray-800 bg-gray-900 p-5 text-gray-100">
             <Dialog.Title className="text-sm font-bold flex items-center gap-2">
               <Scaling className="w-4 h-4 text-cyan-400" /> Calibrate image / drawing scale
             </Dialog.Title>
@@ -2265,13 +2273,13 @@ export default function CADEditor({
                 type="button"
                 variant="outline"
                 onClick={() => { setCalibrationDialogOpen(false); setCalibrationPoints([]) }}
-                className="flex-1 text-xs"
+                className="min-h-11 flex-1 text-xs"
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
-                className="flex-1 bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold"
+                className="min-h-11 flex-1 bg-cyan-600 text-xs font-bold text-white hover:bg-cyan-500"
               >
                 Apply Scale
               </Button>
@@ -2283,19 +2291,19 @@ export default function CADEditor({
 
       {/* ── Coordinate Schedule Table Modal ── */}
       {showScheduleModal && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-gray-900 border border-gray-800 rounded-xl p-5 max-w-xl w-full max-h-[85vh] flex flex-col space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-gray-800 pb-3">
-              <h3 className="text-sm font-bold text-gray-100 flex items-center gap-2">
-                <MapPin className="w-4 h-4 text-cyan-400" /> Cadastral Beacon Coordinate Schedule
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 backdrop-blur-sm sm:p-4" onClick={() => setShowScheduleModal(false)}>
+          <div role="dialog" aria-modal="true" aria-label="Cadastral beacon coordinate schedule" onClick={event => event.stopPropagation()} className="flex max-h-[85dvh] w-full max-w-xl flex-col space-y-4 overflow-hidden rounded-xl border border-gray-800 bg-gray-900 p-4 shadow-2xl sm:p-5">
+            <div className="flex shrink-0 items-start justify-between gap-2 border-b border-gray-800 pb-3">
+              <h3 className="flex min-w-0 items-center gap-2 text-sm font-bold text-gray-100">
+                <MapPin className="w-4 h-4 shrink-0 text-cyan-400" /> Cadastral Beacon Coordinate Schedule
               </h3>
-              <button onClick={() => setShowScheduleModal(false)} className="text-gray-400 hover:text-white">
+              <button onClick={() => setShowScheduleModal(false)} aria-label="Close coordinate schedule" className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded text-gray-400 hover:text-white">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto max-h-80 border border-gray-800 rounded-lg">
-              <table className="w-full text-left text-xs font-mono">
+            <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-gray-800 max-h-80">
+              <table className="w-full min-w-[34rem] text-left text-xs font-mono">
                 <thead className="bg-gray-950 text-gray-400 sticky top-0 border-b border-gray-800">
                   <tr>
                     <th className="py-2 px-3">Beacon</th>
@@ -2323,7 +2331,7 @@ export default function CADEditor({
                               setSelected({ type: 'beacon', id: b.id })
                               setShowScheduleModal(false)
                             }}
-                            className="text-cyan-400 hover:underline text-[11px]"
+                            className="inline-flex min-h-11 min-w-11 items-center justify-end text-[11px] text-cyan-400 hover:underline"
                           >
                             Select
                           </button>
@@ -2335,13 +2343,13 @@ export default function CADEditor({
               </table>
             </div>
 
-            <div className="flex justify-between items-center pt-2 border-t border-gray-800">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-gray-800 pt-2">
               <span className="text-[11px] text-gray-400">Total: {doc.beacons.length} beacons</span>
-              <div className="flex gap-2">
-                <Button size="sm" variant="outline" onClick={exportCSV} className="text-xs h-7">
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" onClick={exportCSV} className="min-h-11 text-xs">
                   <Download className="w-3 h-3 mr-1" /> Download CSV
                 </Button>
-                <Button size="sm" onClick={() => setShowScheduleModal(false)} className="text-xs h-7 bg-cyan-600 hover:bg-cyan-500 text-white font-bold">
+                <Button size="sm" onClick={() => setShowScheduleModal(false)} className="min-h-11 bg-cyan-600 text-xs font-bold text-white hover:bg-cyan-500">
                   Close
                 </Button>
               </div>

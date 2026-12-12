@@ -411,6 +411,8 @@ export interface LevelBookRow {
   remarks?: string
 }
 
+export type LevelBookClosureStatus = 'acceptable' | 'excessive' | 'not_evaluated'
+
 export interface LevelBookResult {
   rows: LevelBookRow[]
   method: 'rise_and_fall' | 'height_of_collimation'
@@ -420,15 +422,33 @@ export interface LevelBookResult {
   sumFall: number
   arithmeticCheck: number
   arithmeticPass: boolean
+  /** Absolute closing misclosure. Only meaningful when `closureStatus` is not `not_evaluated`. */
   misclosure: number
   allowableMisclosure: number
-  isAcceptable: boolean
+  /**
+   * `null` means the closure was not evaluated (for example no closing RL was
+   * supplied). Never treat `null` as a pass.
+   */
+  isAcceptable: boolean | null
+  /**
+   * Explicit closure verdict so an absent closing RL is never reported as acceptable.
+   * Optional for backward compatibility with callers that build a result by hand.
+   */
+  closureStatus?: LevelBookClosureStatus
+  closureMessage?: string
   openingRL: number
   closingRL?: number
   distanceKm: number
   formula: string
 }
 
+/**
+ * @deprecated The level-book arithmetic itself is canonical in
+ * `@/lib/engine/leveling` (`riseAndFall` / `heightOfCollimation`). This adapter
+ * is retained for the fieldbook report shape (sums, allowable misclosure and
+ * the explicit closure verdict) and is parity-tested against the canonical
+ * implementation; do not add new rise/fall math here.
+ */
 export function computeLevelBook(input: {
   openingRL: number
   closingRL?: number
@@ -497,7 +517,17 @@ export function computeLevelBook(input: {
 
   const misclosure = closingRL !== undefined ? Math.abs(currentRL - closingRL) : 0
   const allowable = (10 * Math.sqrt(distanceKm)) / 1000 // Kenya RDM 1.1 Table 5.1: 10√K mm
-  const isAcceptable = closingRL !== undefined ? misclosure <= allowable : true
+  const closureStatus: LevelBookClosureStatus = closingRL === undefined
+    ? 'not_evaluated'
+    : misclosure <= allowable ? 'acceptable' : 'excessive'
+  // An absent closing RL has no measured misclosure to compare: report it as
+  // not evaluated rather than as an acceptable closure.
+  const isAcceptable = closureStatus === 'not_evaluated' ? null : closureStatus === 'acceptable'
+  const closureMessage = closureStatus === 'not_evaluated'
+    ? 'Closure not assessed: no closing RL was supplied.'
+    : closureStatus === 'acceptable'
+      ? `Closure within the allowable misclosure (${misclosure.toFixed(4)} m ≤ ${allowable.toFixed(4)} m).`
+      : `Closure exceeds the allowable misclosure (${misclosure.toFixed(4)} m > ${allowable.toFixed(4)} m).`
 
   return {
     rows: result,
@@ -511,6 +541,8 @@ export function computeLevelBook(input: {
     misclosure,
     allowableMisclosure: allowable,
     isAcceptable,
+    closureStatus,
+    closureMessage,
     openingRL,
     closingRL,
     distanceKm,

@@ -28,6 +28,19 @@ export {
   getSurveyorReportRequirement,
 } from './standards'
 
+export {
+  getJurisdictionProfile,
+  jurisdictionDeclarationFor,
+  hasReviewedTolerance,
+} from './jurisdiction'
+
+export type {
+  CapabilityState,
+  JurisdictionCapabilities,
+  JurisdictionProfile,
+  ProjectJurisdictionDeclaration,
+} from './jurisdiction'
+
 export type {
   SurveyingCountry,
   CountrySurveyStandard,

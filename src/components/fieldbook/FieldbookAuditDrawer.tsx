@@ -113,7 +113,7 @@ export function FieldbookAuditDrawer({ open, onClose, projectId }: FieldbookAudi
       onClick={onClose}
     >
       <div
-        className="bg-[var(--bg-primary)] border border-[var(--border-color)] rounded-t-2xl sm:rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl"
+        className="flex max-h-[90dvh] w-full max-w-2xl flex-col rounded-t-2xl border border-[var(--border-color)] bg-[var(--bg-primary)] pb-[env(safe-area-inset-bottom)] shadow-2xl sm:rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -131,7 +131,7 @@ export function FieldbookAuditDrawer({ open, onClose, projectId }: FieldbookAudi
           </div>
           <button
             onClick={onClose}
-            className="p-2 rounded-lg hover:bg-[var(--bg-tertiary)] text-[var(--text-muted)]"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-tertiary)]"
             aria-label="Close"
           >
             <X className="w-5 h-5" />

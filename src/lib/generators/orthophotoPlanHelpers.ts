@@ -186,7 +186,8 @@ function collectImageReferences(input: unknown, label: string, target: ImageCand
     if (looksLikeImage) score += 5;
     if (ORTHO_HINT_RE.test(trimmed)) score += 8;
     if (/encroach/i.test(trimmed)) score += 2;
-    if (/\.tif{1,2}$/i.test(trimmed)) score += 2;
+    // No bonus for .tif/.tiff: GeoTIFF rasters are not supported, so a file
+    // name must not make one look like a usable orthophoto reference.
     if (/^https?:/i.test(trimmed) || trimmed.startsWith('/uploads/')) score += 2;
 
     target.push({ ref: trimmed, score, label });

@@ -42,19 +42,24 @@ export function angularClosureTolerance(stationCount: number): number {
  * @param linearMisclosure - Total linear misclosure in metres
  * @param perimeter - Total traverse perimeter in metres
  * @param surveyType - Must match one of the 8 locked survey types
- * @returns precision ratio (e.g. 5000 means 1:5000), and whether it meets the screening target
+ * @returns precision ratio (e.g. 5000 means 1:5000), and whether it meets the screening target.
+ *   When the closure cannot be evaluated (non-finite misclosure or zero perimeter)
+ *   `ratio` is `NaN`, `passes` is `false` and `status` is `'not_evaluated'` — never a pass.
  */
 export function evaluateTraverseClosure(
   linearMisclosure: number,
   perimeter: number,
   surveyType: SurveyTypeKey
-): { ratio: number; passes: boolean; minimum: number } {
+): { ratio: number; passes: boolean; minimum: number; status: 'evaluated' | 'not_evaluated' } {
+  const minimum = TRAVERSE_PRECISION_STANDARDS[surveyType];
+  if (!Number.isFinite(linearMisclosure) || linearMisclosure < 0 || !Number.isFinite(perimeter) || perimeter <= 0) {
+    return { ratio: Number.NaN, passes: false, minimum, status: 'not_evaluated' };
+  }
   if (linearMisclosure === 0) {
-    return { ratio: Infinity, passes: true, minimum: TRAVERSE_PRECISION_STANDARDS[surveyType] };
+    return { ratio: Infinity, passes: true, minimum, status: 'evaluated' };
   }
   const ratio = perimeter / linearMisclosure;
-  const minimum = TRAVERSE_PRECISION_STANDARDS[surveyType];
-  return { ratio: Math.round(ratio), passes: ratio >= minimum, minimum };
+  return { ratio: Math.round(ratio), passes: ratio >= minimum, minimum, status: 'evaluated' };
 }
 
 export interface TraverseInput {
@@ -283,7 +288,8 @@ export function bowditchAdjustment(input: TraverseInput): TraverseResult {
     precisionRatio,
     precisionGrade: calculatePrecisionGrade(precisionRatio),
     totalDistance,
-    isClosed: precisionRatio >= 1000 // 1:1000 or better
+    isClosed: legs.length > 0 && totalDistance > 0 && precisionRatio >= 1000, // 1:1000 or better
+    closureStatus: legs.length === 0 || totalDistance === 0 ? 'not_evaluated' : precisionRatio >= 1000 ? 'acceptable' : 'excessive',
   };
 }
 
@@ -388,13 +394,33 @@ export function transitAdjustment(input: TraverseInput): TraverseResult {
     precisionRatio,
     precisionGrade: calculatePrecisionGrade(precisionRatio),
     totalDistance,
-    isClosed: precisionRatio >= 1000 // 1:1000 or better
+    isClosed: legs.length > 0 && totalDistance > 0 && precisionRatio >= 1000, // 1:1000 or better
+    closureStatus: legs.length === 0 || totalDistance === 0 ? 'not_evaluated' : precisionRatio >= 1000 ? 'acceptable' : 'excessive',
   };
 }
 
+/**
+ * Raised when a traverse adjustment cannot produce a unique solution (for
+ * example a singular normal-equation matrix). Callers must surface this as a
+ * failure; it is never replaced by a different adjustment method.
+ */
+export class TraverseAdjustmentError extends Error {
+  constructor(readonly code: 'singular_normal_equations', message: string) {
+    super(message);
+    this.name = 'TraverseAdjustmentError';
+  }
+}
+
+/**
+ * Crandall's least-squares distance adjustment.
+ *
+ * @throws {TraverseAdjustmentError} with code `singular_normal_equations` if
+ *   the normal-equation matrix is singular (e.g. a straight-line traverse has
+ *   no unique 2D adjustment). It deliberately does NOT fall back to Bowditch.
+ */
 export function crandallAdjustment(input: TraverseInput): TraverseResult {
   const { points, distances, bearings, closingPoint } = input;
-  
+
   // Source: N.N. Basak — Surveying and Levelling, Chapter 11
   // Source: Ghilani & Wolf, Elementary Surveying 16th Ed., Chapter 12
   // Crandall's Method: distributes angular misclosure first (assumed done),
@@ -461,34 +487,26 @@ export function crandallAdjustment(input: TraverseInput): TraverseResult {
   }
   
   const det = A * C - B * B;
-  
-  let lambda1 = 0;
-  let lambda2 = 0;
-  
-  if (Math.abs(det) > 1e-12) {
-    lambda1 = (closingErrorE * C - closingErrorN * B) / det;
-    lambda2 = (A * closingErrorN - B * closingErrorE) / det;
+  // Relative singularity test: the normal matrix scales with distance².
+  const detScale = Math.max(Math.abs(A * C), Math.abs(B * B), 1);
+  if (!Number.isFinite(det) || Math.abs(det) <= 1e-12 * detScale) {
+    throw new TraverseAdjustmentError(
+      'singular_normal_equations',
+      'Crandall adjustment failed: the normal-equation matrix is singular (the traverse geometry does not define a unique 2D adjustment). No fallback method was applied.'
+    );
   }
-  
+
+  const lambda1 = (closingErrorE * C - closingErrorN * B) / det;
+  const lambda2 = (A * closingErrorN - B * closingErrorE) / det;
+
   let currentEasting = start.easting;
   let currentNorthing = start.northing;
-  
+
   for (let i = 0; i < legs.length; i++) {
     const leg = legs[i];
-    
-    let correctionE = 0;
-    let correctionN = 0;
-    
-    if (Math.abs(det) > 1e-12) {
-      correctionE = lambda1 * leg.rawDeltaE * leg.rawDeltaE + lambda2 * leg.rawDeltaE * leg.rawDeltaN;
-      correctionN = lambda1 * leg.rawDeltaE * leg.rawDeltaN + lambda2 * leg.rawDeltaN * leg.rawDeltaN;
-    } else {
-      // Fallback for linear traverses where det is 0 (Bowditch proportional)
-      if (totalDistance > 0) {
-        correctionE = (leg.distance / totalDistance) * closingErrorE;
-        correctionN = (leg.distance / totalDistance) * closingErrorN;
-      }
-    }
+
+    const correctionE = lambda1 * leg.rawDeltaE * leg.rawDeltaE + lambda2 * leg.rawDeltaE * leg.rawDeltaN;
+    const correctionN = lambda1 * leg.rawDeltaE * leg.rawDeltaN + lambda2 * leg.rawDeltaN * leg.rawDeltaN;
     
     leg.correctionE = correctionE;
     leg.correctionN = correctionN;
@@ -511,7 +529,8 @@ export function crandallAdjustment(input: TraverseInput): TraverseResult {
     precisionRatio,
     precisionGrade: calculatePrecisionGrade(precisionRatio),
     totalDistance,
-    isClosed: precisionRatio >= 1000
+    isClosed: legs.length > 0 && totalDistance > 0 && precisionRatio >= 1000,
+    closureStatus: legs.length === 0 || totalDistance === 0 ? 'not_evaluated' : precisionRatio >= 1000 ? 'acceptable' : 'excessive',
   };
 }
 

@@ -16,12 +16,16 @@
  * authority all throw CrsError instead of being coerced.
  */
 
+import type { ProjectJurisdictionDeclaration } from '@/lib/country/jurisdiction'
 import {
   CrsError,
   WGS84_CRS,
   createProjectReferenceSystem,
   describeCrs,
   transformPoint,
+  type AxisOrder,
+  type CrsUnit,
+  type LinearUnit,
   type ProjectReferenceSystem,
 } from './projectCrs'
 
@@ -42,8 +46,10 @@ export interface EpsgDescription {
   datum: string;
   /** Projection family name, e.g. 'UTM Zone 37S'. */
   projection: string;
-  /** Grid units of the projected CRS. */
-  units: 'metre';
+  /** Grid units of the CRS; 'unknown' when the code is not registered. */
+  units: CrsUnit | 'unknown';
+  /** Authority axis order; never inferred from coordinate magnitude. */
+  axisOrder: AxisOrder;
 }
 
 /**
@@ -56,44 +62,41 @@ export interface EpsgDescription {
  * mislabelled as Arc 1960.
  */
 export function describeEpsg(epsgCode: string): EpsgDescription {
-  const match = /^EPSG:(\d{4,5})$/i.exec(epsgCode.trim());
-  if (!match) {
+  const raw = String(epsgCode ?? '').trim();
+  const info = describeCrs(raw);
+  if (info) {
+    return {
+      code: info.code,
+      datum: info.datum,
+      projection:
+        info.zone !== undefined
+          ? `UTM Zone ${info.zone}${info.hemisphere ?? ''}`
+          : info.name,
+      units: info.units,
+      axisOrder: info.axisOrder ?? (info.projected ? 'easting_northing' : 'lon_lat'),
+    };
+  }
+  // Unregistered: state the code and nothing else. Never guess a datum, a
+  // projection or a unit from the number.
+  if (!/^EPSG:\d{4,5}$/i.test(raw)) {
     throw new CrsError('CRS_INVALID', `Unrecognized EPSG code: ${epsgCode}`);
   }
-  const code = Number(match[1]);
-  const units = 'metre' as const;
-
-  // Arc 1960 / UTM: 2103x south, 2109x north.
-  if (code >= 21031 && code <= 21040) {
-    const zone = code - 21000;
-    return { code: `EPSG:${code}`, datum: 'Arc 1960', projection: `UTM Zone ${zone}S`, units };
-  }
-  if (code >= 21091 && code <= 21100) {
-    const zone = code - 21090;
-    return { code: `EPSG:${code}`, datum: 'Arc 1960', projection: `UTM Zone ${zone}N`, units };
-  }
-  // WGS 84 / UTM: 327xx south, 326xx north.
-  if (code >= 32701 && code <= 32760) {
-    const zone = code - 32700;
-    return { code: `EPSG:${code}`, datum: 'WGS 84', projection: `UTM Zone ${zone}S`, units };
-  }
-  if (code >= 32601 && code <= 32660) {
-    const zone = code - 32600;
-    return { code: `EPSG:${code}`, datum: 'WGS 84', projection: `UTM Zone ${zone}N`, units };
-  }
-  if (code === 4326) {
-    return { code: 'EPSG:4326', datum: 'WGS 84', projection: 'Geographic (lat/lon)', units };
-  }
-  // Known but unnamed here: state the code, never guess a datum for it.
-  return { code: `EPSG:${code}`, datum: `EPSG:${code} (not a Kenyan/UTM grid)`, projection: `EPSG:${code}`, units };
+  const code = raw.toUpperCase();
+  return { code, datum: `${code} (not registered)`, projection: code, units: 'unknown', axisOrder: 'easting_northing' };
 }
 
 export interface ProjectReferenceSystemForm {
+  /**
+   * Explicit authority code (any CRS registered in the CRS authority).
+   * When supplied it takes precedence over the legacy datum/zone/hemisphere
+   * selector; the legacy triple is kept for existing callers and stored rows.
+   */
+  horizontalCrs?: string
   /** Datum selector value (any historical spelling is normalised). */
-  datum: string
+  datum?: string
   /** UTM zone 1-60 (ignored for the geographic selection). */
-  utmZone: number
-  hemisphere: 'N' | 'S'
+  utmZone?: number
+  hemisphere?: 'N' | 'S'
   verticalDatum?: string
   verticalReference?: 'orthometric' | 'ellipsoidal' | 'trig' | 'local'
   geoidModel?: string
@@ -120,6 +123,15 @@ export interface ProjectReferenceSystemRecord {
   calibrationNotes?: string
   csfProvenance?: 'computed' | 'surveyor'
   csfReference?: { easting: number; northing: number; height?: number }
+  /**
+   * Jurisdiction declaration (country, sub-jurisdiction, rule profile
+   * id/version, effective date, cited authority and capability states).
+   *
+   * CONTRACT ONLY: project_reference_systems has no columns for these fields
+   * yet. Supplying one is refused rather than silently dropped; the required
+   * additive migration is reported with the refusal.
+   */
+  jurisdiction?: ProjectJurisdictionDeclaration
   declaredBy?: string | null
   declaredAt?: string | null
 }
@@ -237,7 +249,21 @@ function requireFinitePositive(value: number | undefined, label: string): number
 export function buildProjectReferenceSystem(
   form: ProjectReferenceSystemForm,
 ): ProjectReferenceSystem {
-  const horizontalCrs = horizontalCrsFor(form.datum, form.utmZone, form.hemisphere)
+  const explicit = form.horizontalCrs?.trim()
+  let horizontalCrs: string
+  if (explicit) {
+    // Any CRS registered in the authority is admissible; createProjectReferenceSystem
+    // performs the registration, projection and unit checks.
+    horizontalCrs = explicit
+  } else {
+    if (form.datum === undefined || form.utmZone === undefined || form.hemisphere === undefined) {
+      throw new CrsError(
+        'PRS_INCOMPLETE',
+        'Declare the horizontal CRS explicitly, or supply the datum, UTM zone and hemisphere.',
+      )
+    }
+    horizontalCrs = horizontalCrsFor(form.datum, form.utmZone, form.hemisphere)
+  }
 
   const precision =
     form.coordinatePrecision === undefined || form.coordinatePrecision === null
@@ -264,11 +290,11 @@ export function buildProjectReferenceSystem(
   })
 
   // The authority's hemisphere comes from the CRS itself. If it contradicts
-  // the surveyor's selection, refuse rather than silently keep one of them.
-  if (prs.hemisphere && prs.hemisphere !== form.hemisphere) {
+  // the surveyor's legacy selection, refuse rather than silently keep one.
+  if (form.hemisphere && prs.hemisphere && prs.hemisphere !== form.hemisphere) {
     throw new CrsError(
       'CRS_INVALID',
-      `${prs.horizontalCrs} (${prs.horizontalName}) is a ${prs.hemisphere}ern-hemisphere CRS — the project was declared as zone ${form.utmZone}${form.hemisphere}. Change the hemisphere, or declare the matching WGS 84 zone.`,
+      `${prs.horizontalCrs} (${prs.horizontalName}) is a ${prs.hemisphere}ern-hemisphere CRS — the project was declared as zone ${form.utmZone ?? '?'}${form.hemisphere}. Change the hemisphere, or declare the matching WGS 84 zone.`,
     )
   }
 
@@ -298,6 +324,19 @@ function readDistanceMode(raw: unknown): 'grid' | 'ground' {
   throw new CrsError(
     'CRS_INVALID',
     `Stored reference system has no valid distance mode (received: ${String(raw)}). Re-declare the project reference system.`,
+  )
+}
+
+/**
+ * Read the stored linear unit. A row written before the unit metadata existed
+ * still says 'metres' explicitly (migration 065 CHECK); an unknown value is a
+ * corrupt declaration, never coerced to metres.
+ */
+function readLinearUnit(raw: unknown): LinearUnit {
+  if (raw === 'metres' || raw === 'international_feet' || raw === 'us_survey_feet') return raw
+  throw new CrsError(
+    'CRS_INVALID',
+    `Stored reference system has an invalid linear unit (received: ${String(raw)}). Re-declare the project reference system.`,
   )
 }
 
@@ -332,6 +371,12 @@ export function toReferenceSystemRow(
   declaredBy: string | null,
 ): Record<string, unknown> {
   const { prs } = record
+  if (record.jurisdiction) {
+    throw new CrsError(
+      'PRS_INCOMPLETE',
+      'Jurisdiction metadata cannot be persisted yet: project_reference_systems has no jurisdiction columns. Apply an additive migration (jurisdiction_country, sub_jurisdiction, rule_profile_id, rule_profile_version, jurisdiction_effective_date, authority_citation, review_date, capability_states JSONB) before declaring it.',
+    )
+  }
   return {
     project_id: projectId,
     horizontal_crs: prs.horizontalCrs,
@@ -378,6 +423,10 @@ export function fromReferenceSystemRow(
 
   const distanceMode = readDistanceMode(row.distance_mode)
   const precision = readCoordinatePrecision(row.coordinate_precision)
+  const units = readLinearUnit(row.units)
+  // Axis order is authority metadata for the code, not a property of the
+  // stored numbers; reconstruct it from the registry rather than guessing.
+  const axisOrder: AxisOrder = describeCrs(crs)?.axisOrder ?? 'easting_northing'
 
   const datumName = optionalString(row.datum_name)
   if (!datumName) {
@@ -436,7 +485,8 @@ export function fromReferenceSystemRow(
     horizontalCrs: crs,
     horizontalName: optionalString(row.horizontal_name) ?? crs,
     datum: datumName,
-    units: 'metres',
+    units,
+    axisOrder,
     zone: optionalNumber(row.zone),
     hemisphere,
     verticalDatum: optionalString(row.vertical_datum),

@@ -16,6 +16,8 @@ export interface OfflineObservation {
   id: string;
   surveyId: string;
   projectId: string;
+  /** Recorded account. Rows written before attribution existed have none. */
+  ownerId?: string;
   fromStationId: string;
   toStationId: string;
   rawHorizontalAngle: number | null;

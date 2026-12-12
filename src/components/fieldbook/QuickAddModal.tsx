@@ -94,19 +94,20 @@ export function QuickAddModal({ onAdd, onClose }: QuickAddModalProps) {
   const labelClass = 'block text-sm font-medium mb-1';
 
   return (
-    <div className="fixed inset-0 bg-black/50 z-50 flex items-end">
-      <div className="w-full bg-white rounded-t-2xl max-h-[95vh] overflow-auto flex flex-col">
-        <div className="sticky top-0 bg-white border-b px-4 py-3 flex items-center justify-between">
+    <div className="fixed inset-0 z-50 flex items-end bg-black/50" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label="New observation" onClick={event => event.stopPropagation()} className="flex max-h-[95dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-white">
+        <div className="sticky top-0 flex shrink-0 items-center justify-between border-b bg-white px-4 py-3">
           <h2 className="text-lg font-semibold">New Observation</h2>
           <button
             onClick={onClose}
-            className="p-2 rounded-lg hover:bg-gray-100"
+            aria-label="Close new observation"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg hover:bg-gray-100"
           >
             <X className="w-6 h-6" />
           </button>
         </div>
 
-        <div className="flex-1 overflow-auto p-4 space-y-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4">
           <div>
             <label htmlFor="qa-from-station" className={labelClass}>From Station</label>
             <input
@@ -223,7 +224,7 @@ export function QuickAddModal({ onAdd, onClose }: QuickAddModalProps) {
           </div>
         </div>
 
-        <div className="sticky bottom-0 p-4 bg-white border-t">
+        <div className="shrink-0 border-t bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <button
             onClick={handleSubmit}
             disabled={!form.station_from || !form.station_to || !form.slope_distance || saving}

@@ -365,7 +365,7 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
               <Link
                 href={getParentPath(pathname)}
                 onClick={handleBack}
-                className="flex items-center gap-1.5 text-[var(--accent)] hover:text-[#FFB84D] transition-colors py-2 px-1"
+                className="flex min-h-11 items-center gap-1.5 text-[var(--accent)] hover:text-[#FFB84D] transition-colors py-2 px-1"
                 aria-label="Go back"
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2.5}>
@@ -375,7 +375,7 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
               </Link>
             ) : (
               /* Default Logo on mobile root pages */
-              <Link href={showDashboardEntry ? '/' : '/dashboard'} prefetch={false}>
+              <Link href={showDashboardEntry ? '/' : '/dashboard'} prefetch={false} className="inline-flex min-h-11 items-center">
                 <MetarduLogo color="var(--text-primary)" size={24} showWordmark={true} />
               </Link>
             )}
@@ -703,7 +703,7 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
                 aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
                 aria-expanded={mobileMenuOpen}
                 aria-controls="primary-nav-menu"
-                className="inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]"
               >
                 <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   {mobileMenuOpen ? (
@@ -719,14 +719,18 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
 
         {/* Mobile Menu */}
         {mobileMenuOpen && (
-          <div id="primary-nav-menu" className="lg:hidden bg-[var(--bg-primary)] border-t border-[var(--border-color)] max-h-[calc(100dvh-5rem)] overflow-y-auto pb-4">
+          <div
+            id="primary-nav-menu"
+            className={`lg:hidden bg-[var(--bg-primary)] border-t border-[var(--border-color)] overflow-y-auto overscroll-contain pb-[max(1rem,env(safe-area-inset-bottom,0px))] ${hasMobileDock ? 'mobile-nav-spacer' : ''}`}
+            style={{ maxHeight: 'calc(100dvh - 5rem - env(safe-area-inset-top, 0px))' }}
+          >
             <div className="py-2">
               <label className="mx-4 mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-color)] py-3 text-sm text-[var(--text-secondary)]">
                 Language
                 <select aria-label="Language" value={language} onChange={event => {
                   const selected = languages.find(item => item.code === event.target.value)
                   if (selected) setLanguage(selected.code)
-                }} className="min-h-10 max-w-full rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 text-[var(--text-primary)]">
+                }} className="min-h-11 max-w-full rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 text-[var(--text-primary)]">
                   {languages.map(item => <option key={item.code} value={item.code}>{item.name}</option>)}
                 </select>
               </label>
@@ -760,22 +764,22 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
                   <div className="px-4 py-1">
                     <span className="text-[10px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">Field Operations</span>
                   </div>
-                  <Link href="/field/collect" className="block px-4 py-2 text-[var(--text-primary)] hover:text-[var(--accent)]">
+                  <Link href="/field/collect" className="flex min-h-11 items-center px-4 text-[var(--text-primary)] hover:text-[var(--accent)]">
                     Collect points
                   </Link>
-                  <Link href="/field/setout" className="block px-4 py-2 text-[var(--text-primary)] hover:text-[var(--accent)]">
+                  <Link href="/field/setout" className="flex min-h-11 items-center px-4 text-[var(--text-primary)] hover:text-[var(--accent)]">
                     Set out
                   </Link>
-                  <Link href="/schedule" className="block px-4 py-2 text-[var(--text-primary)] hover:text-[var(--accent)]">
+                  <Link href="/schedule" className="flex min-h-11 items-center px-4 text-[var(--text-primary)] hover:text-[var(--accent)]">
                     Job Schedule
                   </Link>
-                  <Link href="/field" className="block px-4 py-2 text-[var(--text-primary)] hover:text-[var(--accent)]">
+                  <Link href="/field" className="flex min-h-11 items-center px-4 text-[var(--text-primary)] hover:text-[var(--accent)]">
                     {t('field.fieldMode')}
                   </Link>
-                  <Link href="/beacons" className="block px-4 py-2 text-[var(--text-primary)] hover:text-[var(--accent)]">
+                  <Link href="/beacons" className="flex min-h-11 items-center px-4 text-[var(--text-primary)] hover:text-[var(--accent)]">
                     Beacon Registry
                   </Link>
-                  <Link href="/docs" className="block px-4 py-2 text-[var(--text-primary)] hover:text-[var(--accent)]">
+                  <Link href="/docs" className="flex min-h-11 items-center px-4 text-[var(--text-primary)] hover:text-[var(--accent)]">
                     Documentation
                   </Link>
                 </div>
@@ -784,7 +788,7 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
               {isAuthenticated && (
                 <>
                   <div className="border-t border-[var(--border-color)] my-2"></div>
-                  <Link href="/account" className="block px-4 py-2 text-[var(--text-primary)] hover:text-[var(--accent)]">
+                  <Link href="/account" className="flex min-h-11 items-center px-4 text-[var(--text-primary)] hover:text-[var(--accent)]">
                     Account
                   </Link>
                   {isAdminUser && (
@@ -797,7 +801,7 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
                       </Link>
                     </>
                   )}
-                  <button onClick={handleSignOut} className="block w-full text-left px-4 py-2 text-[var(--text-primary)] hover:text-[var(--accent)]">
+                  <button onClick={handleSignOut} className="flex min-h-11 w-full items-center px-4 text-left text-[var(--text-primary)] hover:text-[var(--accent)]">
                     {t('nav.signOut')}
                   </button>
                 </>
@@ -806,10 +810,10 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
               {!isAuthenticated && (
                 <>
                   <div className="border-t border-[var(--border-color)] my-2"></div>
-                  <Link href="/login" className="block px-4 py-2 text-[var(--accent)]">
+                  <Link href="/login" className="flex min-h-11 items-center px-4 text-[var(--accent)]">
                     Log In
                   </Link>
-                  <Link href="/register" className="block px-4 py-2 text-[var(--accent)] font-semibold">
+                  <Link href="/register" className="flex min-h-11 items-center px-4 text-[var(--accent)] font-semibold">
                     Get Started
                   </Link>
                 </>

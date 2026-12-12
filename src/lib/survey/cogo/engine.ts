@@ -11,14 +11,18 @@
 
 // ─── Types ───────────────────────────────────────────────────────
 
+import { distanceBearing } from '@/lib/engine/distance';
+
 export interface Point {
   easting: number;
   northing: number;
 }
 
 export interface BearingDistance {
-  bearing: number;   // Decimal degrees (0-360)
+  bearing: number;   // Decimal degrees (0-360), NaN when indeterminate (coincident points)
   distance: number;  // Meters
+  /** True when the points coincide, so the bearing is indeterminate. */
+  indeterminate?: boolean;
 }
 
 export interface IntersectionResult {
@@ -28,6 +32,10 @@ export interface IntersectionResult {
   distance1: number;
   bearing2: number;
   distance2: number;
+  /** Explicit classification: a shallow crossing is not an ordinary solution. */
+  status?: 'ok' | 'parallel' | 'near_parallel';
+  /** |sin| of the angle between the two lines. */
+  sinAngle?: number;
 }
 
 // ─── Core COGO Functions ─────────────────────────────────────────
@@ -42,15 +50,10 @@ export interface IntersectionResult {
  * @returns Bearing (degrees) and distance (meters)
  */
 export function computeBearingAndDistance(from: Point, to: Point): BearingDistance {
-  const dE = to.easting - from.easting;
-  const dN = to.northing - from.northing;
-  
-  let bearing = Math.atan2(dE, dN) * 180 / Math.PI;
-  if (bearing < 0) bearing += 360;
-  
-  const distance = Math.sqrt(dE * dE + dN * dN);
-  
-  return { bearing, distance };
+  // Canonical inverse: src/lib/engine/distance.ts. Coincident points yield an
+  // indeterminate (NaN) bearing, never a silent 0°.
+  const r = distanceBearing(from, to);
+  return { bearing: r.bearing, distance: r.distance, indeterminate: r.indeterminate };
 }
 
 /**
@@ -102,20 +105,26 @@ export function lineLineIntersection(
   const sinT2 = Math.sin(theta2);
   const cosT2 = Math.cos(theta2);
   
-  // Cross product of direction vectors
+  // Cross product of direction vectors = sin(angle between them)
   const cross = sinT1 * cosT2 - cosT1 * sinT2;
-  
-  // Check if lines are parallel
-  const exists = Math.abs(cross) > 1e-12;
-  
+  const sinAngle = Math.abs(cross)
+
+  // A shallow crossing is ill-conditioned: distinguish it from a true
+  // parallel pair and from a genuine solution.
+  const status: 'ok' | 'parallel' | 'near_parallel' =
+    sinAngle === 0 ? 'parallel' : sinAngle < 1e-6 ? 'near_parallel' : 'ok'
+  const exists = status === 'ok'
+
   if (!exists) {
     return {
-      point: { easting: 0, northing: 0 },
+      point: { easting: Number.NaN, northing: Number.NaN },
       exists: false,
       bearing1,
       distance1: 0,
       bearing2,
       distance2: 0,
+      status,
+      sinAngle,
     };
   }
   
@@ -141,6 +150,8 @@ export function lineLineIntersection(
     distance1: bd1.distance,
     bearing2: bd2.bearing,
     distance2: bd2.distance,
+    status,
+    sinAngle,
   };
 }
 

@@ -38,6 +38,19 @@ function closureCoefficient(value: number | undefined): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 10;
 }
 
+/**
+ * Explicit closure verdict. Unknown is 'not_evaluated', never a pass:
+ * without both a closing RL and a run length there is nothing to compare.
+ */
+function closureVerdict(
+  closingRL: number | undefined,
+  allowableMisclosure: number | undefined,
+  misclosure: number
+): 'acceptable' | 'excessive' | 'not_evaluated' {
+  if (closingRL === undefined || allowableMisclosure === undefined) return 'not_evaluated';
+  return Math.abs(misclosure) <= allowableMisclosure ? 'acceptable' : 'excessive';
+}
+
 export function riseAndFall(input: LevelingInput): LevelingResult {
   const { readings, openingRL, closingRL, distanceKm } = input;
 
@@ -142,8 +155,9 @@ export function riseAndFall(input: LevelingInput): LevelingResult {
   const isAcceptable = closingRL !== undefined && allowableMisclosure !== undefined
     ? Math.abs(misclosure) <= allowableMisclosure
     : false;
+  const closureStatus = closureVerdict(closingRL, allowableMisclosure, misclosure);
 
-  if (closingRL !== undefined && isAcceptable && misclosure !== 0) {
+  if (closureStatus === 'acceptable' && misclosure !== 0) {
     const adjustableIndexes: number[] = [];
     for (let i = 1; i < results.length; i++) {
       if (results[i].reducedLevel !== undefined && (results[i].is !== undefined || results[i].fs !== undefined)) {
@@ -169,6 +183,7 @@ export function riseAndFall(input: LevelingInput): LevelingResult {
     arithmeticCheck,
     ...(allowableMisclosure !== undefined ? { allowableMisclosure } : {}),
     isAcceptable,
+    closureStatus,
     closingRLProvided: closingRL !== undefined,
     method: 'rise_and_fall'
   };
@@ -245,6 +260,7 @@ export function heightOfCollimation(input: LevelingInput): LevelingResult {
   const isAcceptable = closingRL !== undefined && allowableMisclosure !== undefined
     ? Math.abs(misclosure) <= allowableMisclosure
     : false;
+  const closureStatus = closureVerdict(closingRL, allowableMisclosure, misclosure);
 
   return {
     readings: results,
@@ -252,6 +268,7 @@ export function heightOfCollimation(input: LevelingInput): LevelingResult {
     arithmeticCheck,
     ...(allowableMisclosure !== undefined ? { allowableMisclosure } : {}),
     isAcceptable,
+    closureStatus,
     closingRLProvided: closingRL !== undefined,
     method: 'height_of_collimation'
   };

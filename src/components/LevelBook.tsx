@@ -233,10 +233,10 @@ export default function LevelBook({ projectId: _projectId }: LevelBookProps) {
                 {result.arithmeticPass ? 'PASS' : 'FAIL'}
               </p>
             </div>
-            <div className={`rounded p-3 ${result.isAcceptable ? 'bg-green-900/30' : 'bg-red-900/30'}`}>
+            <div className={`rounded p-3 ${result.isAcceptable === null ? 'bg-amber-900/30' : result.isAcceptable ? 'bg-green-900/30' : 'bg-red-900/30'}`}>
               <p className="text-xs text-[var(--text-secondary)]">Closure (10√K mm)</p>
-              <p className={`text-lg font-semibold ${result.isAcceptable ? 'text-green-400' : 'text-red-400'}`}>
-                {result.isAcceptable ? 'OK' : 'FAIL'}
+              <p className={`text-lg font-semibold ${result.isAcceptable === null ? 'text-amber-400' : result.isAcceptable ? 'text-green-400' : 'text-red-400'}`}>
+                {result.isAcceptable === null ? 'NOT EVALUATED' : result.isAcceptable ? 'OK' : 'FAIL'}
               </p>
             </div>
           </div>

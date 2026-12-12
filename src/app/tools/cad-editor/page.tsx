@@ -360,13 +360,13 @@ export default function StandaloneCADEditorPage() {
 
       {/* Save to Project Modal */}
       {saveModalOpen && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-gray-900 border border-gray-800 rounded-xl p-5 max-w-md w-full space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-gray-800 pb-3">
-              <h3 className="text-sm font-bold text-gray-100 flex items-center gap-2">
-                <FolderOpen className="w-4 h-4 text-cyan-400" /> Save Drawing to Project
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 backdrop-blur-sm sm:p-4">
+          <div role="dialog" aria-modal="true" aria-label="Save drawing to project" className="max-h-[calc(100dvh-1rem)] w-full max-w-md space-y-4 overflow-y-auto overscroll-contain rounded-xl border border-gray-800 bg-gray-900 p-4 shadow-2xl sm:max-h-[calc(100dvh-2rem)] sm:p-5">
+            <div className="flex items-center justify-between gap-2 border-b border-gray-800 pb-3">
+              <h3 className="flex min-w-0 items-center gap-2 text-sm font-bold text-gray-100">
+                <FolderOpen className="w-4 h-4 shrink-0 text-cyan-400" /> Save Drawing to Project
               </h3>
-              <button type="button" aria-label="Close save dialog" onClick={() => setSaveModalOpen(false)} className="text-gray-400 hover:text-white">
+              <button type="button" aria-label="Close save dialog" onClick={() => setSaveModalOpen(false)} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded text-gray-400 hover:text-white">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -391,7 +391,7 @@ export default function StandaloneCADEditorPage() {
                   <select
                     value={selectedProjectId}
                     onChange={e => setSelectedProjectId(e.target.value)}
-                    className="w-full bg-gray-950 border border-gray-800 rounded px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500"
+                    className="min-h-11 w-full rounded border border-gray-800 bg-gray-950 px-3 py-2 text-base text-white focus:border-cyan-500 focus:outline-none sm:text-xs"
                   >
                     {projects.map(p => (
                       <option key={p.id} value={p.id}>
@@ -402,14 +402,14 @@ export default function StandaloneCADEditorPage() {
                 </div>
 
                 <div className="flex justify-end gap-2 pt-2">
-                  <Button variant="outline" size="sm" onClick={() => setSaveModalOpen(false)} className="text-xs">
+                  <Button variant="outline" size="sm" onClick={() => setSaveModalOpen(false)} className="min-h-11 text-xs">
                     Cancel
                   </Button>
                   <Button
                     size="sm"
                     onClick={handleCommitToProject}
                     disabled={savingToProject || !selectedProjectId}
-                    className="bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold"
+                    className="min-h-11 bg-cyan-600 text-xs font-semibold text-white hover:bg-cyan-500"
                   >
                     {savingToProject ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <Check className="w-3.5 h-3.5 mr-1" />}
                     Save & Sync

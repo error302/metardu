@@ -11,13 +11,29 @@
 import { Point2D, COGOIntersection, COGORadiation, COOResection } from './types';
 import { toRadians } from './angles';
 import { distanceBearing } from './distance';
+import { NEAR_PARALLEL_SIN_ANGLE } from './geometry';
 
-export function bearingIntersection(
+export type BearingIntersectionStatus = 'ok' | 'parallel' | 'near_parallel'
+
+export interface BearingIntersectionDetail {
+  status: BearingIntersectionStatus
+  /** Populated only when status is 'ok'. */
+  intersection: COGOIntersection | null
+  /** |sin| of the angle between the two rays (0 = parallel, 1 = perpendicular). */
+  sinAngle: number
+}
+
+/**
+ * Intersection of two rays with an explicit status, so a near-parallel
+ * crossing is distinguishable from a genuine solution and from a truly
+ * parallel pair.
+ */
+export function bearingIntersectionDetailed(
   stationA: Point2D,
   bearingA: number,
   stationB: Point2D,
   bearingB: number
-): COGOIntersection | null {
+): BearingIntersectionDetail {
   // Intersection of two rays defined by station + bearing (WCB from North)
   // A + t*vA = B + u*vB
   const radA = toRadians(bearingA);
@@ -32,7 +48,10 @@ export function bearingIntersection(
   const dy = stationB.northing - stationA.northing;
 
   const det = vAx * (-vBy) - vAy * (-vBx); // = vAy*vBx - vAx*vBy
-  if (Math.abs(det) < 1e-12) return null; // parallel / nearly parallel
+  const sinAngle = Math.abs(det)
+
+  if (sinAngle === 0) return { status: 'parallel', intersection: null, sinAngle }
+  if (sinAngle < NEAR_PARALLEL_SIN_ANGLE) return { status: 'near_parallel', intersection: null, sinAngle }
 
   // Solve:
   // t*vAx - u*vBx = dx
@@ -44,12 +63,30 @@ export function bearingIntersection(
     easting: stationA.easting + t * vAx,
     northing: stationA.northing + t * vAy,
   };
-  
+
   return {
-    point,
-    distanceFromA: t,
-    distanceFromB: u
-  };
+    status: 'ok',
+    sinAngle,
+    intersection: {
+      point,
+      distanceFromA: t,
+      distanceFromB: u
+    }
+  }
+}
+
+/**
+ * Legacy convenience wrapper: returns the intersection only for a
+ * well-conditioned solution (`null` for parallel or near-parallel rays).
+ * Use `bearingIntersectionDetailed` when the reason for failure matters.
+ */
+export function bearingIntersection(
+  stationA: Point2D,
+  bearingA: number,
+  stationB: Point2D,
+  bearingB: number
+): COGOIntersection | null {
+  return bearingIntersectionDetailed(stationA, bearingA, stationB, bearingB).intersection
 }
 
 export function distanceIntersection(

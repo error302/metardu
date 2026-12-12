@@ -79,7 +79,7 @@ export const FieldConnectionBar = memo(function FieldConnectionBar({
   const deviceName = device?.name || instrumentInfo?.model || 'Instrument'
 
   return (
-    <div className="flex items-center gap-3 px-4 py-2.5 bg-[var(--bg-secondary)] border-b border-[var(--border-color)]">
+    <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 py-2">
       {/* Instrument connection status — neutral until an attempt fails */}
       <button
         type="button"
@@ -87,10 +87,10 @@ export const FieldConnectionBar = memo(function FieldConnectionBar({
         disabled={!chipActionable}
         aria-live="polite"
         title={chipActionable ? 'Open the instrument connection panel' : undefined}
-        className={`flex min-h-9 items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium ${chipClass} ${chipActionable ? 'cursor-pointer hover:brightness-110' : 'cursor-default'}`}
+        className={`flex min-h-11 min-w-0 max-w-full items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium ${chipClass} ${chipActionable ? 'cursor-pointer hover:brightness-110' : 'cursor-default'}`}
       >
-        <ChipIcon className={`w-4 h-4 ${isPending ? 'animate-spin' : ''}`} aria-hidden />
-        <span>
+        <ChipIcon className={`h-4 w-4 shrink-0 ${isPending ? 'animate-spin' : ''}`} aria-hidden />
+        <span className="min-w-0 truncate">
           {isConnected ? `${chipLabel} · ${deviceName}` : chipLabel}
         </span>
       </button>
@@ -103,7 +103,7 @@ export const FieldConnectionBar = memo(function FieldConnectionBar({
 
       {/* GNSS Fix Quality */}
       {isConnected && latestPoint?.source === 'nmea' && (
-        <div className="flex items-center gap-2 text-sm">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
           <span className={`px-2 py-0.5 rounded font-mono text-xs ${
             (latestPoint.quality ?? 0) >= 4
               ? 'bg-[color-mix(in_srgb,var(--success)_20%,transparent)] text-[var(--success)]'
@@ -127,13 +127,13 @@ export const FieldConnectionBar = memo(function FieldConnectionBar({
       )}
 
       {/* Spacer */}
-      <div className="flex-1" />
+      <div className="hidden flex-1 sm:block" />
 
       {/* Sync Status — internet/sync is a separate concern from the instrument */}
       <button
         onClick={onSyncClick}
         disabled={!isOnline || isSyncing || pendingSyncCount === 0}
-        className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        className="ml-auto flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         title={isOnline ? 'Sync now' : 'Offline — will sync when online'}
       >
         {isSyncing ? (

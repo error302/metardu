@@ -1,4 +1,5 @@
 import { logger } from '../logger'
+import { neutralizeCsvFormula } from './csvSafety'
 
 /**
  * METARDU — Shared export utilities for PDF and CSV downloads
@@ -12,10 +13,11 @@ import { logger } from '../logger'
 /** Join rows (arrays of strings) into a CSV string with proper escaping */
 export function toCSV(headers: string[], rows: string[][]): string {
   const escapeCell = (v: string) => {
-    if (v.includes(',') || v.includes('"') || v.includes('\n')) {
-      return `"${v.replace(/"/g, '""')}"`
+    const safe = neutralizeCsvFormula(v)
+    if (safe.includes(',') || safe.includes('"') || safe.includes('\n')) {
+      return `"${safe.replace(/"/g, '""')}"`
     }
-    return v
+    return safe
   }
   const headerLine = headers.map(escapeCell).join(',')
   const dataLines = rows.map(row => row.map(escapeCell).join(','))

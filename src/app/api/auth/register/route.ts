@@ -26,10 +26,17 @@ interface UserRow {
 }
 
 const registerSchema = z.object({
-  email: z.string().trim().email('Invalid email address'),
-  password: z.string().min(8, 'Password must be at least 8 characters'),
-  fullName: z.string().trim().min(2, 'Full name must be at least 2 characters'),
-  iskNumber: z.string().optional(),
+  email: z.string().trim().email('Invalid email address').max(254, 'Email address is too long'),
+  // bcrypt only hashes the first 72 BYTES and silently ignores the rest, so an
+  // over-long password would make two different passwords equivalent. Bound
+  // both characters and UTF-8 bytes (a 30-character emoji password can exceed
+  // 72 bytes).
+  password: z.string()
+    .min(8, 'Password must be at least 8 characters')
+    .max(72, 'Password must be at most 72 characters')
+    .refine(value => new TextEncoder().encode(value).length <= 72, 'Password must be at most 72 bytes'),
+  fullName: z.string().trim().min(2, 'Full name must be at least 2 characters').max(100, 'Full name must be at most 100 characters'),
+  iskNumber: z.string().trim().max(50, 'ISK number is too long').optional(),
 })
 
 export async function POST(request: NextRequest) {
@@ -61,10 +68,13 @@ export async function POST(request: NextRequest) {
     )
 
     if (existing.length > 0) {
-      return NextResponse.json(
-        { error: 'An account with this email already exists.' },
-        { status: 409 }
-      )
+      // Do not reveal whether an email is registered: perform the same bcrypt
+      // work as the create path (so response timing does not distinguish the
+      // branches) and return the same 200 shape a new signup gets. The client
+      // then attempts auto-login; with wrong credentials it shows the generic
+      // "check your email" success state either way.
+      await bcrypt.hash(password, 12)
+      return NextResponse.json({ success: true })
     }
 
     // Hash password
@@ -128,6 +138,11 @@ export async function POST(request: NextRequest) {
       ...onboarding,
     })
   } catch (err: unknown) {
+    // A concurrent duplicate signup hits the users.email unique constraint.
+    // Return the same generic success instead of a distinguishable 500.
+    if (typeof err === 'object' && err !== null && (err as { code?: string }).code === '23505') {
+      return NextResponse.json({ success: true })
+    }
     const message = err instanceof Error ? (err as Error).message : 'Unknown error'
     logger.error('[register] Error:', { message })
     return NextResponse.json(

@@ -27,31 +27,38 @@ export function generateNonce(): string {
  * In development, 'unsafe-eval' is added for HMR / hot reload.
  *
  * AUDIT FIX (M10, 2026-07-02): Added 'unsafe-inline' to script-src.
- * Next.js 14 App Router generates inline RSC scripts (self.__next_f.push)
- * that don't carry the nonce attribute, so 'unsafe-inline' is required
- * for the app to function. The nonce is also included for components
- * that DO use it (via the <Script nonce={...}> tag). When upgrading to
- * Next.js 15, 'unsafe-inline' can be removed — Next.js 15 properly
- * injects nonces into all inline scripts.
+ *
+ * WHY 'unsafe-inline' MUST STAY (re-reviewed 2026-12-12 on Next.js 15.5.28):
+ *  1. The root layout (src/app/layout.tsx) renders its own inline scripts (font
+ *     flipper, next-themes init) as plain <script> elements without a nonce.
+ *     CSP3 ignores 'unsafe-inline' whenever a nonce is present, so adding a
+ *     nonce to script-src would block them.
+ *  2. Tagging those scripts with the per-request nonce requires reading
+ *     headers() in the root layout, which forces every page dynamic and breaks
+ *     the Capacitor static export ("used headers" on every page).
+ *  3. Third-party inline snippets (PayPal) are outside our control.
+ * Next.js 15 does propagate a nonce from the CSP header to its own RSC
+ * scripts, but it cannot fix (1)-(3), and removing 'unsafe-inline' without
+ * browser verification of the payment and mobile flows would be an unproven
+ * regression. The nonce plumbing is therefore kept (x-nonce header) so a
+ * future layout change can move the inline scripts to external files and
+ * adopt nonce-only script-src. Until then this is a documented residual risk,
+ * not an oversight.
  */
 export function getCspHeaders(_nonce: string) {
   // `_nonce` is retained (unused) so middleware can keep generating a
-  // per-request nonce and passing the x-nonce header — the plumbing
-  // returns with the Next.js 15 upgrade (see script-src comment).
+  // per-request nonce and passing the x-nonce header: the plumbing is ready
+  // for the layout changes described above.
   const isDev = process.env.NODE_ENV === 'development'
 
   return {
     'Content-Security-Policy': [
       `default-src 'self'`,
-      // 'unsafe-inline' required for Next.js 14 RSC inline scripts. The
-      // nonce was removed from script-src (2026-08-12): per CSP3, a nonce
-      // makes 'unsafe-inline' ignored, which forced the root layout to read
-      // headers() (x-nonce) to tag every inline script — and headers() in
-      // the root layout breaks the Capacitor static export ("used headers"
-      // on every page, Mobile Build Verification CI failure). With
-      // 'unsafe-inline' alone the inline scripts work and the export stays
-      // green. Reintroduce the nonce together with the Next.js 15 upgrade,
-      // when Next injects nonces into RSC scripts automatically.
+      // 'unsafe-inline' required: see the getCspHeaders doc comment above for
+      // the exact reasons (non-nonced inline scripts in the root layout,
+      // Capacitor static export, third-party snippets). The nonce is
+      // deliberately NOT in script-src: per CSP3 a nonce makes
+      // 'unsafe-inline' ignored, which would block those scripts.
       `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''} 'wasm-unsafe-eval' https://static.cloudflareinsights.com https://www.paypal.com https://*.paypal.com https://*.paypalobjects.com`,
       `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net`,
       `font-src 'self' https://fonts.gstatic.com`,

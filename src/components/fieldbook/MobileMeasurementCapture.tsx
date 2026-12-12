@@ -190,7 +190,7 @@ export function MobileMeasurementCapture({ onCapture, stationName, surveyType }:
     : ['gps', 'bearing-distance', 'angle', 'offset']
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-40 lg:hidden">
+    <div className="fixed inset-x-0 bottom-0 z-40 pb-[env(safe-area-inset-bottom)] lg:hidden">
       <div className="bg-[#0d0d14]/95 backdrop-blur-xl border-t border-white/[0.06] px-3 py-2 flex items-center justify-between gap-2">
         <GPSGuardrail compact onAccuracyChange={handleAccuracyChange} />
         <span className="text-[10px] text-gray-500 truncate">{station ? `Stn: ${station}` : 'No station set'}</span>
@@ -220,13 +220,13 @@ export function MobileMeasurementCapture({ onCapture, stationName, surveyType }:
       )}
 
       {showForm && (
-        <div className="bg-[#0d0d14]/98 backdrop-blur-2xl border-t border-white/[0.06] rounded-t-2xl max-h-[75vh] overflow-y-auto">
+        <div className="max-h-[75dvh] overflow-y-auto overscroll-contain rounded-t-2xl border-t border-white/[0.06] bg-[#0d0d14]/98 backdrop-blur-2xl">
           <div className="sticky top-0 bg-[#0d0d14]/98 backdrop-blur-xl border-b border-white/[0.06] px-4 py-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
               {(() => { const Icon = MODE_CONFIG[mode].icon; return <Icon className={`w-4 h-4 ${MODE_CONFIG[mode].color}`} /> })()}
               <span className="text-sm font-medium text-white">{MODE_CONFIG[mode].label}</span>
             </div>
-            <button onClick={() => setShowForm(false)} className="w-8 h-8 flex items-center justify-center rounded-lg text-gray-400 hover:text-white hover:bg-white/[0.06]">
+            <button onClick={() => setShowForm(false)} aria-label="Close capture form" className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-gray-400 hover:bg-white/[0.06] hover:text-white">
               <X className="w-4 h-4" />
             </button>
           </div>

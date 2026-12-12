@@ -5,6 +5,9 @@ import { formatBearingWcbDms, formatDistanceMeters, fullNumber } from '@/lib/sol
 
 export function bearingSolvedFromCoords(input: { e1: number; n1: number; e2: number; n2: number }): Solved<ReturnType<typeof distanceBearing>> & { solution: Solution } {
   const r = distanceBearing({ easting: input.e1, northing: input.n1 }, { easting: input.e2, northing: input.n2 })
+  if (r.indeterminate) {
+    throw new Error('Bearing is undefined because the two points coincide.')
+  }
   const solution = createSolutionV1({
     title: 'Bearing (WCB) from Coordinates',
     given: [

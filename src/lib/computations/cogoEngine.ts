@@ -1,4 +1,6 @@
-import { bearingToString, backBearing } from '@/lib/engine/angles'
+import { bearingToString } from '@/lib/engine/angles'
+import { shoelaceArea } from '@/lib/engine/area'
+import { distanceBearing } from '@/lib/engine/distance'
 
 // ─── PART 1: INVERSE COMPUTATION ───────────────────────────────────────────────
 // Source: Ghilani & Wolf, Elementary Surveying 16th Ed., Section 10.3
@@ -32,52 +34,40 @@ export interface InverseResult {
   quadrant: string
   steps: InverseStep[]
   arithmeticCheck: { passed: boolean; value: number }
+  /** True when the two points coincide, so bearing/back bearing are indeterminate. */
+  indeterminate: boolean
+}
+
+function quadrantLabel(deltaN: number, deltaE: number): string {
+  if (deltaN > 0 && deltaE > 0) return 'NE'
+  if (deltaN < 0 && deltaE > 0) return 'SE'
+  if (deltaN < 0 && deltaE < 0) return 'SW'
+  if (deltaN > 0 && deltaE < 0) return 'NW'
+  if (deltaN === 0 && deltaE > 0) return 'E'
+  if (deltaN === 0 && deltaE < 0) return 'W'
+  if (deltaE === 0 && deltaN > 0) return 'N'
+  if (deltaE === 0 && deltaN < 0) return 'S'
+  return 'Indeterminate'
 }
 
 export function inverseComputation(input: InverseInput): InverseResult {
   const { e1, n1, e2, n2 } = input
 
-  const deltaE = e2 - e1
-  const deltaN = n2 - n1
-  const distance = Math.sqrt(deltaE * deltaE + deltaN * deltaN)
-  const theta = Math.atan2(Math.abs(deltaE), Math.abs(deltaN)) * 180 / Math.PI
+  // Canonical inverse: @/lib/engine/distance. Coincident points are
+  // indeterminate (NaN bearing), never a silent 0°.
+  const inverse = distanceBearing({ easting: e1, northing: n1 }, { easting: e2, northing: n2 })
+  const deltaE = inverse.deltaE
+  const deltaN = inverse.deltaN
+  const distance = inverse.distance
+  const indeterminate = inverse.indeterminate
+  const theta = indeterminate ? Number.NaN : Math.atan2(Math.abs(deltaE), Math.abs(deltaN)) * 180 / Math.PI
 
   // Source: Ghilani & Wolf, Section 10.3 — Quadrant determination
-  let wcbDecimal: number
-  let quadrant: string
-
-  if (deltaN > 0 && deltaE > 0) {
-    wcbDecimal = theta
-    quadrant = 'NE'
-  } else if (deltaN < 0 && deltaE > 0) {
-    wcbDecimal = 180 - theta
-    quadrant = 'SE'
-  } else if (deltaN < 0 && deltaE < 0) {
-    wcbDecimal = 180 + theta
-    quadrant = 'SW'
-  } else if (deltaN > 0 && deltaE < 0) {
-    wcbDecimal = 360 - theta
-    quadrant = 'NW'
-  } else if (deltaN === 0 && deltaE > 0) {
-    wcbDecimal = 90
-    quadrant = 'E'
-  } else if (deltaN === 0 && deltaE < 0) {
-    wcbDecimal = 270
-    quadrant = 'W'
-  } else if (deltaE === 0 && deltaN > 0) {
-    wcbDecimal = 0
-    quadrant = 'N'
-  } else if (deltaE === 0 && deltaN < 0) {
-    wcbDecimal = 180
-    quadrant = 'S'
-  } else {
-    wcbDecimal = 0
-    quadrant = 'N/A'
-  }
-
-  const wcbDMS = bearingToString(wcbDecimal)
-  const backDecimal = backBearing(wcbDecimal)
-  const backDMS = bearingToString(backDecimal)
+  const wcbDecimal = inverse.bearing
+  const quadrant = quadrantLabel(deltaN, deltaE)
+  const wcbDMS = inverse.bearingDMS
+  const backDecimal = inverse.backBearing
+  const backDMS = inverse.backBearingDMS
 
   const steps: InverseStep[] = [
     {
@@ -122,7 +112,7 @@ export function inverseComputation(input: InverseInput): InverseResult {
     deltaN,
     distance,
     theta,
-    reducedBearing: bearingToString(theta),
+    reducedBearing: indeterminate ? 'Indeterminate' : bearingToString(theta),
     wcbDecimal,
     wcbDMS,
     backBearingDecimal: backDecimal,
@@ -130,6 +120,7 @@ export function inverseComputation(input: InverseInput): InverseResult {
     quadrant,
     steps,
     arithmeticCheck,
+    indeterminate,
   }
 }
 
@@ -493,8 +484,11 @@ export function areaComputation(input: AreaInput): AreaResult {
     })
   }
 
-  const doubleArea = Math.abs(posSum - negSum)
-  const areaSqm = doubleArea / 2
+  const rawDoubleArea = Math.abs(posSum - negSum)
+  // Canonical planar area: @/lib/engine/area.shoelaceArea. `doubleArea` is the
+  // canonical doubled area; the raw diagonal sums stay for the worked steps.
+  const areaSqm = shoelaceArea(pts)
+  const doubleArea = areaSqm * 2
 
   // Method 2: Alternative form (Source: Rule 5 — arithmetic check)
   // 2A = |Σ En(Nn+1 - Nn-1)|
@@ -508,8 +502,8 @@ export function areaComputation(input: AreaInput): AreaResult {
   const areaAlt = doubleAreaAlt / 2
 
   const arithmeticCheck = {
-    passed: Math.abs(doubleArea - doubleAreaAlt) < 0.001,
-    diff: Math.abs(doubleArea - doubleAreaAlt),
+    passed: Math.abs(rawDoubleArea - doubleAreaAlt) < 0.001,
+    diff: Math.abs(rawDoubleArea - doubleAreaAlt),
   }
 
   // Perimeter (Source: Basak)

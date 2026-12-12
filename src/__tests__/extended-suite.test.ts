@@ -71,10 +71,10 @@ describe('Circular Curve', () => {
     expect(result.curveLength).toBeCloseTo(157.08, 1);
   });
 
-  it('should compute degree of curvature', () => {
+  it('should compute degree of curvature (30 m arc basis)', () => {
     const result = computeCircularCurve({
       intersectionAngle: 30,
-      radius: 5729.578, // D = 1°
+      radius: 1718.873, // D = 1° on the 30 m arc basis
     });
     
     expect(result.degreeOfCurvature).toBeCloseTo(1, 2);
@@ -88,8 +88,8 @@ describe('Circular Curve', () => {
 
   it('should compute curve from degree of curvature', () => {
     const result = computeCurveFromDegree(2, 30);
-    // R = 5729.578 / 2 = 2864.789m
-    expect(result.radius).toBeCloseTo(2864.789, 1);
+    // R = 30 / (2° in radians) = 859.437 m (30 m arc basis)
+    expect(result.radius).toBeCloseTo(859.437, 1);
   });
 
   it('should generate setting-out stations', () => {

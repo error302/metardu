@@ -76,8 +76,16 @@ export async function routeFile(options: RouteFileOptions): Promise<ParsedInput>
         return await parseOBJ(file, baseResult)
       case 'BOQ':
         return await parseBOQ(file, baseResult)
-      default:
-        return { ...baseResult, errors: ['Unknown file type'] }
+      default: {
+        // Name the unsupported format honestly instead of a generic failure.
+        const ext = file.name.toLowerCase().split('.').pop() ?? ''
+        const reason = ext === 'gpkg'
+          ? 'GeoPackage (.gpkg) import is not supported. Export the layer as GeoJSON or Shapefile.'
+          : ext === 'las' || ext === 'laz'
+            ? 'LAS/LAZ point clouds are handled by the dedicated point-cloud import, not this file router.'
+            : null
+        return { ...baseResult, errors: [reason ?? 'Unknown file type'] }
+      }
     }
   } catch (error) {
     return {

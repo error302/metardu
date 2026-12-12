@@ -9,6 +9,7 @@
  */
 
 import type { Point } from '../cogo/engine';
+import { shoelaceArea } from '@/lib/engine/area';
 
 // ─── Types ───────────────────────────────────────────────────────
 
@@ -45,17 +46,10 @@ export function computeAreaByShoelace(points: Point[]): AreaResult {
   if (n < 3) {
     throw new Error('Need at least 3 points to compute area');
   }
-  
-  // Shoelace formula
-  let doubleArea = 0;
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n;
-    doubleArea += points[i].easting * points[j].northing;
-    doubleArea -= points[j].easting * points[i].northing;
-  }
-  
-  const areaSqM = Math.abs(doubleArea) / 2;
-  
+
+  // Canonical planar polygon area: @/lib/engine/area.shoelaceArea.
+  const areaSqM = shoelaceArea(points);
+
   // Compute perimeter
   let perimeter = 0;
   for (let i = 0; i < n; i++) {
@@ -64,7 +58,7 @@ export function computeAreaByShoelace(points: Point[]): AreaResult {
     const dN = points[j].northing - points[i].northing;
     perimeter += Math.sqrt(dE * dE + dN * dN);
   }
-  
+
   return {
     areaSqM,
     areaHa: areaSqM / 10000,

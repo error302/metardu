@@ -36,6 +36,18 @@ test('signed-out users do not read a previous account’s device records', () =>
   expect(offlineStorage.getFieldObservations).not.toHaveBeenCalled()
 })
 
+test('pending work and delivery results share one status region instead of stacking banners', async () => {
+  jest.mocked(offlineStorage.getStorageStats).mockResolvedValue({ observations: 3, photos: 0, pendingSync: 3, failedSync: 0, storageUsed: '1 KB' })
+  jest.mocked(syncService.forceSync).mockResolvedValue({ synced: 2, failed: 1 })
+  jest.mocked(syncService.getSyncStatus).mockReturnValue({ isOnline: true, isSyncing: false, message: null, retryAt: null })
+  render(<FieldBookMobile {...props} />)
+  const pending = await screen.findByRole('status')
+  expect(pending).toHaveTextContent('3 readings saved on this device await delivery')
+  fireEvent.click(screen.getByRole('button', { name: /sync \(3\)/i }))
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('2 field items sent; 1 retained'))
+  expect(screen.getAllByRole('status')).toHaveLength(1)
+})
+
 test('a quick reading stays captured once even if subsequent delivery fails', async () => {
   jest.mocked(syncService.syncPending).mockRejectedValue(new Error('Connection lost'))
   render(<FieldBookMobile {...props} />)

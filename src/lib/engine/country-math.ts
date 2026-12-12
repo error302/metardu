@@ -270,11 +270,13 @@ export interface CountrySurveySummary {
   surveyorReport: boolean
   noErasures: boolean
   topographicConfig: {
-    contourInterval: number
-    defaultScale: string
-    rmseClass: 1 | 2 | 3
-    requiresDTM: boolean
+    contourInterval: number | null
+    defaultScale: string | null
+    rmseClass: 1 | 2 | 3 | null
+    requiresDTM: boolean | null
     regulation: string
+    state: 'reviewed' | 'criteria_required'
+    criteria?: string
   }
 }
 
@@ -304,6 +306,8 @@ export function getCountrySurveySummary(country: SurveyingCountry): CountrySurve
       rmseClass: topo.rmseClass,
       requiresDTM: topo.requiresDTM,
       regulation: topo.regulation,
+      state: topo.state,
+      criteria: topo.criteria,
     },
   }
 }

@@ -20,6 +20,11 @@ class MockQueryBuilder {
   }
 }
 jest.mock('@/lib/db/queryBuilder', () => ({ QueryBuilder: MockQueryBuilder }))
+// This suite exercises queued-write idempotency, not plan metering; the
+// points allowance has its own focused route suite.
+jest.mock('@/lib/subscription/subscriptionEngine', () => ({
+  checkPointsLimit: jest.fn(async () => ({ allowed: true })),
+}))
 
 // ─── Route dependencies ─────────────────────────────────────────────────────
 jest.mock('next-auth', () => ({

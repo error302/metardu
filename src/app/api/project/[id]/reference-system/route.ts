@@ -47,8 +47,17 @@ function ownershipError(ownership: Awaited<ReturnType<typeof requireProjectOwner
 function readForm(body: unknown): ProjectReferenceSystemForm {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new CrsError('CRS_INVALID', 'Supply a reference-system declaration object.')
   const raw = (body ?? {}) as Record<string, unknown>
+  const horizontalCrs = referenceText(raw.horizontalCrs, 'Horizontal CRS')
 
-  if (typeof raw.hemisphere !== 'string' || (raw.hemisphere !== 'N' && raw.hemisphere !== 'S')) {
+  // The legacy datum/zone/hemisphere selector is optional once an explicit
+  // registered CRS is declared. Either path is validated by the CRS authority.
+  if (!horizontalCrs && (typeof raw.hemisphere !== 'string' || (raw.hemisphere !== 'N' && raw.hemisphere !== 'S'))) {
+    throw new CrsError(
+      'CRS_INVALID',
+      `Hemisphere must be N or S (received: ${String(raw.hemisphere)}).`,
+    )
+  }
+  if (raw.hemisphere !== undefined && raw.hemisphere !== null && raw.hemisphere !== '' && raw.hemisphere !== 'N' && raw.hemisphere !== 'S') {
     throw new CrsError(
       'CRS_INVALID',
       `Hemisphere must be N or S (received: ${String(raw.hemisphere)}).`,
@@ -96,9 +105,12 @@ function readForm(body: unknown): ProjectReferenceSystemForm {
   const height = reference ? referenceNumber(reference.height, 'Reference ellipsoidal height') : undefined
 
   const form: ProjectReferenceSystemForm = {
-    datum: referenceText(raw.datum, 'Datum') ?? '',
-    utmZone: requiredReferenceNumber(raw.utmZone, 'UTM zone'),
-    hemisphere: raw.hemisphere,
+    horizontalCrs,
+    datum: referenceText(raw.datum, 'Datum'),
+    utmZone: raw.utmZone === undefined || raw.utmZone === null
+      ? undefined
+      : requiredReferenceNumber(raw.utmZone, 'UTM zone'),
+    hemisphere: raw.hemisphere === 'N' || raw.hemisphere === 'S' ? raw.hemisphere : undefined,
     verticalDatum: referenceText(raw.verticalDatum, 'Vertical datum'),
     verticalReference: (raw.verticalReference ?? undefined) as
       | 'orthometric'
@@ -160,6 +172,7 @@ export const PUT = apiHandler(
 
     let form: ProjectReferenceSystemForm | null = null
     let record
+    let prs: ReturnType<typeof buildProjectReferenceSystem> | undefined
     try {
       form = readForm(ctx.body)
       if (form.combinedScaleFactor !== undefined && !form.csfProvenance) {
@@ -168,7 +181,7 @@ export const PUT = apiHandler(
           'State how the adopted combined scale factor was obtained (computed from coordinates, or surveyor-adopted) — provenance is recorded with every declared factor.',
         )
       }
-      const prs = buildProjectReferenceSystem(form)
+      prs = buildProjectReferenceSystem(form)
       record = {
         prs,
         geoidModel: form.geoidModel,
@@ -189,6 +202,7 @@ export const PUT = apiHandler(
       throw err
     }
     if (!form) throw new Error('Declaration form was not parsed')
+    if (!prs) throw new Error('Reference system was not built')
 
     const row = toReferenceSystemRow(ctx.params.id, record, ctx.userId)
     const columns = Object.keys(row)
@@ -243,11 +257,18 @@ export const PUT = apiHandler(
 
       // Keep the denormalized display columns on projects in step with the
       // declaration (reports, title blocks, and map layers read those).
+      // A non-UTM CRS has no zone/hemisphere: store NULL rather than a guess.
+      const rawDatum = form.datum?.trim()
+      const legacyDatum = rawDatum
+        ? normalizeDatumSelection(rawDatum)
+        : prs.datum.length <= 50
+          ? prs.datum
+          : null
       const legacy = await client.query<never>(
         `UPDATE projects
             SET utm_zone = $1, hemisphere = $2, datum = $3, updated_at = NOW()
           WHERE id = $4 AND user_id = $5`,
-        [form.utmZone, form.hemisphere, normalizeDatumSelection(form.datum), ctx.params.id, ctx.userId]
+        [prs.zone ?? null, prs.hemisphere ?? null, legacyDatum, ctx.params.id, ctx.userId]
       )
       if (legacy.rowCount !== 1) throw new Error('Project reference display fields were not stored.')
       await client.query<never>('COMMIT')

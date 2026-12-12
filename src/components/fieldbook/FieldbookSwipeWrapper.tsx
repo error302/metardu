@@ -401,7 +401,7 @@ function ShakeUndoOverlay({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm animate-in fade-in">
-      <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl shadow-2xl p-6 mx-4 max-w-sm w-full">
+      <div role="dialog" aria-modal="true" aria-label="Confirm undo" className="mx-4 max-h-[90dvh] w-full max-w-sm overflow-y-auto overscroll-contain rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)] p-6 shadow-2xl">
         <div className="flex items-center gap-3 mb-4">
           <div className="grid place-items-center w-10 h-10 rounded-full bg-amber-500/15">
             <RotateCcw className="w-5 h-5 text-amber-400" />
@@ -416,13 +416,13 @@ function ShakeUndoOverlay({
         <div className="flex gap-2">
           <button
             onClick={handleConfirm}
-            className="flex-1 py-2.5 text-sm font-semibold bg-red-500/15 text-red-400 rounded-xl border border-red-500/30 hover:bg-red-500/25 transition"
+            className="min-h-11 flex-1 rounded-xl border border-red-500/30 bg-red-500/15 py-2.5 text-sm font-semibold text-red-400 transition hover:bg-red-500/25"
           >
             Undo
           </button>
           <button
             onClick={handleCancel}
-            className="flex-1 py-2.5 text-sm font-semibold bg-[var(--bg-secondary)] text-[var(--text-secondary)] rounded-xl border border-[var(--border-color)] hover:border-[color-mix(in_srgb,var(--accent)_30%,transparent)] transition"
+            className="min-h-11 flex-1 rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] py-2.5 text-sm font-semibold text-[var(--text-secondary)] transition hover:border-[color-mix(in_srgb,var(--accent)_30%,transparent)]"
           >
             Cancel
           </button>

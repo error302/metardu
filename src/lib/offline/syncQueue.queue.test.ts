@@ -48,6 +48,18 @@ it('preserves a caller-supplied requestId and baseRevision', async () => {
   expect(stored.baseRevision).toBe('2026-11-17T05:00:00Z')
 })
 
+it('mints requestIds from the CSPRNG rather than Math.random when crypto exists', async () => {
+  const randomSpy = jest.spyOn(Math, 'random')
+  try {
+    await queueOperation({ ...baseOp })
+
+    expect(mockAdd.mock.calls[0][1].requestId).toBeTruthy()
+    expect(randomSpy).not.toHaveBeenCalled()
+  } finally {
+    randomSpy.mockRestore()
+  }
+})
+
 it('mints distinct requestIds for distinct operations', async () => {
   await queueOperation({ ...baseOp })
   await queueOperation({ ...baseOp })

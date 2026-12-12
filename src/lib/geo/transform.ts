@@ -1,4 +1,4 @@
-import { assertSurveyCrs, CrsError, registerCrs, transformPoint } from '@/lib/spatial/projectCrs'
+import { assertSurveyCrs, CrsError, registerCrs, transformPoint, type CrsUnit } from '@/lib/spatial/projectCrs'
 
 // Explicit compatibility names only. Bare datum names never select a UTM zone.
 const ALIASES: Record<string, string> = {
@@ -25,8 +25,8 @@ export interface TransformOutput {
   points: Array<{ id: string; x: number; y: number; z?: number | null; warning?: string }>
   fromCRS: CoordSystem
   toCRS: CoordSystem
-  fromUnits: 'metres' | 'degrees'
-  toUnits: 'metres' | 'degrees'
+  fromUnits: CrsUnit
+  toUnits: CrsUnit
   fromDatum: string
   toDatum: string
   horizontalOnly: true

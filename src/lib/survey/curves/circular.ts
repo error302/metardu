@@ -63,7 +63,12 @@ export interface CurveStationResult {
  *   LC = 2R × sin(Δ/2)        — Long chord
  *   M = R × (1 - cos(Δ/2))    — Mid-ordinate
  *   E = R × (sec(Δ/2) - 1)    — External distance
- *   D = 5729.578 / R           — Degree of curvature (arc definition, 30m arc)
+ *   D = (30/R) × (180/π)      — Degree of curvature (arc definition, 30 m arc)
+ *
+ * METARDU is metric (SI). The degree of curvature uses the 30 m arc
+ * definition, matching RDM 1.3 Kenya and `computations/roadDesignEngine`.
+ * The former constant 5729.578 was the 100-ft arc definition and disagreed
+ * with the stated 30 m basis.
  */
 export function computeCircularCurve(params: CircularCurveParams): CircularCurveResult {
   const { intersectionAngle, radius } = params;
@@ -76,7 +81,7 @@ export function computeCircularCurve(params: CircularCurveParams): CircularCurve
   const longChordLength = 2 * radius * Math.sin(halfDelta);
   const midOrdinate = radius * (1 - Math.cos(halfDelta));
   const externalDistance = radius * (1 / Math.cos(halfDelta) - 1);
-  const degreeOfCurvature = 5729.578 / radius; // Arc definition (30m arc)
+  const degreeOfCurvature = (30 / radius) * 180 / Math.PI; // Arc definition (30 m arc)
   const deflectionPerMeter = (intersectionAngle / 2) / curveLength; // degrees per meter
   
   return {
@@ -215,13 +220,14 @@ export function computeCurveFromTangent(
 
 /**
  * Compute circular curve from degree of curvature.
- * Degree of curvature (arc definition): D = 5729.578 / R
+ * Degree of curvature (arc definition, 30 m arc): D = (30/R) × (180/π)
+ * so R = 30 × 180 / (π × D).
  */
 export function computeCurveFromDegree(
   degreeOfCurvature: number,
   intersectionAngle: number
 ): CircularCurveResult {
-  const radius = 5729.578 / degreeOfCurvature;
+  const radius = (30 * 180) / (Math.PI * degreeOfCurvature);
   
   return computeCircularCurve({ intersectionAngle, radius });
 }

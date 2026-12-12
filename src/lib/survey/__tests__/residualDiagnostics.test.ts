@@ -98,6 +98,7 @@ describe('kolmogorovSmirnovTest', () => {
   it('returns inconclusive for small samples', () => {
     const result = kolmogorovSmirnovTest([1, 2, 3])
     expect(result.interpretation).toContain('too small')
+    expect(result.passed).toBeNull()
   })
 
   it('handles zero-variance residuals', () => {
@@ -140,6 +141,7 @@ describe('andersonDarlingTest', () => {
   it('returns inconclusive for small samples', () => {
     const result = andersonDarlingTest([1, 2, 3, 4, 5])
     expect(result.interpretation).toContain('too small')
+    expect(result.passed).toBeNull()
   })
 })
 

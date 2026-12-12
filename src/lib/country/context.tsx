@@ -33,7 +33,12 @@ interface CountryContextType {
   isoCode: string
 }
 
-const DEFAULT_COUNTRY: SurveyingCountry = 'kenya'
+/**
+ * Neutral fallback until the user or project declares a jurisdiction.
+ * 'other' is the international entry with no reviewed pack; Kenya is never
+ * assumed from the product's origin.
+ */
+const DEFAULT_COUNTRY: SurveyingCountry = 'other'
 
 const CountryContext = createContext<CountryContextType>({
   country: DEFAULT_COUNTRY,
@@ -46,8 +51,8 @@ const CountryContext = createContext<CountryContextType>({
   getBeacon: () => getBeaconRule(DEFAULT_COUNTRY),
   getFieldNote: () => getFieldNoteRule(DEFAULT_COUNTRY),
   getReportReq: () => getSurveyorReportRequirement(DEFAULT_COUNTRY),
-  flag: 'KE',
-  isoCode: 'KE',
+  flag: '',
+  isoCode: 'XX',
 })
 
 function setCountryCookie(country: SurveyingCountry) {

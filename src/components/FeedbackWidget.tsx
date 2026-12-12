@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { useSession } from 'next-auth/react'
 import {
   type FeedbackCategory,
@@ -40,6 +40,7 @@ export default function FeedbackWidget() {
   const [submitted, setSubmitted] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
 
   const resetForm = useCallback(() => {
     setSubmitted(false)
@@ -48,6 +49,22 @@ export default function FeedbackWidget() {
     setError(null)
     setType('bug')
   }, [])
+
+  const closePanel = useCallback(() => {
+    setIsOpen(false)
+    resetForm()
+  }, [resetForm])
+
+  // Non-modal panel: focus the close control on open and let Escape dismiss.
+  useEffect(() => {
+    if (!isOpen) return
+    closeRef.current?.focus()
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closePanel()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [isOpen, closePanel])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -111,15 +128,20 @@ export default function FeedbackWidget() {
   }
 
   return (
-    <div className="fixed bottom-[168px] right-4 left-4 sm:bottom-32 sm:left-auto bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-xl shadow-2xl w-[calc(100vw-2rem)] sm:w-[22rem] max-h-[70vh] z-50 flex flex-col overflow-hidden">
+    <div
+      role="dialog"
+      aria-label="Feedback"
+      className="fixed z-50 flex flex-col overflow-hidden rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] shadow-2xl left-4 right-4 bottom-[calc(env(safe-area-inset-bottom,0px)+5.5rem)] max-h-[calc(100dvh-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px)-7rem)] sm:left-auto sm:right-4 sm:bottom-8 sm:w-[22rem] sm:max-h-[min(70dvh,40rem)]"
+    >
       {/* Header */}
-      <div className="bg-[var(--accent)] px-4 py-3 flex justify-between items-center flex-shrink-0">
+      <div className="bg-[var(--accent)] pl-4 pr-2 py-2 flex justify-between items-center flex-shrink-0">
         <h3 className="text-black font-bold text-sm">Feedback</h3>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1">
           <div className="flex bg-black/10 rounded-md overflow-hidden">
             <button
               onClick={() => setTab('feedback')}
-              className={`px-2.5 py-1 text-xs font-medium transition-colors ${
+              aria-pressed={tab === 'feedback'}
+              className={`min-h-11 px-3 text-xs font-medium transition-colors ${
                 tab === 'feedback' ? 'bg-black text-[var(--accent)]' : 'text-black/70 hover:text-black'
               }`}
             >
@@ -127,14 +149,20 @@ export default function FeedbackWidget() {
             </button>
             <button
               onClick={() => setTab('changelog')}
-              className={`px-2.5 py-1 text-xs font-medium transition-colors ${
+              aria-pressed={tab === 'changelog'}
+              className={`min-h-11 px-3 text-xs font-medium transition-colors ${
                 tab === 'changelog' ? 'bg-black text-[var(--accent)]' : 'text-black/70 hover:text-black'
               }`}
             >
               What&apos;s New
             </button>
           </div>
-          <button onClick={() => { setIsOpen(false); resetForm() }} className="text-black hover:text-black/60 ml-1" aria-label="Close feedback">
+          <button
+            ref={closeRef}
+            onClick={closePanel}
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-black hover:bg-black/10 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
+            aria-label="Close feedback"
+          >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2.5}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
             </svg>
@@ -143,7 +171,7 @@ export default function FeedbackWidget() {
       </div>
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto min-h-0">
+      <div className="flex-1 overflow-y-auto overscroll-contain min-h-0">
         {tab === 'changelog' ? (
           <ChangelogPanel />
         ) : submitted ? (
@@ -177,7 +205,7 @@ export default function FeedbackWidget() {
                   key={key}
                   type="button"
                   onClick={() => setType(key)}
-                  className={`flex-1 py-3 rounded-lg text-[10px] font-medium transition-all ${
+                  className={`flex-1 min-h-11 py-3 rounded-lg text-[10px] font-medium transition-all ${
                     type === key
                       ? 'bg-[var(--accent)] text-black shadow-md shadow-[color-mix(in_srgb,var(--accent)_20%,transparent)]'
                       : 'bg-[var(--bg-tertiary)] text-[var(--text-secondary)] hover:text-white hover:bg-[var(--border-color)]'
@@ -236,7 +264,7 @@ export default function FeedbackWidget() {
             <button
               type="submit"
               disabled={loading || !message.trim() || !session?.user}
-              className="w-full py-2.5 bg-[var(--accent)] text-black font-bold rounded-lg hover:bg-[var(--accent-dim)] disabled:opacity-40 transition-colors text-sm"
+              className="w-full min-h-11 py-2.5 bg-[var(--accent)] text-black font-bold rounded-lg hover:bg-[var(--accent-dim)] disabled:opacity-40 transition-colors text-sm"
             >
               {loading ? 'Sending...' : 'Submit Feedback'}
             </button>

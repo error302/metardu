@@ -36,6 +36,12 @@ function newRequestId(): string {
   if (cryptoObject && typeof cryptoObject.randomUUID === 'function') {
     return cryptoObject.randomUUID()
   }
+  // Legacy engines without randomUUID still usually expose getRandomValues;
+  // only fall back to Math.random when no CSPRNG exists at all.
+  if (cryptoObject && typeof cryptoObject.getRandomValues === 'function') {
+    const bytes = cryptoObject.getRandomValues(new Uint8Array(8))
+    return `req-${Date.now().toString(36)}-${Array.from(bytes, byte => byte.toString(36).padStart(2, '0')).join('')}`
+  }
   return `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
 }
 

@@ -156,10 +156,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
               <main id="main-content" className="overflow-hidden">
                 {children}
               </main>
-              <div className="fixed bottom-6 right-6 z-50">
+              {/* Keep floating controls clear of the home indicator and notch. */}
+              <div className="fixed right-4 z-50 bottom-[calc(env(safe-area-inset-bottom,0px)+1.5rem)]">
                 <FieldModeToggle />
               </div>
-              <div className="fixed top-4 right-4 z-50 flex items-center gap-2">
+              <div className="fixed right-4 z-50 flex items-center gap-2 top-[calc(env(safe-area-inset-top,0px)+1rem)]">
                 <NotificationBell />
               </div>
               <CommandPalette />
@@ -213,7 +214,19 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const showMobileDock = !fieldbookPage && !collectorPage
   const mainClass = mapPage
     ? 'min-h-0 min-w-0 flex-1 overflow-hidden pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-0'
-    : 'min-h-screen max-w-full overflow-x-hidden' + (showMobileDock ? ' mobile-nav-spacer' : '')
+    : 'min-h-screen max-w-full overflow-x-hidden'
+  // Reserve room for the fixed mobile dock on the whole page flow (main AND
+  // footer), not just inside <main>: otherwise the footer's last rows sit under
+  // the dock when the document is scrolled to the end.
+  const pageContent = (
+    <>
+      <main id="main-content" className={mainClass}>
+        {['/','/dashboard','/projects','/account','/fieldbook'].includes(pathname) && <ChatGPTNoticeBanner />}
+        {children}
+      </main>
+      {!hideGlobalOverlays && <Footer />}
+    </>
+  )
   return (
     <ShellFrame {...frameProps}>
       <SkipToContent />
@@ -233,11 +246,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
                 E2E project-crud shard fails). NavBar's SSR bailout recovers
                 fine client-side without it. */}
             <NavBar hasMobileDock={showMobileDock} />
-            <main id="main-content" className={mainClass}>
-              {['/','/dashboard','/projects','/account','/fieldbook'].includes(pathname) && <ChatGPTNoticeBanner />}
-              {children}
-            </main>
-            {!hideGlobalOverlays && <Footer />}
+            {showMobileDock && !mapPage ? (
+              <div className="mobile-nav-spacer">{pageContent}</div>
+            ) : (
+              pageContent
+            )}
             {!hideGlobalOverlays && <FeedbackWidget />}
             {!hideGlobalOverlays && <HotkeyHelpOverlay />}
             {showMobileDock && <MobileNav />}

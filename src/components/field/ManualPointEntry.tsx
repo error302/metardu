@@ -79,7 +79,7 @@ export function ManualPointEntry({ nextPointId, disabled = false, disabledReason
             Type the coordinates in the project grid. The point is recorded as manually entered —
             the office can tell it apart from instrument measurements.
           </p>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <label className="block text-xs font-medium text-[var(--text-secondary)]">
               Easting
               <input
@@ -88,7 +88,7 @@ export function ManualPointEntry({ nextPointId, disabled = false, disabledReason
                 onChange={(event) => setEasting(event.target.value)}
                 placeholder="e.g. 500123.456"
                 aria-label="Easting (manual entry)"
-                className="mt-1 min-h-11 w-full rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 text-sm text-[var(--text-primary)]"
+                className="mt-1 min-h-11 w-full min-w-0 rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 text-sm text-[var(--text-primary)]"
               />
             </label>
             <label className="block text-xs font-medium text-[var(--text-secondary)]">
@@ -99,7 +99,7 @@ export function ManualPointEntry({ nextPointId, disabled = false, disabledReason
                 onChange={(event) => setNorthing(event.target.value)}
                 placeholder="e.g. 9850123.456"
                 aria-label="Northing (manual entry)"
-                className="mt-1 min-h-11 w-full rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 text-sm text-[var(--text-primary)]"
+                className="mt-1 min-h-11 w-full min-w-0 rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 text-sm text-[var(--text-primary)]"
               />
             </label>
             <label className="block text-xs font-medium text-[var(--text-secondary)]">
@@ -110,7 +110,7 @@ export function ManualPointEntry({ nextPointId, disabled = false, disabledReason
                 onChange={(event) => setElevation(event.target.value)}
                 placeholder="optional"
                 aria-label="Elevation (manual entry, optional)"
-                className="mt-1 min-h-11 w-full rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 text-sm text-[var(--text-primary)]"
+                className="mt-1 min-h-11 w-full min-w-0 rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] px-2 text-sm text-[var(--text-primary)]"
               />
             </label>
           </div>

@@ -7,6 +7,7 @@
 import { utmToWgs84 } from '@/lib/spatial/projectReferenceSystem'
 import { reportCrs } from '@/lib/generators/reportCrs'
 import {validateCoordinateRange} from '@/lib/spatial/projectCrs'
+import { neutralizeCsvFormula } from './csvSafety'
 
 export interface CivilPoint {
   name: string
@@ -34,7 +35,7 @@ function validateCivilPoints(points:CivilPoint[]):asserts points is CompleteCivi
     if([point.easting,point.northing,point.elevation].some(value=>typeof value!=='number'||!Number.isFinite(value)))throw new Error('A civil point has missing or nonfinite coordinates or height. Retain it and complete the source evidence; no zero was invented.')
   }
 }
-const csv=(value:string)=>/[",\r\n]/.test(value)?`"${value.replace(/"/g,'""')}"`:value
+const csv=(value:string)=>{const safe=neutralizeCsvFormula(value);return /[",\r\n]/.test(safe)?`"${safe.replace(/"/g,'""')}"`:safe}
 
 // ── CSV for Civil 3D point import (PENZD format) ─────────────────────────────
 // Civil 3D reads: Point#,Easting,Northing,Elevation,Description

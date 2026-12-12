@@ -318,7 +318,7 @@ export function UniversalMobileObservationForm({
 
   return (
     <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[70] flex items-end animate-[slideUp_0.2s_ease-out]" role="dialog" aria-modal="true" aria-label={`${initialValues ? 'Edit' : 'New'} ${meta.label} reading`}>
-      <div className="w-full bg-[var(--bg-primary)] border-t border-[var(--border-color)] rounded-t-2xl max-h-[92vh] overflow-hidden flex flex-col shadow-2xl">
+      <div className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-[var(--border-color)] bg-[var(--bg-primary)] shadow-2xl">
         {/* Drag handle */}
         <div className="pt-2 pb-1 flex justify-center shrink-0">
           <div className="w-12 h-1.5 bg-[var(--border-color)] rounded-full" />
@@ -392,7 +392,7 @@ export function UniversalMobileObservationForm({
         {/* Body */}
         {savedShot ? (
           /* ── Post-save confirmation: offline-first receipt ── */
-          <div className="flex-1 overflow-y-auto px-4 py-8 flex flex-col items-center justify-center text-center overscroll-contain">
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto overscroll-contain px-4 py-8 text-center">
             <CheckCircle2 className="w-16 h-16 text-emerald-400" strokeWidth={1.5} />
             <h3 className="mt-4 text-xl font-bold text-[var(--text-primary)]">
               Shot #{shotsThisSession} stored
@@ -423,7 +423,7 @@ export function UniversalMobileObservationForm({
           </div>
         ) : (
           /* ── Active wizard screen ── */
-          <div className="flex-1 overflow-y-auto px-4 py-5 space-y-4 overscroll-contain">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-5">
             {currentScreenFields.map((field) => (
               <div key={field.key}>
                 <label htmlFor={`umo-${field.key}`} className={labelClass}>

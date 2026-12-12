@@ -96,15 +96,85 @@ defaults). Docker Desktop has twice dropped host port publishing for the app
 - Verification: 19 suites / 154 tests across the route, idempotency, client
   and offline suites; fieldbook 24/24; `typecheck:app` and `typecheck:tests`
   clean; scoped ESLint clean.
-- Status: **tested**, not deployed. Migration 130 is not applied to any
-  environment yet; the production path keeps working (see the missing-table
-  guard) but gains no dedupe until it is promoted.
-- Promotion note: the registry is now 135 files. `scripts/working-tree-release.mjs`
-  still pins the 129 promotion anchors (baseline 133 / target 134), and
-  `tests/release-plan.test.mjs` already asserted 133 against a 134-file HEAD
-  before this change. Both fail closed on purpose; re-anchor them together with
-  the actual live ledger (tracker baseline: 134 applied) before the next
-  candidate promotion. Do not bump the numbers without that review.
+- Status: **deployed** per the 2026-12-12 promotion receipt (release
+  `8230ad85` live, migration 130). Field validation of the replay path with
+  real devices is still outstanding.
+- Promotion anchors: the release session re-pinned the working-tree registry
+  for the 135-file set (`6fc136fa`, `fe796d76`, `6ae978e9`, ledger 119 applied
+  in the security gate's view of the pinned set).
+
+## Directive coverage audit and fix batch 1 (2026-12-12)
+
+Seven read-only auditors mapped the master directive (§1–§16) against the
+checkout. **No area was found complete end-to-end**; every section is partial,
+with strong verified subsystems (project/tenant authorization with a
+restricted runtime DB role, OAuth identity linking, payment webhooks, CSRF
+origin checks, display/working CRS separation, fieldbook delivery receipts)
+and many source-only or missing capabilities. The full per-requirement
+evidence lives in the audit reports for this date; it is not reproduced here.
+
+Fixed and verified in batch 1:
+
+| Defect | Fix | Evidence |
+|---|---|---|
+| Field journal not account-scoped; non-strict durability; `Math.random` IDs | `getObservations` requires an owner and excludes unattributed rows; `saveObservation` uses strict-durability transactions with a documented fallback; CSPRNG IDs; owner included in the session key and callers wired (`useFieldSessionState`, `FieldDataCollector`) | 317 field/offline tests, 119 fieldbook/field UI tests |
+| Unknown closure reported as PASS | Level book and survey traverse return `null`/`not_evaluated` instead of acceptable; Python level book reduces FS/BS/IS correctly and returns `passes: null` with a reason; QA model gains `NOT_EVALUATED` (persisted as `INFO` + `details.outcome`); print/LevelBook render it neutrally | 777 computation/survey/provenance/print tests, 6 Python tests |
+| Invalid Shapefile writer; non-reimportable GSI export | Real SHP/SHX/DBF writer with closed oriented rings and field descriptors (fails closed on degenerate parcels); GSI-16 uses the word indices the importers read | 32 export tests |
+| Unbounded KMZ decompression; XML entity expansion | Central-directory pre-check + streamed text cap (50 MB/200 entries); XML size cap and entity budget | 12 parser tests |
+| Worker ignored the declared EPSG pair and mislabelled WGS84 UTM as Arc 1960 | Transform goes through the CRS authority; missing grid shifts and unsupported datum pairs are refused | 30 worker tests |
+| Free point allowance never enforced | `/api/db` charges insert/upsert on point-bearing tables, inside the receipt transaction so a replay is not re-charged | 9 route tests, subscription tests |
+
+Combined gates for the batch: `npm run typecheck` (app/tests/tools) clean,
+scoped ESLint clean, `npm run verify:engine` 70/70, `npm run security:gate` OK.
+
+Recorded limitations of batch 1 (not silently fixed):
+
+- `syncObservations`/`getUnsyncedObservations` remain device-wide, so a sync
+  pass can still deliver another account's queued rows on a shared device;
+  `deleteObservation` is not owner-checked; legacy ownerless rows need an
+  explicit recovery path.
+- A point `upsert` that only edits an existing point is charged as a new point
+  by the allowance check.
+- `NOT_EVALUATED` is stored as `INFO` because `qa_results.result` has a
+  four-value CHECK; the QA API still accepts only the legacy values.
+- proj4js cannot apply NTv2 grid shifts, so grid-based datum transforms are
+  refused rather than approximated.
+- Shapefile output was validated structurally, not reopened in external GIS
+  software.
+
+Still open from the audit (later batches): campaign/work-package and
+parent-lineage model, duplicate-detection suite, project-wide QC command
+centre, access-road/network analysis, party/interest register, two-way
+register reconciliation, semantic labels, benchmark fixtures, CAD modify/import
+/ layers, map↔CAD integration, a manifest-bound deliverable package with raw
+archive, reference-declaration generality (axis order, WKT2, feet, vertical
+CRS, epoch) and Kenya-rule isolation, consolidation of duplicate computation
+engines, collaboration posture cleanup, measured performance, and broader
+accessibility coverage. Hardware/instrument, field and production validation
+remain blocked rather than claimed.
+
+## Multi-area completion batch (2026-12-12, not deployed)
+
+Executed with parallel subagents, each on a disjoint file scope, with the main
+agent reviewing every diff and running the combined gates. This is progress on
+the directive, not completion of any area.
+
+| Area | Delivered | Gate evidence | Still open |
+|---|---|---|---|
+| Cadastral reconciliation (§5.3/§5.9) | Shared issue contract, exact/near polygon detectors (fingerprint as filter only, R-tree candidates, area ratio + boundary distance), identifier/near-identifier/point detectors with blocking keys, deterministic 12-lot + scalable fixture with ground truth, scan orchestrator | Reconciliation 70/70 including the 5,000-lot benchmark; 5,000-lot scan measured ~5.5 s median | Campaign/work-package model, QC review UI/queue, access network, party/interest register, register↔geometry matrix, semantic labels, incremental scans |
+| Reference/jurisdiction (§4) | Registry-aware declaration, axis-order + unit metadata, feet conversion, grid-shift refusal, neutral country fallbacks, jurisdiction capability contract | 247 targeted tests, 1,687 broader; typecheck clean | Additive migration for units check + jurisdiction columns; NTv2 grids; reviewed packs; downstream feet/non-UTM deliverables |
+| Computation/QA (§9-10) | Area, inverse, level book and Bowditch consolidated behind canonical modules with parity tests; indeterminate coincident bearings; near-parallel distinction; Crandall fails instead of falling back; 30 m arc basis | `verify:engine` 77/77; 2,043 engine/computation/survey tests | Remaining duplicate LSA/TIN/volume families; external-software validation |
+| Interchange/deliverables (§11) | Real GeoJSON + Shapefile import (bounded, previewed, attributes preserved), CSV formula-injection guard, portable package with raw archive + hashed manifest + trust state, honest GeoTIFF/GeoPackage refusal, IFC conversion report | 50 new tests; 325 focused tests | GeoTIFF, GeoPackage, KML/LandXML geometry import; external-application reopen; per-discipline package completeness |
+| Field/offline (§7-8) | Owner-scoped delivery and deletes, persisted station setup, complete end-of-job package with manifest, strict durability, legacy unattributed review path | 350 offline/field tests (361 with API routes) | Native device durability proof; legacy sync-manager queue still lacks per-entry owner |
+| Security/ops (§14-16) | Trusted-proxy gating for CF header, registration length/enumeration bounds, prototype-pollution guard, upsert-aware point allowance, measured reconciliation benchmark | 43 focused tests; `security:gate` OK | CSP `unsafe-inline` retained with documented reasons; four point-bearing routes still lack the guard; restore rehearsal |
+| Mobile usability (§13) | Safe-area/z-index/overlay fixes across shell, toasts, dialogs, sheets, drawers; field workspace decluttering; fieldbook/CAD dvh caps, sticky closes, single status line; NavBar/feedback/onboarding/sidebar touch targets | Shell 11, field 90, fieldbook/CAD 96 focused tests; all changed files lint clean | Authenticated 360/390 px browser pass and real device/safe-area verification |
+
+Combined gates at the end of the batch: `npm run typecheck` (app/tests/tools)
+clean, ESLint clean on every changed file, `verify:engine` 77/77,
+`security:gate` OK. No migration was created; nothing in this batch is
+deployed. Physical instrument, field and production validation remain blocked.
+
+
 
 ## Program workstreams (evidence, not claims)
 
@@ -114,8 +184,10 @@ defaults). Docker Desktop has twice dropped host port publishing for the app
 | Google sign-in from container | Deployed | IPv4-first fix live (`[net]` startup log); owner re-try pending |
 | Owner password path | Implemented + deployed | OAuth-only accounts can set a first password; Forgot password works |
 | Billing entitlement honesty | Partially deployed | Catalog derives from tiers, white-label/points/member gates live; upgrade-target fix unreleased |
-| Audit trail UI | Tested | This slice |
-| Offline convergence (SW-008) | In progress | Queue retention + server-side write idempotency tested; offline shell fallback remains (native WebView) |
+| Audit trail UI | Deployed | Live in release `8230ad85` |
+| Offline convergence (SW-008) | Server idempotency deployed | Migration 130 live; offline shell fallback remains (native WebView) |
+| Directive coverage audit | Baseline recorded | Seven read-only auditors mapped §1–§16; every area is partial, none complete end-to-end |
+| Correctness fix batch 1 | Tested, not deployed | Field ownership/durability, unknown-as-pass, exports, parser bounds, worker CRS, point allowance |
 | Instrument compatibility | Unvalidated | Needs physical instruments, models and firmware |
 | Device field validation | Blocked | S22 is on a secure lock screen; needs the owner to unlock |
 | Jurisdiction packs | Kenya only | Other packs need authoritative sources and review |
@@ -124,8 +196,8 @@ defaults). Docker Desktop has twice dropped host port publishing for the app
 
 ## Next actions
 
-1. Promote the current batch after review (backup pair, recovery rehearsal,
-   preflight, promote, post-verify) so the audit UI and billing fix go live.
+1. Review and promote fix batch 1 after the usual backup/rehearsal/preflight
+   procedure, then field-validate the owner-scoped journal and sync replay.
 2. Unlock the S22 and finish station setup + point recording by touch.
 3. Finish the SW-008 offline shell fallback with native WebView handling on a
    machine with the `android/` project, then field-validate the queue end to

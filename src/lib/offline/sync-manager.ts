@@ -229,10 +229,19 @@ class SyncManager {
   }
 
   /**
-   * Delete an observation locally.
+   * Delete an observation locally, only for the signed-in owner.
+   *
+   * Without an owner nothing is deleted: on a shared device the row cannot be
+   * proven to belong to the current session. Rows recorded before attribution
+   * existed have no owner and stay retained for explicit review.
    */
-  async deleteObservation(id: string): Promise<void> {
+  async deleteObservation(id: string, ownerId?: string): Promise<void> {
+    const owner = ownerId?.trim();
+    if (!owner) throw new Error('Sign in before deleting a device observation.');
     const db = await getOfflineDB();
+    const existing = await db.get('observations', id);
+    if (!existing) return;
+    if (existing.ownerId !== owner) throw new Error('This observation belongs to another account.');
     await db.delete('observations', id);
 
     await this.enqueue({

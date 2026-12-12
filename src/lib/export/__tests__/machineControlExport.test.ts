@@ -8,6 +8,7 @@ import {
   MACHINE_FORMATS,
   type MachineControlPoint,
 } from '@/lib/export/machineControlExport';
+import { parseGSIContent } from '@/lib/importers/parsers/gsi';
 
 // ─── Test data ─────────────────────────────────────────────────────────────
 
@@ -46,32 +47,47 @@ describe('exportTrimbleCSV()', () => {
 // ─── exportLeicaGSI ──────────────────────────────────────────────────────
 
 describe('exportLeicaGSI()', () => {
-  it('produces lines starting with *', () => {
+  it('produces one point block per point, each starting with *', () => {
     const gsi = exportLeicaGSI(testPoints);
-    const dataLines = gsi.split('\n').filter(l => l.startsWith('*'));
-    expect(dataLines.length).toBeGreaterThan(0);
+    const blocks = gsi.split('\n').filter(l => l.startsWith('*'));
+    expect(blocks).toHaveLength(testPoints.length);
   });
 
-  it('correct GSI word format (starts with *, has word type and point index)', () => {
+  it('writes GSI-16 words with the coordinate/code word indices the importers read', () => {
     const gsi = exportLeicaGSI(testPoints);
-    const dataLines = gsi.split('\n').filter(l => l.startsWith('*'));
-    for (const line of dataLines) {
-      // Format: *WWTTTT[content]
-      // Numeric words: * + 2 + 4 + 10 = 17 chars
-      // String words (code 81): * + 2 + 4 + 8 = 15 chars
-      expect(line[0]).toBe('*');
-      // Word type should be 11, 21, 22, 31, or 81
-      const wt = parseInt(line.substring(1, 3), 10);
-      expect([11, 21, 22, 31, 81]).toContain(wt);
-      expect(line.length).toBeGreaterThanOrEqual(15);
+    const blocks = gsi.split('\n').filter(l => l.startsWith('*'));
+    for (const block of blocks) {
+      // Only the first word carries the '*' line marker.
+      const words = block.slice(1).split(/\s+/);
+      expect(words.map(w => w.slice(0, 2))).toEqual(['11', '81', '82', '83', '71']);
+      for (const word of words) {
+        // GSI-16 word without '*': WI(2) + info(4) + sign(1) + data(16).
+        expect(word).toHaveLength(23);
+        expect(['+', '-']).toContain(word[6]);
+      }
     }
   });
 
-  it('has correct number of word records per point (5 data words)', () => {
-    const gsi = exportLeicaGSI(testPoints);
-    // Per point: word 11 (ID), 21 (E), 22 (N), 31 (Z), 81 (Code) = 5 words
-    const dataLines = gsi.split('\n').filter(l => l.startsWith('*'));
-    expect(dataLines.length).toBe(3 * 5); // 3 points × 5 words
+  it('round-trips coordinates, elevation and code through the GSI importer', () => {
+    const parsed = parseGSIContent(exportLeicaGSI(testPoints));
+    expect(parsed.observations).toHaveLength(testPoints.length);
+
+    parsed.observations.forEach((obs, i) => {
+      expect(obs.easting).toBeCloseTo(testPoints[i].easting, 3);
+      expect(obs.northing).toBeCloseTo(testPoints[i].northing, 3);
+      expect(obs.rl).toBeCloseTo(testPoints[i].elevation, 3);
+      expect(obs.featureCode).toBe(testPoints[i].code);
+    });
+  });
+
+  it('does not inject comment lines into GSI output', () => {
+    const result = exportMachineControl(testPoints, {
+      format: 'leica_gsi',
+      coordinateSystem: 'UTM Zone 37S',
+    });
+    expect(result.content).not.toContain('#');
+    expect(result.content.split('\n').every(l => l.startsWith('*'))).toBe(true);
+    expect(parseGSIContent(result.content).observations).toHaveLength(testPoints.length);
   });
 });
 

@@ -1,3 +1,5 @@
+import { distanceBearing } from '@/lib/engine/distance'
+
 // METARDU Setting Out Engine
 // Source: Ghilani & Wolf, Elementary Surveying 16th Ed., Chapter 23
 // Source: Schofield & Breach, Engineering Surveying 7th Ed., Chapter 9
@@ -70,14 +72,8 @@ function arithToDMS(angle: number): { d: number; m: number; s: number } {
 }
 
 function inverseBearing(e1: number, n1: number, e2: number, n2: number): number {
-  // Source: Ghilani & Wolf, Section 10.3
-  const dE = e2 - e1
-  const dN = n2 - n1
-  const theta = Math.atan2(Math.abs(dE), Math.abs(dN)) * 180 / Math.PI
-  if (dN >= 0 && dE >= 0) return theta
-  if (dN < 0 && dE >= 0) return 180 - theta
-  if (dN < 0 && dE < 0) return 180 + theta
-  return 360 - theta
+  // Canonical inverse: @/lib/engine/distance. Callers validate distinct points.
+  return distanceBearing({ easting: e1, northing: n1 }, { easting: e2, northing: n2 }).bearing
 }
 
 function horizontalAngle(fromBearing: number, toBearing: number): number {

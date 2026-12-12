@@ -1,4 +1,21 @@
-import { generateIDWGrid, parseCSVPoints, wgs84ToArc1960UTM37S, computeBearingDistance } from '@/workers/compute.worker'
+import proj4 from 'proj4'
+
+import {
+  arc1960UTM37SToWGS84,
+  computeBearingDistance,
+  generateIDWGrid,
+  parseCSVPoints,
+  transformCoordinates,
+  wgs84ToArc1960UTM37S,
+} from '@/workers/compute.worker'
+import { registerCrs } from '@/lib/spatial/projectCrs'
+
+// Independent oracle: the EPSG:1122 Arc 1960 → WGS 84 3-parameter shift,
+// exactly as registered for EPSG:21037 (src/lib/map/projectionConstants.ts).
+const ARC1960_UTM37S =
+  '+proj=utm +zone=37 +south +ellps=clrk80 +towgs84=-160,-6,-302 +units=m +no_defs'
+const WGS84_UTM37S = '+proj=utm +zone=37 +south +datum=WGS84 +units=m +no_defs'
+const WGS84_GEO = '+proj=longlat +datum=WGS84 +no_defs'
 
 /**
  * Regression tests for generateIDWGrid (IDW interpolation) in
@@ -130,9 +147,10 @@ describe('parseCSVPoints (CSV column detection)', () => {
     expect(pts[0].easting).toBe(237100)
     expect(pts[0].elevation).toBe(1720.5)
     expect(pts[0].code).toBe('CP')
-    // Nairobi sits ~S01°17', E36°38' in this simplified UTM inverse.
-    expect(pts[0].latitude).toBeCloseTo(-1.2863292, 6)
-    expect(pts[0].longitude).toBeCloseTo(36.6374661, 6)
+    // N/E columns are Arc 1960 UTM 37S; the inverse includes the EPSG:1122
+    // datum shift (a pure WGS84 inverse lands ~300 m away).
+    expect(pts[0].latitude).toBeCloseTo(-1.28906369, 6)
+    expect(pts[0].longitude).toBeCloseTo(36.63832233, 6)
 
     expect(pts[1].pointName).toBe('B2')
     expect(pts[1].elevation).toBe(1721.25)
@@ -200,38 +218,55 @@ describe('parseCSVPoints (CSV column detection)', () => {
   })
 })
 
-describe('wgs84ToArc1960UTM37S (UTM Zone 37S forward transform)', () => {
-  it('maps the zone origin (0° lat, 39°E central meridian) to its exact anchor', () => {
-    // A=0 at the central meridian, M=0 at the equator → easting 500000
-    // and northing exactly the false northing.
-    expect(wgs84ToArc1960UTM37S(0, 39)).toEqual({ northing: 10000000, easting: 500000 })
+describe('wgs84ToArc1960UTM37S (datum-aware UTM Zone 37S transform)', () => {
+  const NAIROBI = { lat: -1.286389, lng: 36.817223 }
+
+  it('applies the Arc 1960 datum shift instead of a pure WGS84 projection', () => {
+    const arc = wgs84ToArc1960UTM37S(NAIROBI.lat, NAIROBI.lng)
+    // The same point through the WGS 84 / UTM 37S CRS (EPSG:32737) is a pure
+    // projection with no datum change.
+    const [wgs] = transformCoordinates({
+      fromEpsg: 4326,
+      toEpsg: 32737,
+      coordinates: [{ latitude: NAIROBI.lat, longitude: NAIROBI.lng }],
+    }) as Array<{ northing: number; easting: number }>
+
+    // A WGS84 UTM coordinate must never be labelled Arc 1960...
+    expect(arc.easting).not.toBeCloseTo(wgs.easting, 1)
+    expect(arc.northing).not.toBeCloseTo(wgs.northing, 1)
+    // ...the two differ by the EPSG:1122 datum shift (tens–hundreds of metres).
+    expect(Math.abs(arc.easting - wgs.easting)).toBeGreaterThan(10)
+    expect(Math.abs(arc.easting - wgs.easting)).toBeLessThan(400)
+    expect(Math.abs(arc.northing - wgs.northing)).toBeGreaterThan(10)
+    expect(Math.abs(arc.northing - wgs.northing)).toBeLessThan(400)
   })
 
-  it('keeps the central meridian exact while moving north of the equator', () => {
-    const res = wgs84ToArc1960UTM37S(0.5, 39)
-    expect(res.easting).toBe(500000)
-    expect(res.northing).toBeGreaterThan(10000000)
-    expect(res.northing).toBeCloseTo(10055265.04, 2)
+  it('matches the independent proj4 oracle with identical datum parameters', () => {
+    const arc = wgs84ToArc1960UTM37S(NAIROBI.lat, NAIROBI.lng)
+    const [e, n] = proj4(WGS84_GEO, ARC1960_UTM37S, [NAIROBI.lng, NAIROBI.lat])
+    expect(arc.easting).toBeCloseTo(e, 2)
+    expect(arc.northing).toBeCloseTo(n, 2)
   })
 
-  it('is stable on a Nairobi reference point', () => {
-    // Nairobi city centre (approx). Pure WGS84 UTM — no Arc datum shift —
-    // so this is the deterministic value of this implementation.
-    const res = wgs84ToArc1960UTM37S(-1.286389, 36.817223)
-    expect(res.northing).toBeCloseTo(9857711.22, 2)
-    expect(res.easting).toBeCloseTo(257113.28, 2)
-    // South of the equator → northing below the 10,000,000 false northing.
-    expect(res.northing).toBeLessThan(10000000)
+  it('recovers a known Arc 1960 control point shifted from its WGS84 UTM position', () => {
+    // Nairobi anchor from goldenRegression.test.ts: Arc 1960 UTM 37S
+    // (257589 E, 9857406 N), proj4-verified.
+    const [wgsE, wgsN] = proj4(ARC1960_UTM37S, WGS84_UTM37S, [257589, 9857406])
+    expect(Math.abs(wgsE - 257589)).toBeGreaterThan(10) // datum shift is real…
+    expect(Math.abs(wgsN - 9857406)).toBeGreaterThan(10)
+    expect(Math.abs(wgsE - 257589)).toBeLessThan(400) // …and of datum scale
+    expect(Math.abs(wgsN - 9857406)).toBeLessThan(400)
+
+    const geo = arc1960UTM37SToWGS84(9857406, 257589)
+    expect(geo.lng).toBeCloseTo(36.82235, 5)
+    expect(geo.lat).toBeCloseTo(-1.29189, 5)
   })
 
-  it('round-trips through the worker CSV parser back to the source lat/lng', () => {
-    // The worker parses N/E columns through arc1960UTM37SToWGS84, so the
-    // forward/backward pair must recover the original coordinates to the
-    // 1e-7 rounding of the inverse.
-    const { northing, easting } = wgs84ToArc1960UTM37S(-1.286389, 36.817223)
-    const [pt] = parseCSVPoints(`point,north,east\nP1,${northing},${easting}\n`)
-    expect(pt.latitude).toBeCloseTo(-1.286389, 6)
-    expect(pt.longitude).toBeCloseTo(36.817223, 6)
+  it('round-trips WGS84 → Arc 1960 → WGS84', () => {
+    const arc = wgs84ToArc1960UTM37S(NAIROBI.lat, NAIROBI.lng)
+    const back = arc1960UTM37SToWGS84(arc.northing, arc.easting)
+    expect(back.lat).toBeCloseTo(NAIROBI.lat, 6)
+    expect(back.lng).toBeCloseTo(NAIROBI.lng, 6)
   })
 })
 
@@ -318,10 +353,73 @@ describe('worker message handler (dispatch protocol)', () => {
     expect(reply.payload.count).toBe(1)
     const [pt] = reply.payload.points
     expect(pt.pointName).toBe('P1')
-    // N/E columns round-trip through arc1960UTM37SToWGS84 — the same
-    // recovery the direct-function test locks in, now via the protocol.
-    expect(pt.latitude).toBeCloseTo(-1.286389, 6)
-    expect(pt.longitude).toBeCloseTo(36.817223, 6)
+    // N/E columns are transformed from Arc 1960 UTM 37S with the registered
+    // datum shift — the same recovery the direct-function test locks in.
+    expect(pt.latitude).toBeCloseTo(-1.28912341, 6)
+    expect(pt.longitude).toBeCloseTo(36.81807977, 6)
+  })
+
+  it('routes TRANSFORM_COORDINATES through the declared fromEpsg/toEpsg pair', () => {
+    dispatch({
+      type: 'TRANSFORM_COORDINATES',
+      id: 'tx-1',
+      payload: {
+        fromEpsg: 4326,
+        toEpsg: 21037,
+        coordinates: [{ latitude: -1.286389, longitude: 36.817223 }],
+      },
+    })
+
+    expect(replies).toHaveLength(1)
+    const reply = replies[0] as {
+      type: string
+      id: string
+      payload: { coordinates: Array<{ northing: number; easting: number }>; count: number }
+    }
+    expect(reply.type).toBe('TRANSFORM_COMPLETE')
+    expect(reply.id).toBe('tx-1')
+    expect(reply.payload.count).toBe(1)
+    const [pt] = reply.payload.coordinates
+    // Arc 1960 UTM 37S with the datum shift applied (a pure WGS84
+    // projection would be E 257113.279 / N 9857711.220).
+    expect(pt.easting).toBeCloseTo(257017.639, 2)
+    expect(pt.northing).toBeCloseTo(9858013.594, 2)
+  })
+
+  it('replies ERROR for an unregistered EPSG pair instead of assuming a datum', () => {
+    dispatch({
+      type: 'TRANSFORM_COORDINATES',
+      id: 'tx-bad',
+      payload: { fromEpsg: 4326, toEpsg: 9999, coordinates: [{ latitude: 0, longitude: 0 }] },
+    })
+
+    const reply = replies[0] as { type: string; id: string; payload: string }
+    expect(reply.type).toBe('ERROR')
+    expect(reply.id).toBe('tx-bad')
+    expect(reply.payload).toMatch(/CRS_UNREGISTERED/)
+  })
+
+  it('refuses a CRS that needs an unavailable grid shift', () => {
+    registerCrs(
+      {
+        code: 'EPSG:99001',
+        name: 'Test grid-shift CRS',
+        datum: 'Arc 1960',
+        units: 'metres',
+        projected: true,
+      },
+      '+proj=utm +zone=37 +south +ellps=clrk80 +nadgrids=arc1960.gsb +units=m +no_defs',
+    )
+
+    dispatch({
+      type: 'TRANSFORM_COORDINATES',
+      id: 'tx-grid',
+      payload: { fromEpsg: 4326, toEpsg: 99001, coordinates: [{ latitude: 0, longitude: 39 }] },
+    })
+
+    const reply = replies[0] as { type: string; payload: string }
+    expect(reply.type).toBe('ERROR')
+    expect(reply.payload).toMatch(/grid shift/)
   })
 
   it('routes COMPUTE_BEARING_DISTANCE to computeBearingDistance and replies COMPUTE_COMPLETE with the id', () => {

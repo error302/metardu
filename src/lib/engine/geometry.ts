@@ -24,7 +24,18 @@ export interface LineIntersectionResult {
   tB: number;
   withinSegmentA: boolean;
   withinSegmentB: boolean;
+  /** |sin| of the angle between the two lines (0 = parallel, 1 = perpendicular). */
+  sinAngle: number;
 }
+
+/**
+ * Angular threshold below which an intersection is reported as near-parallel.
+ * A shallow crossing is numerically ill-conditioned: a tiny coordinate change
+ * moves the intersection point enormously, so it is not a trustworthy
+ * solution. Documented here so callers can distinguish it from a true
+ * parallel/degenerate case and from a well-conditioned intersection.
+ */
+export const NEAR_PARALLEL_SIN_ANGLE = 1e-6
 
 export function midpoint(a: Point2D, b: Point2D): Point2D {
   return {
@@ -79,7 +90,20 @@ export function lineIntersection(
   const dBe = b2.easting - b1.easting;
   const dBn = b2.northing - b1.northing;
   const denom = dAe * dBn - dAn * dBe;
-  if (Math.abs(denom) < 1e-10) return { ok: false, error: 'Lines are parallel.' };
+  const lenA = Math.hypot(dAe, dAn);
+  const lenB = Math.hypot(dBe, dBn);
+  if (lenA === 0 || lenB === 0) {
+    return { ok: false, code: 'degenerate', error: 'A line has zero length; its direction is undefined.' };
+  }
+  const sinAngle = Math.abs(denom) / (lenA * lenB);
+  if (sinAngle === 0) return { ok: false, code: 'parallel', error: 'Lines are parallel.' };
+  if (sinAngle < NEAR_PARALLEL_SIN_ANGLE) {
+    return {
+      ok: false,
+      code: 'near_parallel',
+      error: `Lines are nearly parallel (|sin θ| = ${sinAngle.toExponential(3)}); the intersection is numerically ill-conditioned.`,
+    };
+  }
   const dx = b1.easting - a1.easting;
   const dy = b1.northing - a1.northing;
   const tA = (dx * dBn - dy * dBe) / denom;
@@ -91,6 +115,7 @@ export function lineIntersection(
       tA, tB,
       withinSegmentA: tA >= 0 && tA <= 1,
       withinSegmentB: tB >= 0 && tB <= 1,
+      sinAngle,
     }
   };
 }

@@ -18,7 +18,7 @@ export function acknowledgeFieldObservation(value:unknown,clientId:string,expect
 }
 
 export function offlineObservationSource(input:Record<string,unknown>):Record<string,unknown>{
-  return Object.fromEntries(Object.entries(input).filter(([key])=>!['syncedAt','synced','syncError','updated_at','deliveryReceipt','deliveryRetry','supersededAt','supersededBy','supersessionReason'].includes(key)))
+  return Object.fromEntries(Object.entries(input).filter(([key])=>!['syncedAt','synced','syncError','updated_at','deliveryReceipt','deliveryRetry','supersededAt','supersededBy','supersessionReason','legacyReview'].includes(key)))
 }
 export async function hasAcknowledgedFieldObservation(input:{id:string;syncedAt?:string|null;deliveryReceipt?:unknown;supersededAt?:string;supersededBy?:string;supersessionReason?:string}):Promise<boolean>{
   if(!input.syncedAt||!Number.isFinite(Date.parse(input.syncedAt)))return false

@@ -48,8 +48,8 @@ export interface NormalityTestResult {
   criticalValue: number
   /** p-value (approximation) */
   pValue: number
-  /** Whether residuals pass the normality test */
-  passed: boolean
+  /** Whether residuals pass the normality test; null when the test is not defined (e.g. too few samples). */
+  passed: boolean | null
   /** Significance level */
   alpha: number
   /** Sample size */
@@ -172,10 +172,10 @@ export function kolmogorovSmirnovTest(
       statistic: 0,
       criticalValue: 1,
       pValue: 1,
-      passed: true,
+      passed: null,
       alpha,
       n,
-      interpretation: 'Sample too small (n<5) — K-S test inconclusive.',
+      interpretation: 'Sample too small (n<5) — K-S test inconclusive (not evaluated).',
     }
   }
 
@@ -274,10 +274,10 @@ export function andersonDarlingTest(
       statistic: 0,
       criticalValue: 0.787,
       pValue: 1,
-      passed: true,
+      passed: null,
       alpha,
       n,
-      interpretation: 'Sample too small (n<8) — A-D test inconclusive.',
+      interpretation: 'Sample too small (n<8) — A-D test inconclusive (not evaluated).',
     }
   }
 
@@ -527,17 +527,17 @@ export function computeResidualDiagnostics(
     }
   }
 
-  if (!ks.passed) {
+  if (ks.passed === false) {
     warnings.push(`Kolmogorov-Smirnov test failed — residuals are not normally distributed.`)
   }
-  if (!ad.passed) {
+  if (ad.passed === false) {
     warnings.push(`Anderson-Darling test failed — residuals deviate from normal in the tails.`)
   }
   if (dw && (dw.conclusion === 'positive_autocorrelation' || dw.conclusion === 'negative_autocorrelation')) {
     warnings.push(`Durbin-Watson test indicates ${dw.conclusion.replace('_', ' ')} — LSA independence assumption violated.`)
   }
 
-  const passed = ks.passed && ad.passed && (!dw || dw.conclusion === 'no_autocorrelation')
+  const passed = ks.passed === true && ad.passed === true && (!dw || dw.conclusion === 'no_autocorrelation')
 
   let summary: string
   if (passed) {

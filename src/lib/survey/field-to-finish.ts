@@ -5,6 +5,7 @@ import { bowditchAdjustment, transitAdjustment, type TraverseInput, type SurveyT
 import { hasCrossingBoundary } from './boundaryValidity';
 import { toRadians } from '@/lib/engine/angles';
 import { coordinateArea } from '@/lib/engine/area';
+import { distanceBearing } from '@/lib/engine/distance';
 
 // ─── Types ───────────────────────────────────────────────────────────────
 
@@ -247,16 +248,12 @@ export async function fieldToFinish(input: FieldToFinishInput): Promise<FieldToF
     for (let i = 0; i < closedPoints.length - 1; i++) {
       const from = closedPoints[i];
       const to = closedPoints[i + 1];
-      const deltaE = to.easting - from.easting;
-      const deltaN = to.northing - from.northing;
-      const bearing = ((Math.atan2(deltaE, deltaN) * 180 / Math.PI) + 360) % 360;
-      const distance = Math.sqrt(deltaE * deltaE + deltaN * deltaN);
-
+      const inv = distanceBearing(from, to)
       legs.push({
         from: from.id,
         to: to.id,
-        bearing: decimalToDMS(bearing),
-        distance: Math.round(distance * 1000) / 1000,
+        bearing: inv.indeterminate ? 'Indeterminate' : decimalToDMS(inv.bearing),
+        distance: Math.round(inv.distance * 1000) / 1000,
       });
     }
 

@@ -13,6 +13,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
     <Sonner
       theme={sonnerTheme}
       className="toaster group"
+      // Clear the phone dock and the home indicator; toasts stay transient
+      // and never sit on top of the primary navigation.
+      offset={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 1rem)', right: '1rem' }}
+      mobileOffset={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) + 5.5rem)', right: '0.75rem', left: '0.75rem' }}
       style={
         {
           "--normal-bg": "var(--popover)",
