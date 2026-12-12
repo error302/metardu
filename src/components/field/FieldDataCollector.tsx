@@ -37,6 +37,7 @@ import { FeatureCodePicker } from './FeatureCodePicker'
 import { useFieldSessionState, useFieldSession } from '@/hooks/useFieldSessionState'
 import { ToleranceBadge } from '@/components/survey/ToleranceBadge'
 import { InstrumentConnectionPanel } from '@/components/InstrumentConnectionPanel'
+import { GNSSQualityReport } from '@/components/survey/GNSSQualityReport'
 import type { FieldInstrumentReading, FieldSessionState, SurveyType } from '@/lib/field/fieldSession'
 import { startFieldAutoDelivery } from '@/lib/field/autoDelivery'
 import type { RoadFieldFeatureCode, RoadFieldPlan } from '@/types/engineering'
@@ -1048,6 +1049,19 @@ function GnssSessionBar({
   const receiverName = device?.name || instrumentInfo?.model || null
   const fixLabel = ({ 1: 'Single', 2: 'DGPS', 4: 'RTK Fixed', 5: 'RTK Float' } as Record<number, string>)[latestPoint?.quality ?? -1]
   const poleHeightValue = Number.parseFloat(poleHeight)
+  // NMEA GGA quality codes map onto the labels the quality report understands;
+  // unavailable metrics stay absent rather than being invented.
+  const externalPosition = useMemo(() => latestPoint?.source === 'nmea' && latestPoint.latitude != null && latestPoint.longitude != null
+    ? {
+        lat: latestPoint.latitude,
+        lng: latestPoint.longitude,
+        altitude: latestPoint.elevation ?? 0,
+        hdop: latestPoint.hdop ?? 0,
+        satellites: latestPoint.satellites ?? 0,
+        fixType: ({ 4: 'rtk_fixed', 5: 'rtk_float', 2: 'dgps', 1: 'gps' } as Record<number, string>)[latestPoint.quality ?? -1] ?? 'none',
+        quality: latestPoint.quality ?? 0,
+      }
+    : null, [latestPoint])
 
   return (
     <div className="border-b border-[var(--border-color)] bg-[var(--bg-secondary)] px-4 py-3">
@@ -1110,6 +1124,16 @@ function GnssSessionBar({
             : 'Left blank until you enter it — blank is recorded as absent, never as zero.'}
         </span>
       </label>
+      {externalPosition && (
+        <details className="mt-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)]">
+          <summary className="flex min-h-11 cursor-pointer items-center px-3 text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+            GNSS quality report
+          </summary>
+          <div className="px-2 pb-2">
+            <GNSSQualityReport externalPosition={externalPosition} />
+          </div>
+        </details>
+      )}
     </div>
   )
 }

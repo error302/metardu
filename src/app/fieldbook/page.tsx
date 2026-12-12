@@ -13,7 +13,6 @@ import { trackFieldbookSave } from '@/lib/analytics/events'
 // jsPDF loaded dynamically on PDF generation
 
 import { createClient } from '@/lib/api-client/client'
-import ErrorBoundary from '@/components/ErrorBoundary'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { computeLevelBook } from '@/lib/fieldbook/computeLevelBook'
 import { logger } from '@/lib/logger'
@@ -47,9 +46,6 @@ import { FieldbookMethodPicker } from '@/components/fieldbook/FieldbookMethodPic
 import { MethodCaptureRoute } from '@/components/fieldbook/MethodCaptureRoute'
 import { getFieldbookMethod, type FieldbookMethodId } from '@/lib/fieldbook/bookMethods'
 import { type CapturedMeasurement } from '@/components/fieldbook/MobileMeasurementCapture'
-import { GNSSRoverConnection } from '@/components/survey/GNSSRoverConnection'
-import { NTRIPClientPanel } from '@/components/survey/NTRIPClientPanel'
-import { GNSSQualityReport } from '@/components/survey/GNSSQualityReport'
 import { FieldbookAuditDrawer } from '@/components/fieldbook/FieldbookAuditDrawer'
 import type { CapturedBeaconPhoto } from '@/components/fieldbook/BeaconPhotoCapture'
 import { offlineStorage } from '@/lib/mobile/offlineStorage'
@@ -1614,43 +1610,6 @@ export default function DigitalFieldBookPage() {
           <div className="card p-4">
             <RealTimeQCPanel summary={qualitySummary} />
           </div>
-
-          {/* GNSS & NTRIP â€” collapsible to save space */}
-          <details className="card p-3">
-            <summary className="cursor-pointer text-xs font-semibold text-[var(--text-primary)] uppercase tracking-wider">
-              GNSS Rover & NTRIP
-            </summary>
-            <div className="mt-3 space-y-3">
-              <ErrorBoundary
-                fallback={
-                  <p className="text-xs text-amber-300/70">
-                    Connection module unavailable â€” reload to reconnect instrument.
-                  </p>
-                }
-              >
-                <GNSSRoverConnection />
-                <NTRIPClientPanel />
-              </ErrorBoundary>
-            </div>
-          </details>
-
-          {/* GNSS Quality â€” collapsible */}
-          <details className="card p-3">
-            <summary className="cursor-pointer text-xs font-semibold text-[var(--text-primary)] uppercase tracking-wider">
-              GNSS Quality Report
-            </summary>
-            <div className="mt-3">
-              <ErrorBoundary
-                fallback={
-                  <p className="text-xs text-amber-300/70">
-                    Quality module unavailable â€” reload to view stats.
-                  </p>
-                }
-              >
-                <GNSSQualityReport />
-              </ErrorBoundary>
-            </div>
-          </details>
         </aside>
 
         <section id="fieldbook-entry" tabIndex={-1} aria-label="Observation entry" className="min-w-0 space-y-4 scroll-mt-20">

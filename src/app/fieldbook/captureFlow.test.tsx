@@ -43,9 +43,6 @@ jest.mock('@/components/fieldbook/TraverseBook',()=>({TraverseBook:jest.fn(()=>n
 jest.mock('@/components/fieldbook/ControlBook',()=>({ControlBook:()=>null}))
 jest.mock('@/components/fieldbook/MobileFieldbookShell',()=>({MobileFieldbookShell:jest.fn(()=>null)}))
 jest.mock('@/components/fieldbook/FieldbookAuditDrawer',()=>({FieldbookAuditDrawer:()=>null}))
-jest.mock('@/components/survey/GNSSRoverConnection',()=>({GNSSRoverConnection:()=>null}))
-jest.mock('@/components/survey/NTRIPClientPanel',()=>({NTRIPClientPanel:()=>null}))
-jest.mock('@/components/survey/GNSSQualityReport',()=>({GNSSQualityReport:()=>null}))
 
 function last<T>(values:T[]):T { const value=values.at(-1);if(value===undefined)throw new Error('Expected a recorded call');return value }
 const capture=()=>last(jest.mocked(FieldbookCaptureImport).mock.calls)[0]
@@ -70,6 +67,8 @@ test('project and saved-book reads retain the checked account precondition', asy
 test('the fieldbook does not connect to an instrument and points live capture at Field Mode', async () => {
   await openPage()
   expect(screen.queryByLabelText('Instrument capture')).not.toBeInTheDocument()
+  expect(screen.queryByText('GNSS Rover & NTRIP')).not.toBeInTheDocument()
+  expect(screen.queryByText('GNSS Quality Report')).not.toBeInTheDocument()
   expect(screen.getByText('Live instrument capture is in Field Mode.')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Open Field Mode' })).toHaveAttribute('href', `/field/collect?projectId=${project}`)
 })
