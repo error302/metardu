@@ -42,7 +42,6 @@ jest.mock('@/components/fieldbook/LevelingBook',()=>({LevelingBook:jest.fn(()=>n
 jest.mock('@/components/fieldbook/TraverseBook',()=>({TraverseBook:jest.fn(()=>null)}))
 jest.mock('@/components/fieldbook/ControlBook',()=>({ControlBook:()=>null}))
 jest.mock('@/components/fieldbook/MobileFieldbookShell',()=>({MobileFieldbookShell:jest.fn(()=>null)}))
-jest.mock('@/components/fieldbook/InstrumentStreamBar',()=>({InstrumentStreamBar:()=>null}))
 jest.mock('@/components/fieldbook/FieldbookAuditDrawer',()=>({FieldbookAuditDrawer:()=>null}))
 jest.mock('@/components/survey/GNSSRoverConnection',()=>({GNSSRoverConnection:()=>null}))
 jest.mock('@/components/survey/NTRIPClientPanel',()=>({NTRIPClientPanel:()=>null}))
@@ -68,6 +67,13 @@ test('project and saved-book reads retain the checked account precondition', asy
   await waitFor(() => expect(mockReadScopes.some(item => item.table === 'fieldbooks')).toBe(true))
   expect(mockReadScopes.filter(item => item.table === 'fieldbooks' || item.table === 'projects').every(item => item.owner === actor)).toBe(true)
 })
+test('the fieldbook does not connect to an instrument and points live capture at Field Mode', async () => {
+  await openPage()
+  expect(screen.queryByLabelText('Instrument capture')).not.toBeInTheDocument()
+  expect(screen.getByText('Live instrument capture is in Field Mode.')).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Open Field Mode' })).toHaveAttribute('href', `/field/collect?projectId=${project}`)
+})
+
 test('the actual Sync action delegates one bounded batch and reports work deferred on the device', async () => {
   await openPage()
   jest.mocked(syncPendingOperations).mockResolvedValueOnce({ synced: 0, failed: 0, deferred: 0, conflicts: 0, unresolved: [] })

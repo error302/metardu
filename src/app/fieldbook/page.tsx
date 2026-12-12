@@ -53,12 +53,10 @@ import { GNSSQualityReport } from '@/components/survey/GNSSQualityReport'
 import { FieldbookAuditDrawer } from '@/components/fieldbook/FieldbookAuditDrawer'
 import type { CapturedBeaconPhoto } from '@/components/fieldbook/BeaconPhotoCapture'
 import { offlineStorage } from '@/lib/mobile/offlineStorage'
-import type { FieldObservation } from '@/lib/mobile/offlineStorage'
 import { syncService } from '@/lib/mobile/syncService'
 import { prepareCapturedPhotoData } from '@/lib/mobile/capturedPhotoData'
 import { RealTimeQCPanel } from '@/components/survey/RealTimeQCPanel'
 import { summarizeBookQuality } from '@/lib/fieldbook/qualitySummary'
-import { InstrumentStreamBar, type StreamedReading, type SurveyType as StreamSurveyType } from '@/components/fieldbook/InstrumentStreamBar'
 import { useAutoSave } from '@/hooks/useAutoSave'
 import { useNotifications } from '@/hooks/useNotifications'
 import { crossCheckAdjustedTraverse } from '@/lib/engine/calculationCrossCheck'
@@ -135,7 +133,6 @@ export default function DigitalFieldBookPage() {
 
   const [online, setOnline] = useState(true)
   const [auditDrawerOpen, setAuditDrawerOpen] = useState(false)
-  const [entryRequest, setEntryRequest] = useState(0)
 
   const [type, setType] = useState<FieldbookType>('leveling')
   // No method is assumed: until the surveyor chooses one, only the picker is
@@ -1369,115 +1366,15 @@ export default function DigitalFieldBookPage() {
   }
 
   // â”€â”€â”€ Mobile rendering: card-based shell with universal quick-add â”€â”€â”€â”€â”€
-  const instrumentPanel = (
-        <ErrorBoundary
-          fallback={
-            <div className="mx-3 my-4 p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-xs">
-              <p className="text-amber-300 font-semibold mb-1">Instrument connection unavailable</p>
-              <p className="text-amber-200/70 mb-2">The connection module could not load. Export a JSON backup of your current book before reloading.</p>
-              <button onClick={() => window.location.reload()} className="px-3 py-1.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-200 hover:bg-amber-500/30">
-                Reload
-              </button>
-            </div>
-          }
-        >
-        <InstrumentStreamBar
-          key={`${projectId}-${type}`}
-          docked={false}
-          onManualEntry={() => {
-            if (isMobile) setEntryRequest(value => value + 1)
-            else document.getElementById('fieldbook-entry')?.scrollIntoView({ behavior: 'smooth' })
-          }}
-          surveyType={type as StreamSurveyType}
-          onReading={async (reading: StreamedReading) => {
-            // Preserve hardware observations in the offline-first evidence
-            // store before adding any derived values to the calculation form.
-            if (reading.source) {
-              if (!projectId) throw new Error('Select a project before saving an instrument observation.')
-              const observation: FieldObservation = {
-                projectId,
-                pointName: reading.station?.trim() || 'UNNAMED',
-                pointId: reading.station?.trim() || undefined,
-                observationType: reading.source === 'gnss_receiver' ? 'gps' : 'total_station',
-                easting: reading.easting,
-                northing: reading.northing,
-                latitude: reading.latitude,
-                longitude: reading.longitude,
-                elevation: reading.elevation,
-                accuracy: reading.accuracy,
-                accuracySource: reading.accuracySource,
-                satellites: reading.satellites,
-                solutionType: reading.solutionType,
-                fixQuality: reading.fixQuality,
-                hdop: reading.hdop,
-                instrumentHeight: reading.instrumentHeight,
-                rodHeight: reading.targetHeight,
-                horizontalAngle: reading.bearing,
-                verticalAngle: reading.verticalAngle,
-                slopeDistance: reading.distance,
-                horizontalCrs: reading.horizontalCrs,
-                verticalDatum: reading.verticalDatum,
-                instrumentName: reading.instrumentName,
-                observationSource: reading.source,
-                notes: [
-                  reading.setupStation ? `Instrument setup station: ${reading.setupStation}` : undefined,
-                  reading.rawData ? `Raw instrument record: ${reading.rawData}` : undefined,
-                ].filter(Boolean).join('\n') || undefined,
-                timestamp: Number.isFinite(Date.parse(reading.timestamp))
-                  ? Date.parse(reading.timestamp)
-                  : Date.now(),
-              }
-              await offlineStorage.saveFieldObservation(observation)
-              if (isOnline()) {
-                void syncService.syncPending().catch((error: unknown) => {
-                  logger.error('[fieldbook] Instrument observation sync failed', { error })
-                })
-              }
-              if (reading.source === 'gnss_receiver') return
-              if (reading.bearing == null && reading.distance == null && reading.easting == null && reading.northing == null && reading.elevation == null) return
-            }
-
-            // Route the streamed reading into the appropriate field book rows
-            if (type === 'traverse') {
-              const bearingStr = reading.bearing != null ? bearingToString(reading.bearing) : ''
-              setTravRows((p) => [...p, {
-                id: crypto.randomUUID(),
-                station: reading.station || '',
-                bearing: bearingStr,
-                hclDeg: '', hclMin: '', hclSec: '',
-                hcrDeg: '', hcrMin: '', hcrSec: '',
-                slopeDist: reading.distance?.toFixed(3) || '',
-                vaDeg: reading.verticalAngle?.toString() ?? '', vaMin: '', vaSec: '',
-                ih: reading.instrumentHeight?.toFixed(3) ?? '',
-                th: reading.targetHeight?.toFixed(3) ?? '',
-                remarks: '',
-              }])
-            } else if (type === 'control') {
-              setControlRows((p) => [...p, {
-                id: crypto.randomUUID(),
-                pointId: reading.station || '',
-                bearing: reading.bearing?.toString() || '',
-                verticalAngle: reading.verticalAngle?.toString() || '',
-                slopeDistance: reading.distance?.toFixed(3) || '',
-                instrumentHeight: reading.instrumentHeight?.toFixed(3) ?? '',
-                targetHeight: reading.targetHeight?.toFixed(3) ?? '',
-                remarks: '',
-              }])
-            } else if (type === 'leveling') {
-              // For leveling, GNSS/total station readings add a level entry
-              setLevelRows((p) => [...p, {
-                id: crypto.randomUUID(),
-                station: reading.station || '',
-                bs: '',
-                is: '',
-                fs: '',
-                remarks: reading.elevation != null ? `RL: ${reading.elevation.toFixed(3)}` : '',
-              }])
-            }
-          }}
-          stationName={type === 'control' ? controlStation.name : startStation}
-        />
-        </ErrorBoundary>
+  // The fieldbook is a book-reduction and review surface: live instrument
+  // capture happens in the field collector, never here.
+  // /field/collect reads its project from the `projectId` query parameter.
+  const fieldCaptureHref = `/field/collect${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`
+  const liveCaptureNotice = (
+    <div className="mx-3 my-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] p-3 text-xs">
+      <span className="text-[var(--text-secondary)]">Live instrument capture is in Field Mode.</span>
+      <a href={fieldCaptureHref} className="btn btn-secondary min-h-11 text-xs">Open Field Mode</a>
+    </div>
   )
 
   async function prepareCaptureImport() {
@@ -1550,7 +1447,7 @@ export default function DigitalFieldBookPage() {
         // Reuse the existing capture surfaces; a capture method is never saved
         // as a field book.
         const target = descriptor.capture === 'stakeout' ? '/field/setout' : '/field/collect'
-        window.location.assign(`${target}${projectId ? `?project=${encodeURIComponent(projectId)}` : ''}`)
+        window.location.assign(`${target}${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`)
       }}
     />
   ) : null
@@ -1592,7 +1489,6 @@ export default function DigitalFieldBookPage() {
     const capture = (
       <MobileFieldbookShell
         key="capture"
-        entryRequest={entryRequest}
         surveyType={type}
         method={method ?? undefined}
         onMethodChange={(id) => { void changeMethod(id) }}
@@ -1648,10 +1544,7 @@ export default function DigitalFieldBookPage() {
           {canShowCaptureFirst ? [capture, bookTools] : [bookTools, capture]}
           <div className="mx-4 space-y-3">
             <FieldbookSessionHeader compact session={session} onChange={updateSession} projectId={projectId} />
-            <details className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)]">
-              <summary className="flex min-h-12 cursor-pointer items-center px-4 text-sm font-semibold">Instrument connection</summary>
-              <div className="px-3 pb-3">{instrumentPanel}</div>
-            </details>
+            {liveCaptureNotice}
           </div>
           <div className="mx-4 mb-8">
             <FieldbookAttachments
@@ -1702,7 +1595,7 @@ export default function DigitalFieldBookPage() {
         <aside id="fieldbook-project" aria-label="Book and project tools" tabIndex={-1} className="min-w-0 space-y-3 scroll-mt-20" ref={panelRef}>
           <div className="card p-3">{methodPicker}</div>
           {workspace}
-          {instrumentPanel}
+          {liveCaptureNotice}
 
           {/* Quick actions â€” export, plan, sync */}
           <div className="card p-3 space-y-2">
