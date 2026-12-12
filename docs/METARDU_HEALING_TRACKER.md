@@ -17,7 +17,7 @@ reviewed** (qualified human sign-off).
 | Branch HEAD | `c00d4206` (billing upgrade-target fix) |
 | Production release | `9b517a7b…`, source `29802dc6…` = commit `3bd6a6c2` |
 | Production image | `sha256:c28a525d…` (`metardu-metardu-app:candidate`), healthy |
-| Deployment parity | **Not at HEAD** by design: docs, one billing fix and the audit UI are unreleased |
+| Deployment parity | At `6ae978e9` after the 2026-12-12 promotion (see receipt below) |
 | Stack | `metardu-app/worker/postgres/redis/collaboration/ntrip/backup` healthy (last `npm run docker:verify`) |
 | Migrations | Ledger 134/134 at the last promotion |
 | Tunnel | Cloudflare `metardu.space` → `127.0.0.1:3000`; connection flaps observed 2026-12-10/11, recovered by restart |
@@ -130,6 +130,24 @@ defaults). Docker Desktop has twice dropped host port publishing for the app
 3. Finish the SW-008 offline shell fallback with native WebView handling on a
    machine with the `android/` project, then field-validate the queue end to
    end with the field collector.
+
+## Promotion receipt (2026-12-12, LIVE)
+
+- Promoted `c00d4206`..`6ae978e9` (source
+  `c62def4b98252ec620dd1df760ed81980d812b87286626c9cf2c081cf00c2803`,
+  release `8230ad8548d12b5d1b4783f1fcd188e472277a69`, image
+  `sha256:27130510…`): audit trail UI, billing upgrade-target fix, sync
+  retention fix, and SW-008 server-side idempotency (migration
+  `130_sync_receipts`).
+- Backup pair `20261211_224730` (pairId `2c4f5971…`); recovery rehearsal passed
+  with baseline 134 → target 135; preflight passed; promotion applied
+  migration 130 (ledger 135 rows, max version `130_sync_receipts`,
+  `sync_receipts` present) and preserved required services.
+- Post-verify: `npm run docker:verify` healthy; public health 200; live
+  container runs the promoted image/source. `main` fast-forwarded
+  `3bd6a6c2..6ae978e9`.
+- Release-contract re-anchoring was reviewed against measured state (live
+  ledger 134, registry 135) and covered by 66/66 + 143/143 release tests.
 
 ## Rules
 
