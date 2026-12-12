@@ -1012,15 +1012,27 @@ export function assertWorkingTreeRecoveryProofPinnedRegistry(proof) {
     WORKING_TREE_RECOVERY_PROOF_SOURCE_REGISTRY_SHA256,
     'The candidate migration registry digest differs from the pinned registry.',
   )
-  // Two anchored historical shapes: the pinned 133-entry migration-bearing
-  // baseline, or (app-only releases) the full candidate registry itself,
-  // whose digest is already pinned above as the source registry digest.
-  const historicalIsFullRegistry = Array.isArray(proof.historicalRegistry)
-    && Array.isArray(proof.sourceRegistry)
-    && JSON.stringify(proof.historicalRegistry) === JSON.stringify(proof.sourceRegistry)
+  // Anchored historical shapes: the pinned 133-entry migration-bearing
+  // baseline, the full candidate registry (app-only releases), or any proper
+  // prefix of the candidate registry. The last shape covers a restored archive
+  // ledger that already has earlier migrations applied (e.g. the 134-row live
+  // ledger): the prefix is fully determined by the pinned complete registry
+  // above, and its recorded digest must match the entries it claims.
+  const historical = proof.historicalRegistry
+  const source = proof.sourceRegistry
+  const historicalIsFullRegistry = Array.isArray(historical)
+    && Array.isArray(source)
+    && JSON.stringify(historical) === JSON.stringify(source)
+  const historicalIsRegistryPrefix = Array.isArray(historical)
+    && Array.isArray(source)
+    && historical.length > 0
+    && historical.length < source.length
+    && JSON.stringify(historical) === JSON.stringify(source.slice(0, historical.length))
+    && proof.historicalRegistrySha256 === sha256(JSON.stringify(historical))
   assert.ok(
     proof.historicalRegistrySha256 === WORKING_TREE_RECOVERY_PROOF_HISTORICAL_REGISTRY_SHA256
-      || (historicalIsFullRegistry && proof.historicalRegistrySha256 === WORKING_TREE_RECOVERY_PROOF_SOURCE_REGISTRY_SHA256),
+      || (historicalIsFullRegistry && proof.historicalRegistrySha256 === WORKING_TREE_RECOVERY_PROOF_SOURCE_REGISTRY_SHA256)
+      || historicalIsRegistryPrefix,
     'The historical migration registry digest differs from the pinned registry.',
   )
   const migration = (proof.sourceRegistry ?? []).find(entry => entry?.version === WORKING_TREE_MIGRATION_VERSION)
