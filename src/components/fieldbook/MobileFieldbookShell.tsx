@@ -15,10 +15,11 @@
  *   â€¢ Pull-to-refresh-style sync affordance
  */
 
-import { useEffect, useState } from 'react'
-import { Wifi, WifiOff, CloudUpload, Plus, ChevronUp, ChevronDown, CheckCircle2, AlertTriangle, Clock, History, Settings, Ruler, Compass, MapPin } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Wifi, WifiOff, CloudUpload, Plus, ChevronUp, ChevronDown, CheckCircle2, AlertTriangle, Clock, History, Settings, BookOpen, Crosshair } from 'lucide-react'
 import type { MobileSurveyType } from './UniversalMobileObservationForm'
 import { UniversalMobileObservationForm } from './UniversalMobileObservationForm'
+import { bookMethods, captureMethods, getFieldbookMethod, type FieldbookMethodDescriptor, type FieldbookMethodId } from '@/lib/fieldbook/bookMethods'
 import type { CapturedBeaconPhoto } from './BeaconPhotoCapture'
 import { OfflineCacheIndicator } from './MobileFieldUX'
 import { RealTimeQCPanel } from '@/components/survey/RealTimeQCPanel'
@@ -35,8 +36,17 @@ export type { ControlSetup }
 
 interface MobileFieldbookShellProps {
   entryRequest?: number
-  surveyType: MobileSurveyType
+  /**
+   * Legacy form type. Kept optional so the shell can honestly start with no
+   * method chosen (directive §7.1: levelling is never an implicit default).
+   * Existing callers that pass it keep the exact previous behaviour.
+   */
+  surveyType?: MobileSurveyType
   onSurveyTypeChange: (t: MobileSurveyType) => void
+  /** Selected fieldbook method. When omitted the shell owns the selection. */
+  method?: FieldbookMethodId
+  /** Called when the surveyor chooses a method. */
+  onMethodChange?: (id: FieldbookMethodId) => void
   rows: Row[]
   onAddRow: (row: Record<string, string>, photos: CapturedBeaconPhoto[]) => void | Promise<void>
   /** Rows are never deleted: this marks the row rejected and keeps it visible. */
@@ -96,10 +106,88 @@ interface MobileFieldbookShellProps {
   // --- Mining setup props removed in v1 scope narrowing (see metardu-industrial repo) ---
 }
 
-const TYPE_LABELS: Record<MobileSurveyType, { label: string; icon: typeof Ruler }> = {
-  leveling:     { label: 'Leveling',     icon: Ruler },
-  traverse:     { label: 'Traverse',     icon: Compass },
-  control:      { label: 'Control',      icon: MapPin },
+/**
+ * The observation form still speaks in the legacy three-type vocabulary
+ * (spelling included), so the shell keeps that translation in one place.
+ * The method list itself is always read from the registry.
+ */
+const FORM_TYPE_LABELS: Record<MobileSurveyType, string> = {
+  leveling: 'Leveling',
+  traverse: 'Traverse',
+  control: 'Control',
+}
+
+/** Which legacy form editor a registry method needs, if any. */
+function formTypeForMethod(method: FieldbookMethodDescriptor): MobileSurveyType | null {
+  switch (method.rows) {
+    case 'level': return 'leveling'
+    case 'traverse': return 'traverse'
+    case 'control': return 'control'
+    default: return null
+  }
+}
+
+function MethodChooser({
+  activeMethodId,
+  onSelect,
+}: {
+  activeMethodId: FieldbookMethodId | null
+  onSelect: (id: FieldbookMethodId) => void
+}) {
+  const groups = [
+    { title: 'Books', methods: bookMethods(), icon: BookOpen },
+    { title: 'Point capture', methods: captureMethods(), icon: Crosshair },
+  ]
+
+  return (
+    <div className="space-y-3">
+      {!activeMethodId && (
+        <p className="text-xs text-[var(--text-secondary)]">
+          No method is assumed. Choose what this book records.
+        </p>
+      )}
+      {groups.map((group) => (
+        <fieldset key={group.title}>
+          <legend className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            <group.icon aria-hidden="true" className="h-3.5 w-3.5" />
+            {group.title}
+          </legend>
+          <div className="grid grid-cols-1 gap-1.5">
+            {group.methods.map((method) => {
+              const active = method.id === activeMethodId
+              return (
+                <button
+                  key={method.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onSelect(method.id)}
+                  className={[
+                    'flex min-h-12 w-full min-w-0 items-start gap-2 rounded-lg border px-3 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]',
+                    active
+                      ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_14%,transparent)]'
+                      : 'border-[var(--border-color)] bg-[var(--bg-secondary)] hover:border-[color-mix(in_srgb,var(--accent)_40%,transparent)]',
+                  ].join(' ')}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold text-[var(--text-primary)]">{method.label}</span>
+                    <span className="mt-0.5 block text-[11px] leading-snug text-[var(--text-muted)]">{method.purpose}</span>
+                  </span>
+                  <span className={[
+                    'shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider',
+                    active
+                      ? 'border-[var(--accent)] text-[var(--accent)]'
+                      : 'border-[var(--border-color)] text-[var(--text-muted)]',
+                  ].join(' ')}>
+                    {method.family === 'book' ? 'Closure' : 'Capture'}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </fieldset>
+      ))}
+    </div>
+  )
 }
 
 /** Per-survey-type primary fields to display on each card (in order). */
@@ -128,6 +216,8 @@ export function MobileFieldbookShell({
   entryRequest = 0,
   surveyType,
   onSurveyTypeChange,
+  method,
+  onMethodChange,
   rows,
   onAddRow,
   onRejectRow,
@@ -173,17 +263,68 @@ export function MobileFieldbookShell({
 }: MobileFieldbookShellProps) {
   const [showForm, setShowForm] = useState(false)
   const [editingRow, setEditingRow] = useState<Row | undefined>(undefined)
-  useEffect(() => { if (entryRequest > 0) { setEditingRow(undefined); setShowForm(true) } }, [entryRequest])
+  const [methodChooserOpen, setMethodChooserOpen] = useState(false)
+  // Uncontrolled selection. A legacy `surveyType` is an explicit choice, not a
+  // default, so it seeds the selection; without either prop nothing is chosen.
+  const [chosenMethod, setChosenMethod] = useState<FieldbookMethodId | null>(surveyType ?? null)
+  const activeMethodId = method ?? chosenMethod
+  const activeMethod = getFieldbookMethod(activeMethodId)
+  const activeFormType = activeMethod ? formTypeForMethod(activeMethod) : (surveyType ?? null)
+  const isBookMethod = activeMethod?.family === 'book' && activeFormType !== null
+  const isCaptureMethod = activeMethod?.family === 'capture'
+  const formLabel = activeFormType ? FORM_TYPE_LABELS[activeFormType] : activeMethod?.label ?? 'Observation'
+
+  function selectMethod(id: FieldbookMethodId) {
+    const descriptor = getFieldbookMethod(id)
+    if (!descriptor) return
+    setChosenMethod(id)
+    setMethodChooserOpen(false)
+    setShowForm(false)
+    setEditingRow(undefined)
+    onMethodChange?.(id)
+    const nextFormType = formTypeForMethod(descriptor)
+    if (nextFormType) onSurveyTypeChange(nextFormType)
+  }
+
+  // A legacy parent can still change surveyType from elsewhere; follow it
+  // unless the new `method` prop is controlling the selection.
+  const lastSurveyType = useRef(surveyType)
+  useEffect(() => {
+    if (method !== undefined) return
+    if (surveyType && surveyType !== lastSurveyType.current) {
+      lastSurveyType.current = surveyType
+      setChosenMethod(surveyType)
+    }
+  }, [surveyType, method])
+
+  // Keep the latest form type available to the entry-request effect without
+  // reopening the sheet when the surveyor merely changes method.
+  const activeFormTypeRef = useRef(activeFormType)
+  activeFormTypeRef.current = activeFormType
+  useEffect(() => {
+    if (entryRequest > 0 && activeFormTypeRef.current) {
+      setEditingRow(undefined)
+      setShowForm(true)
+    }
+  }, [entryRequest])
+
   // Manual entry starts with setup visible until the required opening
-  // values exist — a collapsed panel hid where coordinates are entered (P0 mobile).
-  const setupIncomplete = surveyType === 'leveling'
+  // values exist - a collapsed panel hid where coordinates are entered (P0 mobile).
+  const setupIncomplete = activeFormType === 'leveling'
     ? !openingRL.trim()
-    : surveyType === 'traverse'
+    : activeFormType === 'traverse'
       ? !(startStation.trim() && startE.trim() && startN.trim())
-      : surveyType === 'control'
+      : activeFormType === 'control'
         ? !(controlStation.name.trim() && controlStation.e.trim() && controlStation.n.trim())
         : false
   const [setupOpen, setSetupOpen] = useState(setupIncomplete)
+  // Opening a method with missing setup values reveals them once.
+  const previousFormType = useRef(activeFormType)
+  useEffect(() => {
+    if (previousFormType.current === activeFormType) return
+    previousFormType.current = activeFormType
+    if (setupIncomplete) setSetupOpen(true)
+  }, [activeFormType, setupIncomplete])
   // Rejection is a decision with a reason; it never deletes the observation.
   const [rejectTarget, setRejectTarget] = useState<string | null>(null)
   const [rejectReason, setRejectReason] = useState('')
@@ -202,141 +343,164 @@ export function MobileFieldbookShell({
       )
     : undefined
 
-  const cardFields = CARD_FIELDS[surveyType]
+  const cardFields = activeFormType ? CARD_FIELDS[activeFormType] : []
 
   return (
-    <section id="fieldbook-entry" tabIndex={-1} aria-label="Observation entry" className="flex min-w-0 scroll-mt-20 flex-col bg-[var(--bg-primary)]">
-      {/* â”€â”€â”€ Capture status â”€â”€â”€ */}
-      <div className="bg-[var(--bg-secondary)] border-b border-[var(--border-color)] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+    <section id="fieldbook-entry" tabIndex={-1} aria-label="Observation entry" className="flex min-w-0 scroll-mt-20 flex-col bg-[var(--bg-primary)] pb-[max(1rem,env(safe-area-inset-bottom))]">
+      {/* One header: project book, active method and capture status. */}
+      <header className="sticky top-0 z-20 border-b border-[var(--border-color)] bg-[color-mix(in_srgb,var(--bg-primary)_94%,transparent)] px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur">
         <div className="flex items-center gap-2">
-          <div className={[
-            'flex items-center gap-1.5 px-2 py-1 rounded-full text-xs font-medium',
-            online ? 'bg-emerald-500/15 text-emerald-400' : 'bg-[var(--bg-tertiary)] text-[var(--text-muted)]',
-          ].join(' ')}>
-            {online ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-            <span>{online ? 'Online' : 'Offline'}</span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Field book</p>
+            <h2 className="truncate text-base font-semibold text-[var(--text-primary)]">
+              {activeMethod?.label ?? 'Choose a method'}
+            </h2>
+            <p className="truncate text-[10px] text-[var(--text-muted)]">
+              <span className="inline-flex items-center gap-1">
+                {online ? <Wifi aria-hidden="true" className="h-3 w-3 text-emerald-400" /> : <WifiOff aria-hidden="true" className="h-3 w-3 text-amber-400" />}
+                <span className={online ? 'text-emerald-400' : 'text-amber-400'}>{online ? 'Online' : 'Offline'}</span>
+              </span>
+              {unsyncedCount > 0 && (
+                <span className="text-amber-400">
+                  {' · '}
+                  <AlertTriangle aria-hidden="true" className="inline h-3 w-3" /> {unsyncedCount} pending
+                </span>
+              )}
+              {lastSaved && (
+                <span>
+                  {' · '}
+                  <Clock aria-hidden="true" className="inline h-3 w-3" /> saved {new Date(lastSaved).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                </span>
+              )}
+            </p>
           </div>
-          {unsyncedCount > 0 && (
-            <span className="flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-amber-500/15 text-amber-400">
-              <AlertTriangle className="w-3.5 h-3.5" />
-              {unsyncedCount} pending
-            </span>
-          )}
-        </div>
 
-        <div className="flex items-center gap-2">
-          {lastSaved && (
-            <span className="text-[10px] text-[var(--text-muted)] hidden xs:inline">
-              <Clock className="w-3 h-3 inline mr-0.5" />
-              {new Date(lastSaved).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-            </span>
-          )}
-          {onViewAuditLog && (
-            <button
-              onClick={onViewAuditLog}
-              className="grid place-items-center min-w-11 min-h-11 rounded-lg bg-[var(--bg-tertiary)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition"
-              aria-label="View audit log"
-              title="Audit trail"
-            >
-              <History className="w-3.5 h-3.5" />
-            </button>
-          )}
-          <button
-            onClick={onSync}
-            disabled={!online || !onSync || unsyncedCount === 0}
-            className={[
-              'flex items-center gap-1.5 min-h-11 px-3 py-1.5 rounded-lg text-xs font-medium transition',
-              online && onSync && unsyncedCount > 0
-                ? 'bg-[var(--accent)] text-black active:scale-95'
-                : 'bg-[var(--bg-tertiary)] text-[var(--text-muted)] cursor-not-allowed',
-            ].join(' ')}
-          >
-            <CloudUpload className="w-3.5 h-3.5" />
-            Sync
-          </button>
-        </div>
-      </div>
-
-      {/* â”€â”€â”€ Survey type chips â”€â”€â”€ */}
-      <div className="space-y-2 px-4 py-3">
-        <div role="group" aria-label="Survey type" className="grid grid-cols-3 gap-1.5 sm:gap-2">
-          {(Object.keys(TYPE_LABELS) as MobileSurveyType[]).map((t) => {
-            const meta = TYPE_LABELS[t]
-            const active = t === surveyType
-            return (
+          <div className="flex shrink-0 items-center gap-1.5">
+            {onViewAuditLog && (
               <button
-                key={t}
                 type="button"
-                aria-pressed={active}
-                onClick={() => onSurveyTypeChange(t)}
-                className={[
-                  'flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-md border px-1 py-2 text-center text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]',
-                  active
-                    ? 'border-[var(--accent)] bg-[var(--accent)] text-black'
-                    : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border-[var(--border-color)] hover:border-[color-mix(in_srgb,var(--accent)_40%,transparent)]',
-                ].join(' ')}
+                onClick={onViewAuditLog}
+                className="grid min-h-11 min-w-11 place-items-center rounded-lg bg-[var(--bg-tertiary)] text-[var(--text-muted)] transition hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                aria-label="View audit log"
+                title="Audit trail"
               >
-                <meta.icon aria-hidden="true" className="hidden h-3.5 w-3.5 shrink-0 min-[360px]:block" />
-                <span>{meta.label}</span>
+                <History aria-hidden="true" className="h-4 w-4" />
               </button>
-            )
-          })}
+            )}
+            <button
+              type="button"
+              onClick={onSync}
+              disabled={!online || !onSync || unsyncedCount === 0}
+              aria-label="Sync pending readings"
+              className={[
+                'grid min-h-11 min-w-11 place-items-center rounded-lg transition',
+                online && onSync && unsyncedCount > 0
+                  ? 'bg-[var(--accent)] text-black active:scale-95'
+                  : 'bg-[var(--bg-tertiary)] text-[var(--text-muted)] cursor-not-allowed',
+              ].join(' ')}
+            >
+              <CloudUpload aria-hidden="true" className="h-4 w-4" />
+            </button>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={() => { setEditingRow(undefined); setShowForm(true) }}
-          className="btn btn-primary min-h-12 w-full gap-2 text-sm font-semibold"
-          aria-label={`Add ${TYPE_LABELS[surveyType].label} reading`}
-        >
-          <Plus aria-hidden="true" className="h-5 w-5" />
-          Add reading
-        </button>
+      </header>
+
+      {/* Method context: one line, then the chooser only when asked for. */}
+      <div className="border-b border-[var(--border-color)] px-4 py-2">
+        {activeMethod && (
+          <div className="flex items-center justify-between gap-2">
+            <p className="min-w-0 flex-1 text-xs leading-snug text-[var(--text-secondary)]">
+              <span className="font-semibold text-[var(--text-primary)]">
+                {activeMethod.family === 'book' ? 'Book' : 'Point capture'}
+              </span>
+              {' · '}
+              <span className="break-words">{activeMethod.purpose}</span>
+            </p>
+            <button
+              type="button"
+              onClick={() => setMethodChooserOpen((open) => !open)}
+              aria-expanded={methodChooserOpen}
+              className="min-h-11 shrink-0 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 text-xs font-semibold text-[var(--text-secondary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+            >
+              Change
+            </button>
+          </div>
+        )}
+        {(!activeMethod || methodChooserOpen) && (
+          <div className={activeMethod ? 'mt-2' : ''}>
+            <MethodChooser activeMethodId={activeMethodId} onSelect={selectMethod} />
+          </div>
+        )}
       </div>
 
-      <details className="group mx-4 mb-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)]">
-        <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-4 py-2 text-sm font-semibold">
-          <span>Results &amp; quality</span>
-          <span className="flex items-center gap-2 text-xs font-medium text-[var(--text-secondary)]">
-            {qualitySummary.needsInput && visibleRows.length > 0 && 'Check inputs'}
-            <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 group-open:rotate-180" />
-          </span>
-        </summary>
-        <div className="space-y-3 border-t border-[var(--border-color)] p-3">
-          <RealTimeQCPanel summary={qualitySummary} />
-          {/* Computed values are read-only and separate from the observation cards. */}
-          <div className="rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] p-3">
-            <div className="text-[10px] uppercase tracking-wider font-semibold text-[var(--text-muted)]">
-              Computed · read-only
+      {/* A closure summary exists only for book methods. Capture-only methods
+          show their instruction instead, never a fabricated closure. */}
+      {isBookMethod && (
+        <>
+          <details className="group mx-4 mb-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)]">
+            <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-4 py-2 text-sm font-semibold">
+              <span>Results &amp; quality</span>
+              <span className="flex items-center gap-2 text-xs font-medium text-[var(--text-secondary)]">
+                {qualitySummary.needsInput && visibleRows.length > 0 && 'Check inputs'}
+                <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 group-open:rotate-180" />
+              </span>
+            </summary>
+            <div className="space-y-3 border-t border-[var(--border-color)] p-3">
+              <RealTimeQCPanel summary={qualitySummary} />
+              {/* Computed values are read-only and separate from the observation cards. */}
+              <div className="rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] p-3">
+                <div className="text-[10px] uppercase tracking-wider font-semibold text-[var(--text-muted)]">
+                  Computed · read-only
+                </div>
+                {summaryErrors.length > 0 ? (
+                  <ul className="mt-1 space-y-0.5 text-xs text-red-300">
+                    {summaryErrors.slice(0, 3).map((message, index) => <li key={`summary-error-${index}`}>{message}</li>)}
+                  </ul>
+                ) : summaryItems.length > 0 ? (
+                  <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1">
+                    {summaryItems.map((item) => (
+                      <div key={item.label} className="min-w-0">
+                        <dt className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] truncate">{item.label}</dt>
+                        <dd className="font-mono text-sm text-[var(--text-primary)] truncate">{item.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : (
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">Enter the setup and observations to compute.</p>
+                )}
+              </div>
             </div>
-            {summaryErrors.length > 0 ? (
-              <ul className="mt-1 space-y-0.5 text-xs text-red-300">
-                {summaryErrors.slice(0, 3).map((message, index) => <li key={`summary-error-${index}`}>{message}</li>)}
-              </ul>
-            ) : summaryItems.length > 0 ? (
-              <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1">
-                {summaryItems.map((item) => (
-                  <div key={item.label} className="min-w-0">
-                    <dt className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] truncate">{item.label}</dt>
-                    <dd className="font-mono text-sm text-[var(--text-primary)] truncate">{item.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            ) : (
-              <p className="mt-1 text-xs text-[var(--text-muted)]">Enter the setup and observations to compute.</p>
-            )}
-          </div>
+          </details>
 
-        </div>
-      </details>
+          <details className="mx-4 mb-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)]">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-4 text-xs font-semibold">
+              <span>Storage &amp; sync</span>
+              <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0" />
+            </summary>
+            <div className="border-t border-[var(--border-color)] pb-2">
+              <OfflineCacheIndicator
+                online={online}
+                cachedReadings={visibleRows.length}
+                pendingSync={unsyncedCount}
+                lastSync={lastSaved}
+              />
+            </div>
+          </details>
+        </>
+      )}
 
-      <OfflineCacheIndicator
-        online={online}
-        cachedReadings={visibleRows.length}
-        pendingSync={unsyncedCount}
-        lastSync={lastSaved}
-      />
+      {isCaptureMethod && activeMethod && (
+        <section aria-labelledby="capture-method-heading" className="mx-4 my-3 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4">
+          <h3 id="capture-method-heading" className="text-sm font-semibold text-[var(--text-primary)]">Capture only</h3>
+          <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">{activeMethod.instruction}</p>
+          <p className="mt-2 text-xs text-[var(--text-muted)]">
+            No closure is computed for this method. Observations are saved to the journal and are available under Points.
+          </p>
+        </section>
+      )}
 
-      {/* â”€â”€â”€ Card list â”€â”€â”€ */}
+      {/* Book workspace: setup, reading cards and their actions. */}
+      {isBookMethod && (
       <div className="min-w-0 px-4 py-3">
         
         {/* Setup & Coordinates Panel */}
@@ -355,7 +519,7 @@ export function MobileFieldbookShell({
 
           {setupOpen && (
             <div className="p-4 border-t border-[var(--border-color)] space-y-3 bg-[color-mix(in_srgb,var(--bg-secondary)_25%,transparent)]">
-              {surveyType === 'leveling' && (
+              {activeFormType === 'leveling' && (
                 <div className="grid grid-cols-2 gap-3">
                   <div className="col-span-2 flex gap-2">
                     <button
@@ -428,7 +592,7 @@ export function MobileFieldbookShell({
                 </div>
               )}
 
-              {surveyType === 'traverse' && (
+              {activeFormType === 'traverse' && (
                 <div className="space-y-3">
                   <div className="flex gap-2">
                     {(['open', 'closed', 'link'] as const).map((m) => (
@@ -501,7 +665,7 @@ export function MobileFieldbookShell({
                 </div>
               )}
 
-              {surveyType === 'control' && (
+              {activeFormType === 'control' && (
                 <div className="space-y-3">
                   <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
                     {controlSetups.map((s, idx) => {
@@ -708,6 +872,7 @@ export function MobileFieldbookShell({
         )}
 
       </div>
+      )}
 
       {/* Reject-with-reason dialog. The observation is never deleted. */}
       {rejectTarget && (
@@ -753,10 +918,35 @@ export function MobileFieldbookShell({
         </div>
       )}
 
-      {showForm && (
+      {/* One primary action, always reachable above the phone's safe area. */}
+      {activeMethod && (
+        <div className="sticky bottom-0 z-20 mt-auto border-t border-[var(--border-color)] bg-[color-mix(in_srgb,var(--bg-primary)_94%,transparent)] px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur">
+          {isBookMethod ? (
+            <button
+              type="button"
+              onClick={() => { setEditingRow(undefined); setShowForm(true) }}
+              className="btn btn-primary min-h-12 w-full gap-2 text-sm font-semibold"
+              aria-label={`Add ${formLabel} reading`}
+            >
+              <Plus aria-hidden="true" className="h-5 w-5" />
+              Add reading
+            </button>
+          ) : (
+            <a
+              href={activeMethod.capture === 'stakeout' ? '/field/setout' : '/field/collect'}
+              className="btn btn-primary min-h-12 w-full gap-2 text-sm font-semibold"
+            >
+              <Crosshair aria-hidden="true" className="h-5 w-5" />
+              {activeMethod.capture === 'stakeout' ? 'Open set-out' : 'Open capture workspace'}
+            </a>
+          )}
+        </div>
+      )}
+
+      {showForm && isBookMethod && activeFormType && (
         <UniversalMobileObservationForm
           initialValues={editingValues}
-          surveyType={surveyType}
+          surveyType={activeFormType}
           stationName={stationName}
           lastStation={lastStation}
           online={online}

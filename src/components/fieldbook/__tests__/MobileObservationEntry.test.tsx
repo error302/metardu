@@ -196,3 +196,19 @@ test('instrument pull retains numerical precision and does not round a measured 
   await waitFor(() => expect(mockPulledReading).toBeDefined())
   expect(mockPulledReading).toMatchObject({ easting: '123.123456789', northing: '0.000001', elevation: '0.000009' })
 })
+
+test('every registry method is selectable and GNSS capture keeps its raw fix evidence', async () => {
+  mockRow = { pointId: 'G1', fixQuality: 'Fixed', antennaHeight: '1.8', latitude: '-1.25', longitude: '36.75' }
+  renderEntry()
+  for (const label of ['Leveling', 'Traverse', 'Control', 'Detail', 'GNSS', 'Radiation', 'Stakeout']) {
+    expect(await screen.findByRole('button', { name: label })).toBeInTheDocument()
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'GNSS' }))
+  fireEvent.click(screen.getByRole('button', { name: 'New GNSS Reading' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save synthetic reading' }))
+  await waitFor(() => expect(offlineStorage.saveFieldObservationWithPhotos).toHaveBeenCalled())
+  const saved = jest.mocked(offlineStorage.saveFieldObservationWithPhotos).mock.calls[0][0]
+  expect(saved).toMatchObject({ pointName: 'G1', pointId: 'G1', surveyType: 'gnss', observationType: 'gps', latitude: -1.25, longitude: 36.75 })
+  expect(saved.surveyMode).toBeUndefined()
+  expect(saved.rawForm).toMatchObject({ fixQuality: 'Fixed', antennaHeight: '1.8' })
+})

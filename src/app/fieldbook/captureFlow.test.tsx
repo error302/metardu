@@ -57,7 +57,12 @@ const data=createCaptureDraftData('leveling',[{batchId:'33333333-3333-4333-8333-
   raw:{surveyType:'leveling',station:'BM',rawForm:{bs:'0.000',is:'',fs:''}}}],{actorId:actor,reviewedAt:'2026-10-21T08:00:00.000Z',requestHash:'b'.repeat(64),bearingEncoding:'uninterpreted'})
 const book={id:'44444444-4444-4444-8444-444444444444',user_id:actor,project_id:project,name:'Source draft',type:'leveling' as const,data}
 beforeEach(()=>{jest.clearAllMocks();mockReadScopes.length=0;HTMLElement.prototype.scrollTo=jest.fn();window.history.replaceState({},'',`/fieldbook?project=${project}`);jest.mocked(saveFieldbookOffline).mockResolvedValue(undefined)})
-async function openPage(){render(<Page/>);await waitFor(()=>expect(FieldbookCaptureImport).toHaveBeenCalled())}
+const METHOD_LABELS={leveling:'Leveling',traverse:'Traverse',control:'Control',detail:'Detail',gnss:'GNSS',radiation:'Radiation',stakeout:'Stakeout'} as const
+async function openPage(method:keyof typeof METHOD_LABELS='leveling'){
+  render(<Page/>)
+  fireEvent.click(screen.getByRole('radio',{name:new RegExp(`^${METHOD_LABELS[method]}`)}))
+  await waitFor(()=>expect(FieldbookCaptureImport).toHaveBeenCalled())
+}
 test('project and saved-book reads retain the checked account precondition', async () => {
   await openPage()
   await waitFor(() => expect(mockReadScopes.some(item => item.table === 'fieldbooks')).toBe(true))
@@ -124,7 +129,9 @@ test('failure to cache an acknowledged server draft keeps the current book open'
 
 test('retrying a transient session check preserves current edits and recovers project access',async()=>{
   mockClient.auth.getSession.mockResolvedValueOnce({data:{session:null},error:new Error('timeout')} as never)
-  render(<Page/>);fireEvent.change(screen.getByLabelText('Book name'),{target:{value:'Keep through timeout'}})
+  render(<Page/>)
+  fireEvent.click(screen.getByRole('radio',{name:/^Leveling/}))
+  fireEvent.change(await screen.findByLabelText('Book name'),{target:{value:'Keep through timeout'}})
   await waitFor(()=>expect(workspace().projectsError).toMatch(/Connection lost/))
   const retry=workspace().onRetryProjects
   if(!retry)throw new Error('Expected project retry to be available')
@@ -326,4 +333,39 @@ test('saving a numerically consistent closed traverse does not compare scalar mi
   mockNotify.mockClear()
   await act(async () => { await workspace().onSave() })
   expect(mockNotify).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'qc_fail' }))
+})
+
+test('no method is assumed: before a choice only the picker is shown, with no book tables, closure or add action', async () => {
+  render(<Page/>)
+  expect(await screen.findByRole('radiogroup')).toBeInTheDocument()
+  await waitFor(() => expect(mockClient.auth.getSession).toHaveBeenCalled())
+  expect(screen.queryByLabelText('Book name')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'leveling.title' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Active book checks' })).not.toBeInTheDocument()
+  expect(LevelingBook).not.toHaveBeenCalled()
+  expect(MobileFieldbookShell).not.toHaveBeenCalled()
+})
+
+test('choosing Traverse shows the traverse book', async () => {
+  render(<Page/>)
+  fireEvent.click(screen.getByRole('radio', { name: /^Traverse/ }))
+  await waitFor(() => expect(TraverseBook).toHaveBeenCalled())
+  expect(LevelingBook).not.toHaveBeenCalled()
+})
+
+test('choosing Detail shows the capture route and no closure UI', async () => {
+  render(<Page/>)
+  fireEvent.click(screen.getByRole('radio', { name: /^Detail/ }))
+  expect(await screen.findByText(/Capture a point with its code/)).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Active book checks' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'leveling.title' })).not.toBeInTheDocument()
+  expect(LevelingBook).not.toHaveBeenCalled()
+  expect(TraverseBook).not.toHaveBeenCalled()
+})
+
+test('opening a saved leveling book preselects Leveling in the method picker', async () => {
+  await openPage('traverse')
+  expect(screen.getByRole('radio', { name: /^Traverse/ })).toHaveAttribute('aria-checked', 'true')
+  await act(async () => { await workspace().onOpen(book) })
+  expect(screen.getByRole('radio', { name: /^Leveling/ })).toHaveAttribute('aria-checked', 'true')
 })

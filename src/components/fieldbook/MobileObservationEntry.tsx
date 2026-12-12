@@ -22,20 +22,43 @@ import { syncService } from '@/lib/mobile/syncService'
 import { prepareCapturedPhotoData } from '@/lib/mobile/capturedPhotoData'
 import {
   UniversalMobileObservationForm,
-  type MobileSurveyType,
 } from '@/components/fieldbook/UniversalMobileObservationForm'
 import { GNSSConnectionPanel } from '@/components/gnss/GNSSConnectionPanel'
 import { useInstrumentStore } from '@/stores/instrumentStore'
 import type { NMEAPosition } from '@/lib/gnss/nmea-parser'
 import { logger } from '@/lib/logger'
 import { LegacyDeviceRecovery } from '@/components/fieldbook/LegacyDeviceRecovery'
+import type { FieldbookMethodId } from '@/lib/fieldbook/bookMethods'
 
 // ─── Survey type metadata ───────────────────────────────────────
 
-const SURVEY_TYPES: Record<MobileSurveyType, { label: string }> = {
-  leveling: { label: 'Leveling' },
-  traverse: { label: 'Traverse' },
-  control: { label: 'Control' },
+/** Display labels preserve the existing collector wording for the three book methods. */
+const METHOD_LABELS: Record<FieldbookMethodId, string> = {
+  leveling: 'Leveling',
+  traverse: 'Traverse',
+  control: 'Control',
+  detail: 'Detail',
+  gnss: 'GNSS',
+  radiation: 'Radiation',
+  stakeout: 'Stakeout',
+}
+
+/** Honest mapping into the offline record's narrower schema. */
+function surveyTypeForMethod(method: FieldbookMethodId): FieldObservation['surveyType'] {
+  if (method === 'leveling' || method === 'traverse' || method === 'gnss') return method
+  return 'unspecified'
+}
+
+function surveyModeForMethod(method: FieldbookMethodId): FieldObservation['surveyMode'] {
+  if (method === 'leveling' || method === 'traverse' || method === 'control') return method
+  return undefined
+}
+
+function observationTypeForMethod(method: FieldbookMethodId): FieldObservation['observationType'] {
+  if (method === 'leveling') return 'level'
+  if (method === 'gnss') return 'gps'
+  if (method === 'traverse' || method === 'radiation' || method === 'detail') return 'total_station'
+  return 'manual'
 }
 
 export function MobileObservationSignedOut({ next }: { next: string }) {
@@ -60,7 +83,7 @@ function MobileObservationContent({ projectId, ownerId }: { projectId: string; o
   const [syncMessage, setSyncMessage] = useState<string | null>(null)
 
   // Survey mode
-  const [activeSurveyType, setActiveSurveyType] = useState<MobileSurveyType>('traverse')
+  const [activeMethod, setActiveMethod] = useState<FieldbookMethodId>('traverse')
   const [showForm, setShowForm] = useState(false)
   const [showGNSS, setShowGNSS] = useState(false)
 
@@ -170,7 +193,7 @@ function MobileObservationContent({ projectId, ownerId }: { projectId: string; o
         if (!Number.isFinite(parsed)) throw new Error('Entered measurements must be finite numbers; leave unknown readings blank.')
         return parsed
       }
-      const pointName = row.station?.trim() || row.pointId?.trim() || row.soundingId?.trim()
+      const pointName = row.station?.trim() || row.pointId?.trim() || row.shotPoint?.trim() || row.targetId?.trim() || row.soundingId?.trim()
       if (!pointName) throw new Error('Enter a station or point identifier before saving this observation.')
 
       const observationId = crypto.randomUUID()
@@ -179,20 +202,16 @@ function MobileObservationContent({ projectId, ownerId }: { projectId: string; o
         projectId,
         ownerId,
         pointName,
-        pointId: row.pointId?.trim() || undefined,
-        surveyType: activeSurveyType === 'control' ? 'unspecified' : activeSurveyType,
-        surveyMode: activeSurveyType,
+        pointId: row.pointId?.trim() || row.shotPoint?.trim() || row.targetId?.trim() || undefined,
+        surveyType: surveyTypeForMethod(activeMethod),
+        surveyMode: surveyModeForMethod(activeMethod),
         captureFormVersion: 1,
         rawForm: { ...row },
         observationSource: 'manual',
-        observationType: activeSurveyType === 'leveling'
-          ? 'level'
-          : activeSurveyType === 'traverse'
-            ? 'total_station'
-            : 'manual',
-        northing: optionalNumber(row.northing),
-        easting: optionalNumber(row.easting),
-        elevation: optionalNumber(row.elevation),
+        observationType: observationTypeForMethod(activeMethod),
+        northing: optionalNumber(row.northing || row.measuredNorthing),
+        easting: optionalNumber(row.easting || row.measuredEasting),
+        elevation: optionalNumber(row.elevation || row.height || row.measuredElevation),
         latitude: optionalNumber(row.latitude),
         longitude: optionalNumber(row.longitude),
         accuracy: undefined,
@@ -200,6 +219,7 @@ function MobileObservationContent({ projectId, ownerId }: { projectId: string; o
         rodHeight: optionalNumber(row.th || row.targetHeight),
         slopeDistance: optionalNumber(row.slopeDist || row.slopeDistance),
         verticalAngle: optionalNumber(row.vaDeg || row.verticalAngle),
+        horizontalAngle: optionalNumber(row.horizontalAngle),
         backsightReading: optionalNumber(row.bs),
         intermediateReading: optionalNumber(row.is),
         foresightReading: optionalNumber(row.fs),
@@ -209,7 +229,7 @@ function MobileObservationContent({ projectId, ownerId }: { projectId: string; o
       }
 
       const photoData = await prepareCapturedPhotoData(photos, projectId, {
-        pointId: row.pointId?.trim() || pointName,
+        pointId: row.pointId?.trim() || row.shotPoint?.trim() || row.targetId?.trim() || pointName,
         pointName,
         observationClientId: observationId,
       })
@@ -234,7 +254,7 @@ function MobileObservationContent({ projectId, ownerId }: { projectId: string; o
     } catch {
       setSyncMessage('Saved on this device. Delivery or queue refresh could not complete; your saved record was retained.')
     }
-  }, [projectId, ownerId, activeSurveyType, isOnline, loadObservations, loadStats])
+  }, [projectId, ownerId, activeMethod, isOnline, loadObservations, loadStats])
 
   // ─── Pull from instrument ─────────────────────────────
   const handlePullFromInstrument = useCallback(async (): Promise<Partial<Record<string, string>>> => {
@@ -335,18 +355,18 @@ function MobileObservationContent({ projectId, ownerId }: { projectId: string; o
       <div>
         <div className="mb-2 text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">Reading type</div>
         <div className="flex gap-2 overflow-x-auto pb-1">
-          {(Object.entries(SURVEY_TYPES) as [MobileSurveyType, typeof SURVEY_TYPES[MobileSurveyType]][]).map(([key, meta]) => (
+          {(Object.entries(METHOD_LABELS) as [FieldbookMethodId, string][]).map(([key, label]) => (
             <button
               key={key}
-              onClick={() => setActiveSurveyType(key)}
+              onClick={() => setActiveMethod(key)}
               className={[
                 'whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-medium transition-all',
-                activeSurveyType === key
+                activeMethod === key
                   ? 'bg-[var(--accent)] text-black shadow-lg'
                   : 'bg-[var(--bg-tertiary)] text-[var(--text-muted)] hover:text-[var(--text-secondary)]',
               ].join(' ')}
             >
-              {meta.label}
+              {label}
             </button>
           ))}
         </div>
@@ -358,7 +378,7 @@ function MobileObservationContent({ projectId, ownerId }: { projectId: string; o
         className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] py-4 text-base font-semibold text-black shadow-lg transition-transform active:scale-[0.98]"
       >
         <Plus className="h-5 w-5" />
-        New {SURVEY_TYPES[activeSurveyType].label} Reading
+        New {METHOD_LABELS[activeMethod]} Reading
       </button>
 
       {/* Quick instrument read */}
@@ -427,7 +447,7 @@ function MobileObservationContent({ projectId, ownerId }: { projectId: string; o
       {/* Universal Mobile Observation Form (bottom sheet) */}
       {showForm && (
         <UniversalMobileObservationForm
-          surveyType={activeSurveyType}
+          surveyType={activeMethod}
           stationName={recentObservations[0]?.pointName}
           onAdd={handleAddObservation}
           onClose={() => setShowForm(false)}

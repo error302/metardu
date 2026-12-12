@@ -3,11 +3,12 @@
 /**
  * FieldbookTemplateSelector
  * --------------------------
- * Pre-defined templates for common Kenya survey operations.
+ * Method-aware template picker. Templates are grouped by the fieldbook
+ * method registry (book methods vs point capture) and each card states what
+ * it contains: visible columns, required columns and defaults.
  *
- * Templates pre-fill column visibility, default values, and
- * computation settings, reducing setup time for standard operations
- * following Survey of Kenya (SoK) conventions.
+ * No template is implicitly levelling-only: the list shows every method
+ * family unless the caller explicitly filters by survey type.
  *
  * Templates:
  *   - SoK Standard Traverse: Face Left / Face Right, Kenya bearing format
@@ -31,6 +32,13 @@ import {
   X,
 } from 'lucide-react';
 import type { FieldbookType } from '@/app/fieldbook/types';
+import {
+  bookMethods,
+  captureMethods,
+  getFieldbookMethod,
+  type FieldbookMethodDescriptor,
+  type FieldbookMethodId,
+} from '@/lib/fieldbook/bookMethods';
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
@@ -53,6 +61,12 @@ export interface FieldbookTemplateConfig {
   description: string;
   /** Survey type this template applies to */
   surveyType: FieldbookType;
+  /**
+   * Registry method this template belongs to. Optional: a level/traverse/
+   * control surveyType already names a method, so existing templates stay
+   * valid without duplicating the field.
+   */
+  method?: FieldbookMethodId;
   /** Icon component type */
   iconType: 'compass' | 'ruler' | 'mapPin' | 'route' | 'landmark';
   /** Column configuration */
@@ -211,6 +225,16 @@ const TEMPLATES: FieldbookTemplateConfig[] = [
   },
 ];
 
+// ─── Method mapping ─────────────────────────────────────────────────────
+
+/**
+ * The registry method a template belongs to. A level/traverse/control
+ * surveyType is itself a valid method id, so older templates need no change.
+ */
+export function templateMethod(template: FieldbookTemplateConfig): FieldbookMethodId {
+  return template.method ?? template.surveyType
+}
+
 // ─── Icon helper ────────────────────────────────────────────────────────
 
 function TemplateIcon({ type, className }: { type: FieldbookTemplateConfig['iconType']; className?: string }) {
@@ -243,9 +267,14 @@ function TemplateCard({
   compact?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const method = getFieldbookMethod(templateMethod(template));
+  const visibleColumns = template.columns.filter((col) => col.visible).length;
+  const requiredColumns = template.columns.filter((col) => col.required).length;
+  const defaultCount = Object.keys(template.defaults).length;
 
   return (
     <div
+      data-template-id={template.id}
       className={[
         'rounded-xl border transition-all',
         isActive
@@ -279,9 +308,14 @@ function TemplateCard({
               {template.description}
             </p>
           )}
+          {!compact && (
+            <p className="text-[10px] text-[var(--text-muted)] mt-1">
+              {method?.label ?? template.surveyType} · {visibleColumns} columns · {requiredColumns} required · {defaultCount} defaults
+            </p>
+          )}
           {template.regulationRef && !compact && (
             <p className="text-[10px] text-[var(--accent)] mt-1">
-              [Book] {template.regulationRef}
+              [{method?.family === 'capture' ? 'Point' : 'Book'}] {template.regulationRef}
             </p>
           )}
         </div>
@@ -346,6 +380,67 @@ function TemplateCard({
   );
 }
 
+// ─── Method-family section ─────────────────────────────────────────────
+
+function TemplateFamily({
+  title,
+  description,
+  groups,
+  emptyText,
+  activeTemplateId,
+  onSelectTemplate,
+  compact,
+}: {
+  title: string;
+  description: string;
+  groups: Array<{ method: FieldbookMethodDescriptor; templates: FieldbookTemplateConfig[] }>;
+  emptyText: string;
+  activeTemplateId?: string | null;
+  onSelectTemplate: (template: FieldbookTemplateConfig) => void;
+  compact?: boolean;
+}) {
+  const total = groups.reduce((count, group) => count + group.templates.length, 0);
+
+  return (
+    <section aria-label={title} className="space-y-1.5">
+      <div className="flex items-baseline gap-2">
+        <h4 className="text-xs font-bold text-[var(--text-primary)]">{title}</h4>
+        <span className="text-[10px] text-[var(--text-muted)] font-mono">{total}</span>
+      </div>
+      <p className="text-[10px] text-[var(--text-muted)] leading-relaxed">{description}</p>
+      {total === 0 ? (
+        <p className="text-[10px] text-[var(--text-muted)] italic px-1">{emptyText}</p>
+      ) : (
+        groups
+          .filter((group) => group.templates.length > 0)
+          .map((group) => (
+            <div key={group.method.id} className="space-y-1">
+              <div className="flex items-center gap-1.5 px-1 pt-1">
+                <span className="text-[10px] font-semibold text-[var(--text-secondary)]">
+                  {group.method.label}
+                </span>
+                <span className="text-[9px] text-[var(--text-muted)] uppercase tracking-wider">
+                  {group.method.family === 'book'
+                    ? (group.method.computes ? 'computes closure' : 'book')
+                    : 'point capture'}
+                </span>
+              </div>
+              {group.templates.map((template) => (
+                <TemplateCard
+                  key={template.id}
+                  template={template}
+                  isActive={activeTemplateId === template.id}
+                  onSelect={() => onSelectTemplate(template)}
+                  compact={compact}
+                />
+              ))}
+            </div>
+          ))
+      )}
+    </section>
+  );
+}
+
 // ─── Main Component ─────────────────────────────────────────────────────
 
 export function FieldbookTemplateSelector({
@@ -377,6 +472,18 @@ export function FieldbookTemplateSelector({
 
     return filtered;
   }, [currentType, showAll, searchQuery]);
+
+  // Group by registry method, then by family. No method is a default.
+  const groupedTemplates = useMemo(() => {
+    const byMethod = new Map<FieldbookMethodId, FieldbookTemplateConfig[]>();
+    for (const template of filteredTemplates) {
+      const id = templateMethod(template);
+      byMethod.set(id, [...(byMethod.get(id) ?? []), template]);
+    }
+    const groupsFor = (methods: FieldbookMethodDescriptor[]) =>
+      methods.map((method) => ({ method, templates: byMethod.get(method.id) ?? [] }));
+    return { book: groupsFor(bookMethods()), capture: groupsFor(captureMethods()) };
+  }, [filteredTemplates]);
 
   const activeTemplate = TEMPLATES.find((t) => t.id === activeTemplateId);
 
@@ -435,22 +542,33 @@ export function FieldbookTemplateSelector({
         </div>
       )}
 
-      {/* Template list */}
-      <div className="space-y-2 max-h-[50vh] overflow-y-auto custom-scrollbar">
+      {/* Template list, grouped by method family */}
+      <div className="space-y-4 max-h-[50vh] overflow-y-auto custom-scrollbar">
         {filteredTemplates.length === 0 ? (
           <p className="text-xs text-[var(--text-muted)] text-center py-4">
             No templates found
           </p>
         ) : (
-          filteredTemplates.map((template) => (
-            <TemplateCard
-              key={template.id}
-              template={template}
-              isActive={activeTemplateId === template.id}
-              onSelect={() => onSelectTemplate(template)}
+          <>
+            <TemplateFamily
+              title="Book methods"
+              description="Closure and QA books: levelling, traverse and control."
+              groups={groupedTemplates.book}
+              emptyText="No book template matches this filter."
+              activeTemplateId={activeTemplateId}
+              onSelectTemplate={onSelectTemplate}
               compact={compact}
             />
-          ))
+            <TemplateFamily
+              title="Point capture"
+              description="Observations saved to the journal; no closure is computed."
+              groups={groupedTemplates.capture}
+              emptyText="No point-capture template yet. Capture methods use the observation form."
+              activeTemplateId={activeTemplateId}
+              onSelectTemplate={onSelectTemplate}
+              compact={compact}
+            />
+          </>
         )}
       </div>
 

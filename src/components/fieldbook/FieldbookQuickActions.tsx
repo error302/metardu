@@ -26,6 +26,11 @@ import {
   ThermometerSun,
   Calculator,
   ArrowRight,
+  ChevronDown,
+  ChevronRight,
+  Plus,
+  Upload,
+  Download,
 } from 'lucide-react';
 import { parseFieldAngle, normalizeBearing, bearingToString, wcbToQuadrant } from '@/lib/engine/angles';
 
@@ -67,9 +72,38 @@ interface ComputedResult {
   rows?: Array<{ computed?: { easting: number; northing: number; elevation?: number | null }; corrected?: number; soundingId?: string }>
 }
 
+/** The four most frequent fieldbook actions, in frequency order. */
+export type FieldbookQuickActionId = 'new-entry' | 'import' | 'compute' | 'deliver';
+
+export interface FieldbookQuickAction {
+  id: FieldbookQuickActionId;
+  /** Overrides the default label. */
+  label?: string;
+  onAction: () => void;
+  disabled?: boolean;
+  busy?: boolean;
+  hint?: string;
+}
+
+const ACTION_ORDER: readonly FieldbookQuickActionId[] = ['new-entry', 'import', 'compute', 'deliver'];
+
+const ACTION_META: Record<FieldbookQuickActionId, { label: string; icon: typeof Plus }> = {
+  'new-entry': { label: 'New entry', icon: Plus },
+  import: { label: 'Import', icon: Upload },
+  compute: { label: 'Compute / check', icon: Calculator },
+  deliver: { label: 'Deliver', icon: Download },
+};
+
 interface FieldbookQuickActionsProps {
   /** Current survey type */
   surveyType: 'leveling' | 'traverse' | 'control' | 'hydrographic' | 'mining';
+
+  /**
+   * Caller-provided actions. They are re-ordered by frequency and de-duplicated
+   * by id, so the same action can never appear twice or in a random position.
+   * Omit an action to leave it out entirely.
+   */
+  actions?: FieldbookQuickAction[];
 
   /** Current rows in the field book */
   rows: Array<{ id: string; [key: string]: string }>;
@@ -490,6 +524,7 @@ function ComputationPreviewCard({ preview }: { preview: ComputationPreview | nul
 
 export function FieldbookQuickActions({
   surveyType,
+  actions,
   rows,
   currentEntry,
   bearingInput = '',
@@ -498,6 +533,8 @@ export function FieldbookQuickActions({
   onDismissInstrumentCheck,
   isMobile = false,
 }: FieldbookQuickActionsProps) {
+  const [setupOpen, setSetupOpen] = useState(false);
+
   // Duplicate detection
   const duplicateWarning = useMemo(
     () => checkDuplicate(currentEntry, rows, surveyType),
@@ -510,8 +547,52 @@ export function FieldbookQuickActions({
     [surveyType, rows, currentEntry, computed]
   );
 
+  // Most frequent first, and one entry per id even if the caller repeats it.
+  const orderedActions = useMemo(() => {
+    const seen = new Set<FieldbookQuickActionId>();
+    return [...(actions ?? [])]
+      .sort((a, b) => ACTION_ORDER.indexOf(a.id) - ACTION_ORDER.indexOf(b.id))
+      .filter((action) => {
+        if (seen.has(action.id)) return false;
+        seen.add(action.id);
+        return true;
+      });
+  }, [actions]);
+
   return (
     <div className={['space-y-3', isMobile ? 'px-0' : ''].join(' ')}>
+      {/* Duplicate Detection leads because it changes what the surveyor does next */}
+      <DuplicateWarningBanner warning={duplicateWarning} />
+
+      {/* Frequent actions, in frequency order */}
+      {orderedActions.length > 0 && (
+        <div role="toolbar" aria-label="Field book actions" className="flex items-center gap-1.5 flex-wrap">
+          {orderedActions.map((action) => {
+            const meta = ACTION_META[action.id];
+            const Icon = meta.icon;
+            return (
+              <button
+                key={action.id}
+                type="button"
+                onClick={action.onAction}
+                disabled={action.disabled || action.busy}
+                aria-busy={action.busy || undefined}
+                title={action.hint}
+                className={[
+                  'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors',
+                  'bg-[var(--bg-secondary)] border-[var(--border-color)] text-[var(--text-secondary)]',
+                  'hover:border-[color-mix(in_srgb,var(--accent)_40%,transparent)]',
+                  action.disabled || action.busy ? 'opacity-60 cursor-not-allowed' : '',
+                ].join(' ')}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{action.label ?? meta.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Smart Bearing Parser Badge */}
       {bearingInput && (
         <div>
@@ -519,16 +600,27 @@ export function FieldbookQuickActions({
         </div>
       )}
 
-      {/* Duplicate Detection */}
-      <DuplicateWarningBanner warning={duplicateWarning} />
-
-      {/* Weather Note + Instrument Check Row */}
-      <div className="flex items-start gap-3 flex-wrap">
-        <WeatherNoteButton onWeatherNote={onWeatherNote} />
-        <InstrumentCheckReminder
-          onDismiss={onDismissInstrumentCheck}
-          isMobile={isMobile}
-        />
+      {/* Setup and conditions are rare, so they are disclosed on demand */}
+      <div>
+        <button
+          type="button"
+          onClick={() => setSetupOpen((open) => !open)}
+          aria-expanded={setupOpen}
+          aria-controls="fieldbook-setup-actions"
+          className="flex items-center gap-1 text-[10px] font-medium text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition-colors"
+        >
+          {setupOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+          Setup &amp; conditions
+        </button>
+        {setupOpen && (
+          <div id="fieldbook-setup-actions" className="mt-2 flex items-start gap-3 flex-wrap">
+            <WeatherNoteButton onWeatherNote={onWeatherNote} />
+            <InstrumentCheckReminder
+              onDismiss={onDismissInstrumentCheck}
+              isMobile={isMobile}
+            />
+          </div>
+        )}
       </div>
 
       {/* Computation Preview */}

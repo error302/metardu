@@ -43,6 +43,9 @@ import { LevelingBook } from '@/components/fieldbook/LevelingBook'
 import { TraverseBook } from '@/components/fieldbook/TraverseBook'
 import { ControlBook } from '@/components/fieldbook/ControlBook'
 import { MobileFieldbookShell } from '@/components/fieldbook/MobileFieldbookShell'
+import { FieldbookMethodPicker } from '@/components/fieldbook/FieldbookMethodPicker'
+import { MethodCaptureRoute } from '@/components/fieldbook/MethodCaptureRoute'
+import { getFieldbookMethod, type FieldbookMethodId } from '@/lib/fieldbook/bookMethods'
 import { type CapturedMeasurement } from '@/components/fieldbook/MobileMeasurementCapture'
 import { GNSSRoverConnection } from '@/components/survey/GNSSRoverConnection'
 import { NTRIPClientPanel } from '@/components/survey/NTRIPClientPanel'
@@ -135,6 +138,9 @@ export default function DigitalFieldBookPage() {
   const [entryRequest, setEntryRequest] = useState(0)
 
   const [type, setType] = useState<FieldbookType>('leveling')
+  // No method is assumed: until the surveyor chooses one, only the picker is
+  // shown and levelling is never implied by opening the fieldbook.
+  const [method, setMethod] = useState<FieldbookMethodId | null>(null)
   const [projectId, setProjectId] = useState('')
   const [ownerId, setOwnerId] = useState<string | null>(null)
   const [sourceImport, setSourceImport] = useState<SourceImport | undefined>()
@@ -145,6 +151,9 @@ export default function DigitalFieldBookPage() {
   const [projectLoadAttempt, setProjectLoadAttempt] = useState(0)
   const [pendingCount, setPendingCount] = useState(0)
   const saveInProgress = useRef(false)
+  // A method change is async (save first). The shell can report the same
+  // choice twice (method + legacy survey type); dedupe the second report.
+  const methodChangePending = useRef<FieldbookMethodId | null>(null)
   const bookIdRef = useRef<string | null>(null)
   const bookOrigin = useRef<BookSaveOrigin>({ kind: 'new' })
   const lastRetained = useRef<{ fingerprint: string; requestId: string; origin: BookSaveOrigin } | null>(null)
@@ -583,16 +592,31 @@ export default function DigitalFieldBookPage() {
     return { activeSetupId: activeControlSetupId, setups: controlSetups, ...shared }
   }
 
-  async function resetForType(next: FieldbookType) {
-    if (next === type || saveInProgress.current) return
-    if (projectId && !(await saveBeforeLeaving())) return
-    clearBook({ keepSession: true })
-    setType(next)
-    bookIdRef.current = null
-    setFieldbookId(null)
-    setName('')
-    setSaveStatus({ kind: 'idle' })
-    setSyncStatus(null)
+  /**
+   * Choose the method this book records. Unsaved work is saved first, then the
+   * open book identity is cleared. Only a book method maps onto the existing
+   * observation `type`; a capture-only method is never treated as a book.
+   */
+  async function changeMethod(next: FieldbookMethodId) {
+    if (next === method || next === methodChangePending.current || saveInProgress.current) return
+    const descriptor = getFieldbookMethod(next)
+    if (!descriptor) return
+    methodChangePending.current = next
+    try {
+      if (projectId && !(await saveBeforeLeaving())) return
+      clearBook({ keepSession: true })
+      setMethod(next)
+      if (descriptor.family === 'book' && descriptor.rows) {
+        setType(descriptor.rows === 'level' ? 'leveling' : descriptor.rows === 'traverse' ? 'traverse' : 'control')
+      }
+      bookIdRef.current = null
+      setFieldbookId(null)
+      setName('')
+      setSaveStatus({ kind: 'idle' })
+      setSyncStatus(null)
+    } finally {
+      methodChangePending.current = null
+    }
   }
 
   function loadFieldbook(entry: SavedFieldbook, origin: BookSaveOrigin = { kind: 'unknown' }, readingRetainedSnapshot = false) {
@@ -603,6 +627,8 @@ export default function DigitalFieldBookPage() {
     lastRetained.current = null
     setFieldbookId(entry.id)
     setType(entry.type)
+    // A saved book always has a book type, so the picker reflects it.
+    setMethod(entry.type)
     setSaveStatus({ kind: 'idle' })
     setName(entry.name || '')
     const data: Record<string, unknown> = entry.data || {}
@@ -1513,10 +1539,53 @@ export default function DigitalFieldBookPage() {
     </header>
   )
 
+  const methodPicker = (
+    <FieldbookMethodPicker value={method} onChange={(next) => { void changeMethod(next) }} />
+  )
+  const captureMethod = method && getFieldbookMethod(method)?.family === 'capture' ? method : null
+  const captureRoute = captureMethod ? (
+    <MethodCaptureRoute
+      method={captureMethod}
+      onPrimaryAction={(descriptor) => {
+        // Reuse the existing capture surfaces; a capture method is never saved
+        // as a field book.
+        const target = descriptor.capture === 'stakeout' ? '/field/setout' : '/field/collect'
+        window.location.assign(`${target}${projectId ? `?project=${encodeURIComponent(projectId)}` : ''}`)
+      }}
+    />
+  ) : null
+
   if (isMobile) {
+    if (!method) {
+      return (
+        <div className="mx-auto max-w-3xl space-y-4 pb-8">
+          <div className="px-4 pt-4">{workspaceHeader}</div>
+          <div className="mx-4">{methodPicker}</div>
+        </div>
+      )
+    }
+    if (captureMethod) {
+      return (
+        <>
+          <div className="mx-auto max-w-3xl space-y-4 pb-8">
+            <div className="px-4 pt-4">{workspaceHeader}</div>
+            <div className="mx-4 space-y-3">
+              {methodPicker}
+              {captureRoute}
+            </div>
+          </div>
+          <FieldbookAuditDrawer
+            open={auditDrawerOpen}
+            onClose={() => setAuditDrawerOpen(false)}
+            projectId={projectId || undefined}
+          />
+        </>
+      )
+    }
     const canShowCaptureFirst = !projectsError && !!selectedProject
     const bookTools = (
       <section key="book" id="fieldbook-project" tabIndex={-1} aria-label="Book and project tools" className="scroll-mt-20">
+        <div className="mb-3">{methodPicker}</div>
         {workspace}
       </section>
     )
@@ -1525,7 +1594,9 @@ export default function DigitalFieldBookPage() {
         key="capture"
         entryRequest={entryRequest}
         surveyType={type}
-        onSurveyTypeChange={(t) => resetForType(t as FieldbookType)}
+        method={method ?? undefined}
+        onMethodChange={(id) => { void changeMethod(id) }}
+        onSurveyTypeChange={(t) => { void changeMethod(t as FieldbookMethodId) }}
         rows={mobileRows}
         onAddRow={handleMobileAddRow}
         onRejectRow={handleMobileRejectRow}
@@ -1601,6 +1672,27 @@ export default function DigitalFieldBookPage() {
     )
   }
 
+  if (!method) {
+    return (
+      <div className="mx-auto max-w-[100rem] px-4 py-6 xl:px-6">
+        {workspaceHeader}
+        <div className="mx-auto max-w-3xl">{methodPicker}</div>
+      </div>
+    )
+  }
+
+  if (captureMethod) {
+    return (
+      <div className="mx-auto max-w-[100rem] px-4 py-6 xl:px-6">
+        {workspaceHeader}
+        <div className="mx-auto max-w-3xl space-y-4">
+          {methodPicker}
+          {captureRoute}
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="mx-auto max-w-[100rem] px-4 py-6 xl:px-6">
       {workspaceHeader}
@@ -1608,6 +1700,7 @@ export default function DigitalFieldBookPage() {
       <div className="grid gap-5 lg:grid-cols-[17rem_minmax(0,1fr)] xl:grid-cols-[19rem_minmax(0,1fr)] xl:gap-6">
         {/* Left sidebar â€” organized into collapsible sections */}
         <aside id="fieldbook-project" aria-label="Book and project tools" tabIndex={-1} className="min-w-0 space-y-3 scroll-mt-20" ref={panelRef}>
+          <div className="card p-3">{methodPicker}</div>
           {workspace}
           {instrumentPanel}
 
@@ -1669,13 +1762,13 @@ export default function DigitalFieldBookPage() {
 
         <section id="fieldbook-entry" tabIndex={-1} aria-label="Observation entry" className="min-w-0 space-y-4 scroll-mt-20">
           <div role="group" aria-label="Survey type" className="sticky top-16 z-20 flex flex-wrap gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] p-2">
-            <TabButton active={type === 'leveling'} onClick={() => resetForType('leveling')}>
+            <TabButton active={type === 'leveling'} onClick={() => { void changeMethod('leveling') }}>
               {t('leveling.title')}
             </TabButton>
-            <TabButton active={type === 'traverse'} onClick={() => resetForType('traverse')}>
+            <TabButton active={type === 'traverse'} onClick={() => { void changeMethod('traverse') }}>
               {t('traverse.title')}
             </TabButton>
-            <TabButton active={type === 'control'} onClick={() => resetForType('control')}>
+            <TabButton active={type === 'control'} onClick={() => { void changeMethod('control') }}>
               {t('field.controlNotes')}
             </TabButton>
           </div>

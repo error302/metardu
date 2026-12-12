@@ -3,18 +3,23 @@
 /**
  * FieldbookWorkspace
  * -------------------
- * Enhanced desktop split workspace layout: 3/6/3 grid.
+ * Method-first desktop fieldbook workspace.
  *
- *   Left (3 cols):   Project & settings sidebar
- *   Center (6 cols): Data entry table area
- *   Right (3 cols):  Live Computation Panel — real-time results
+ *   Toolbar (full width): method (book vs point capture), panel toggles
+ *   Left (3 cols):        Project & settings sidebar
+ *   Center (6 cols):      Data entry table area
+ *   Right (3 cols):       Live Computation Panel — real-time results
+ *
+ * No method is selected by default. When a method is supplied it is
+ * authoritative; without one the existing surveyType-driven behaviour is
+ * preserved. Panel visibility is remembered per browser.
  *
  * The Live Computation Panel shows survey-type-specific computed results
  * as data is entered, giving instant feedback without needing to
  * click "Compute".
  */
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   MapPin,
   Ruler,
@@ -30,6 +35,13 @@ import {
   EyeOff,
 } from 'lucide-react';
 import { bearingToString } from '@/lib/engine/angles';
+import {
+  bookMethods,
+  captureMethods,
+  getFieldbookMethod,
+  type FieldbookMethodDescriptor,
+  type FieldbookMethodId,
+} from '@/lib/fieldbook/bookMethods';
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
@@ -107,7 +119,55 @@ interface FieldbookWorkspaceProps {
 
   /** Station info (for control/mining) */
   stationInfo?: { name: string; e: string; n: string; z: string };
+
+  /**
+   * Active survey method from the fieldbook registry. Optional: without it
+   * the workspace keeps its surveyType-driven behaviour. There is no default
+   * method, so levelling is never implied.
+   */
+  method?: FieldbookMethodId | null;
+
+  /** Called when the surveyor chooses a method in the toolbar. */
+  onMethodChange?: (method: FieldbookMethodId) => void;
 }
+
+/** Persisted panel preferences. Values are '1' (open) or '0' (closed). */
+const COMPUTATION_PANEL_KEY = 'metardu:fieldbook:computation-panel';
+const SETTINGS_PANEL_KEY = 'metardu:fieldbook:settings-panel';
+
+function readStoredPanel(key: string, fallback: boolean): boolean {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === '1') return true;
+    if (raw === '0') return false;
+  } catch {
+    // Storage can be unavailable (private mode, quota); the default stands.
+  }
+  return fallback;
+}
+
+function writeStoredPanel(key: string, value: boolean): void {
+  try {
+    window.localStorage.setItem(key, value ? '1' : '0');
+  } catch {
+    // Remembering a preference is optional; never block the workspace.
+  }
+}
+
+/** Book methods that map onto the existing live-computation survey types. */
+const METHOD_SURVEY_TYPE: Partial<Record<FieldbookMethodId, FieldbookType>> = {
+  leveling: 'leveling',
+  traverse: 'traverse',
+  control: 'control',
+};
+
+/** Static class names: Tailwind cannot see a computed `lg:col-span-${n}`. */
+const CENTER_SPAN: Record<number, string> = {
+  6: 'lg:col-span-6',
+  9: 'lg:col-span-9',
+  12: 'lg:col-span-12',
+};
 
 // ─── Helper: format number safely ───────────────────────────────────────
 
@@ -619,6 +679,128 @@ function LiveComputationPanel({ surveyType, computed, rows, stationInfo }: LiveC
   );
 }
 
+// ─── Method strip ──────────────────────────────────────────────────────
+
+function MethodGroup({
+  label,
+  methods,
+  activeMethod,
+  onMethodChange,
+}: {
+  label: string;
+  methods: FieldbookMethodDescriptor[];
+  activeMethod: FieldbookMethodId | null | undefined;
+  onMethodChange?: (method: FieldbookMethodId) => void;
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex items-center gap-1 flex-wrap">
+      <span className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] font-semibold mr-0.5">
+        {label}
+      </span>
+      {methods.map((method) => {
+        const active = activeMethod === method.id;
+        return (
+          <button
+            key={method.id}
+            type="button"
+            aria-pressed={active}
+            disabled={!onMethodChange}
+            onClick={() => onMethodChange?.(method.id)}
+            title={`${method.purpose} ${method.instruction}`}
+            className={[
+              'px-2 py-1 rounded text-[11px] font-medium border transition-colors',
+              active
+                ? 'bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] border-[color-mix(in_srgb,var(--accent)_45%,transparent)] text-[var(--accent)]'
+                : 'bg-[var(--bg-secondary)] border-[var(--border-color)] text-[var(--text-secondary)] hover:border-[color-mix(in_srgb,var(--accent)_35%,transparent)]',
+              !onMethodChange ? 'opacity-60 cursor-not-allowed' : '',
+            ].join(' ')}
+          >
+            {method.shortLabel}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function MethodStrip({
+  method,
+  onMethodChange,
+}: {
+  method?: FieldbookMethodId | null;
+  onMethodChange?: (method: FieldbookMethodId) => void;
+}) {
+  const active = getFieldbookMethod(method);
+  return (
+    <div className="min-w-0 flex-1">
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-[11px] font-bold text-[var(--text-primary)]">Method</span>
+        {active ? (
+          <span className="text-[10px] text-[var(--accent)] font-semibold">
+            {active.label} · {active.family === 'book' ? 'Book' : 'Point capture'}
+          </span>
+        ) : (
+          <span className="text-[10px] text-[var(--text-muted)]">
+            Choose a method — nothing is assumed
+          </span>
+        )}
+      </div>
+      <div className="flex items-center gap-x-4 gap-y-1 flex-wrap mt-1">
+        <MethodGroup label="Book" methods={bookMethods()} activeMethod={method} onMethodChange={onMethodChange} />
+        <MethodGroup label="Point capture" methods={captureMethods()} activeMethod={method} onMethodChange={onMethodChange} />
+      </div>
+      {active && (
+        <p className="text-[10px] text-[var(--text-muted)] mt-1 leading-snug">{active.instruction}</p>
+      )}
+    </div>
+  );
+}
+
+// ─── Panel states ──────────────────────────────────────────────────────
+
+function CaptureMethodPanel({ method }: { method: FieldbookMethodDescriptor }) {
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2 px-1">
+        <Crosshair className="w-4 h-4 text-[var(--accent)]" />
+        <div>
+          <h3 className="text-sm font-bold text-[var(--text-primary)]">Point capture</h3>
+          <p className="text-[10px] text-[var(--text-muted)]">{method.label}</p>
+        </div>
+      </div>
+      <div className="p-3 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-color)] text-xs text-[var(--text-secondary)]">
+        <p className="font-semibold text-[var(--text-primary)]">{method.purpose}</p>
+        <p className="mt-1 leading-relaxed">{method.instruction}</p>
+      </div>
+      <p className="px-1 text-[10px] text-[var(--text-muted)] leading-relaxed">
+        Observations are saved to the journal ({method.capture}). This method has no closure
+        computation, so no levelling result is shown.
+      </p>
+    </div>
+  );
+}
+
+function PanelEmptyState({ method }: { method?: FieldbookMethodDescriptor }) {
+  return (
+    <div className="space-y-2 px-1" role="status">
+      <h3 className="text-sm font-bold text-[var(--text-primary)]">No readings yet</h3>
+      <p className="text-xs text-[var(--text-muted)] leading-relaxed">
+        {method
+          ? method.instruction
+          : 'Choose a method, then enter the first observation. Nothing is assumed from the previous book.'}
+      </p>
+    </div>
+  );
+}
+
+function PanelPendingState() {
+  return (
+    <div className="p-3 rounded-lg bg-[var(--bg-secondary)] border border-[var(--border-color)] text-xs text-[var(--text-muted)]" role="status">
+      No computation result yet. Enter complete observations to see the live check.
+    </div>
+  );
+}
+
 // ─── Main Component ─────────────────────────────────────────────────────
 
 export function FieldbookWorkspace({
@@ -628,63 +810,110 @@ export function FieldbookWorkspace({
   computed,
   rows,
   stationInfo,
+  method,
+  onMethodChange,
 }: FieldbookWorkspaceProps) {
   const [panelVisible, setPanelVisible] = useState(true);
+  const [sidebarVisible, setSidebarVisible] = useState(true);
+
+  // Preferences are read after mount so server and client markup agree.
+  useEffect(() => {
+    setPanelVisible(readStoredPanel(COMPUTATION_PANEL_KEY, true));
+    setSidebarVisible(readStoredPanel(SETTINGS_PANEL_KEY, true));
+  }, []);
+
+  const togglePanel = () => {
+    setPanelVisible((visible) => {
+      const next = !visible;
+      writeStoredPanel(COMPUTATION_PANEL_KEY, next);
+      return next;
+    });
+  };
+
+  const toggleSidebar = () => {
+    setSidebarVisible((visible) => {
+      const next = !visible;
+      writeStoredPanel(SETTINGS_PANEL_KEY, next);
+      return next;
+    });
+  };
+
+  const activeMethod = getFieldbookMethod(method);
+  const methodSurveyType = method ? METHOD_SURVEY_TYPE[method] : undefined;
+  const effectiveSurveyType = methodSurveyType ?? surveyType;
+  const isCapture = activeMethod?.family === 'capture';
+  const centerSpan = 12 - (sidebarVisible ? 3 : 0) - (panelVisible ? 3 : 0);
+  const hasResult = computed.ok || (computed.errors?.length ?? 0) > 0;
 
   return (
     <div className="grid lg:grid-cols-12 gap-4 lg:gap-6">
-      {/* Left sidebar — Project & settings (3 cols) */}
-      <div className="lg:col-span-3 space-y-4">
-        {sidebar}
+      {/* Compact toolbar — method first, then panel controls */}
+      <div className="lg:col-span-12 flex items-start gap-3 flex-wrap rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] px-3 py-2">
+        <MethodStrip method={method} onMethodChange={onMethodChange} />
+        <div className="flex items-center gap-1.5 shrink-0" role="toolbar" aria-label="Workspace panels">
+          <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-expanded={sidebarVisible}
+            aria-controls="fieldbook-settings-panel"
+            className="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-[var(--bg-secondary)] border border-[var(--border-color)] hover:border-[color-mix(in_srgb,var(--accent)_40%,transparent)] transition-colors"
+            title={sidebarVisible ? 'Hide settings panel' : 'Show settings panel'}
+          >
+            {sidebarVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+            <span>Settings</span>
+          </button>
+          <button
+            type="button"
+            onClick={togglePanel}
+            aria-expanded={panelVisible}
+            aria-controls="fieldbook-computation-panel"
+            className="hidden lg:flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-[var(--bg-secondary)] border border-[var(--border-color)] hover:border-[color-mix(in_srgb,var(--accent)_40%,transparent)] transition-colors"
+            title={panelVisible ? 'Hide computation panel' : 'Show computation panel'}
+          >
+            {panelVisible ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+            <span>Computation</span>
+          </button>
+        </div>
       </div>
 
-      {/* Center — Data entry table (6 cols) */}
-      <div className={[
-        'transition-all duration-300',
-        panelVisible ? 'lg:col-span-6' : 'lg:col-span-9',
-      ].join(' ')}>
+      {/* Left sidebar — Project & settings */}
+      {sidebarVisible && (
+        <div id="fieldbook-settings-panel" className="lg:col-span-3 space-y-4">
+          {sidebar}
+        </div>
+      )}
+
+      {/* Center — Data entry table */}
+      <div
+        id="fieldbook-data-entry"
+        className={['transition-all duration-300 min-w-0', CENTER_SPAN[centerSpan] ?? 'lg:col-span-6'].join(' ')}
+      >
         {dataEntry}
       </div>
 
-      {/* Right — Live Computation Panel (3 cols) */}
+      {/* Right — Live Computation Panel */}
       {panelVisible && (
-        <div className="lg:col-span-3 hidden lg:block">
+        <div id="fieldbook-computation-panel" className="lg:col-span-3 hidden lg:block">
           <div className="sticky top-4">
             <div className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-color)] p-4 shadow-sm">
-              <LiveComputationPanel
-                surveyType={surveyType}
-                computed={computed}
-                rows={rows}
-                stationInfo={stationInfo}
-              />
+              {isCapture && activeMethod ? (
+                <CaptureMethodPanel method={activeMethod} />
+              ) : rows.length === 0 ? (
+                <PanelEmptyState method={activeMethod} />
+              ) : !hasResult ? (
+                <PanelPendingState />
+              ) : (
+                <LiveComputationPanel
+                  surveyType={effectiveSurveyType}
+                  computed={computed}
+                  rows={rows}
+                  stationInfo={stationInfo}
+                />
+              )}
             </div>
           </div>
         </div>
       )}
-
-      {/* Toggle button */}
-      <button
-        onClick={() => setPanelVisible(!panelVisible)}
-        className={[
-          'hidden lg:flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium',
-          'fixed right-4 top-20 z-30',
-          'bg-[var(--bg-card)] border border-[var(--border-color)] shadow-sm',
-          'hover:border-[color-mix(in_srgb,var(--accent)_40%,transparent)] transition-colors',
-        ].join(' ')}
-        title={panelVisible ? 'Hide computation panel' : 'Show computation panel'}
-      >
-        {panelVisible ? (
-          <>
-            <EyeOff className="w-3.5 h-3.5" />
-            <span>Hide Panel</span>
-          </>
-        ) : (
-          <>
-            <Eye className="w-3.5 h-3.5" />
-            <span>Show Panel</span>
-          </>
-        )}
-      </button>
     </div>
   );
 }

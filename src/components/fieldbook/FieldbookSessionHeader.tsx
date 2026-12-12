@@ -13,6 +13,24 @@ import type { FieldbookSession } from '@/app/fieldbook/types'
 import { CrsPicker } from '@/components/spatial/CrsPicker'
 import { applyDeclaredCrsIfEmpty, useProjectReferenceCrs } from '@/components/spatial/useProjectReferenceCrs'
 
+/**
+ * Separated status channels. Each is optional and rendered only when the
+ * caller supplies it, so an unused instrument or collaboration socket never
+ * leaves a permanent generic "Disconnected" message in the header.
+ */
+export interface FieldbookHeaderStatus {
+  /** The instrument is part of this book only when this is supplied. */
+  instrument?: { state: 'connected' | 'disconnected'; name?: string }
+  /** Durable local save is distinct from server receipt. */
+  localSave?: 'saved' | 'pending' | 'error'
+  /** Cloud delivery is distinct from a local save. */
+  cloudSync?: 'delivered' | 'pending' | 'offline' | 'error'
+  /** Project/book revision, shown only when there is one. */
+  revision?: string
+  /** Optional live-collaboration state; omitted when not in use. */
+  collaboration?: string
+}
+
 type Props = {
   session: FieldbookSession
   onChange: (patch: Partial<FieldbookSession>) => void
@@ -24,12 +42,29 @@ type Props = {
    * surveyor can still pick a different grid for the book.
    */
   projectId?: string
+  /** Optional project name, shown first on the one summary line. */
+  projectName?: string
+  /** Optional name of the open book, shown on the one summary line. */
+  bookName?: string
+  /** Optional method label (Levelling, Traverse, Control…). */
+  methodLabel?: string
+  /** Optional separated status channels. Absent channels are not rendered. */
+  status?: FieldbookHeaderStatus
 }
 
 const inputClass =
   'mt-1 block min-h-11 w-full min-w-0 rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 py-2 text-base md:text-sm'
 
-export function FieldbookSessionHeader({ session, onChange, compact = false, projectId }: Props) {
+export function FieldbookSessionHeader({
+  session,
+  onChange,
+  compact = false,
+  projectId,
+  projectName,
+  bookName,
+  methodLabel,
+  status,
+}: Props) {
   const declared = useProjectReferenceCrs(projectId)
   // Once the surveyor picks a CRS (or clears the field), auto-apply stands
   // down for this header — the tool never fights the user's choice.
@@ -63,16 +98,85 @@ export function FieldbookSessionHeader({ session, onChange, compact = false, pro
     session.crs.trim() ? `CRS ${session.crs}` : 'CRS not set',
   ]
 
+  // One line for the identity of the book; status channels stay separate.
+  const primaryLine = [projectName, bookName, methodLabel, ...summaryParts].filter(Boolean).join(' · ')
+
+  const statusEntries: Array<{ key: string; label: string; glyph: string; tone: 'ok' | 'pending' | 'error' | 'neutral' }> = []
+  if (status?.instrument) {
+    const connected = status.instrument.state === 'connected'
+    statusEntries.push({
+      key: 'instrument',
+      label: connected
+        ? `Instrument connected${status.instrument.name ? `: ${status.instrument.name}` : ''}`
+        : 'Instrument disconnected',
+      glyph: connected ? '✓' : '!',
+      tone: connected ? 'ok' : 'error',
+    })
+  }
+  if (status?.localSave) {
+    statusEntries.push({
+      key: 'local-save',
+      label: status.localSave === 'saved' ? 'Saved locally'
+        : status.localSave === 'pending' ? 'Saving locally'
+          : 'Local save failed',
+      glyph: status.localSave === 'saved' ? '▣' : status.localSave === 'pending' ? '…' : '!',
+      tone: status.localSave === 'saved' ? 'ok' : status.localSave === 'pending' ? 'pending' : 'error',
+    })
+  }
+  if (status?.cloudSync) {
+    statusEntries.push({
+      key: 'cloud-sync',
+      label: status.cloudSync === 'delivered' ? 'Cloud delivered'
+        : status.cloudSync === 'pending' ? 'Cloud sync pending'
+          : status.cloudSync === 'offline' ? 'Cloud unavailable'
+            : 'Cloud sync failed',
+      glyph: status.cloudSync === 'delivered' ? '✓' : status.cloudSync === 'pending' ? '…' : '!',
+      tone: status.cloudSync === 'delivered' ? 'ok' : status.cloudSync === 'pending' ? 'pending' : 'error',
+    })
+  }
+  if (status?.revision) {
+    statusEntries.push({ key: 'revision', label: `Revision ${status.revision}`, glyph: '↻', tone: 'neutral' })
+  }
+  if (status?.collaboration) {
+    statusEntries.push({ key: 'collaboration', label: `Live collaboration: ${status.collaboration}`, glyph: '◉', tone: 'neutral' })
+  }
+
+  const toneClass = {
+    ok: 'text-emerald-400 border-emerald-700/60',
+    pending: 'text-amber-300 border-amber-700/60',
+    error: 'text-red-300 border-red-700/60',
+    neutral: 'text-[var(--text-secondary)] border-[var(--border-color)]',
+  } as const
+
   return (
     <details className="card group p-3" data-testid="fieldbook-session">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3">
         <span className="min-w-0">
           <span className="block text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)]">
-            Session header
+            {bookName ?? 'Session header'}
           </span>
-          <span className="mt-0.5 block truncate text-xs text-[var(--text-muted)]">
-            {summaryParts.join(' · ')}
+          <span className="mt-0.5 block truncate text-xs text-[var(--text-muted)]" data-testid="fieldbook-session-primary">
+            {primaryLine}
           </span>
+          {statusEntries.length > 0 && (
+            <span
+              className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1"
+              role="list"
+              aria-label="Fieldbook status"
+              data-testid="fieldbook-session-status"
+            >
+              {statusEntries.map((entry) => (
+                <span
+                  key={entry.key}
+                  role="listitem"
+                  className={`inline-flex items-center gap-1 rounded border bg-[var(--bg-secondary)] px-1.5 py-0.5 text-[11px] font-medium ${toneClass[entry.tone]}`}
+                >
+                  <span aria-hidden="true">{entry.glyph}</span>
+                  {entry.label}
+                </span>
+              ))}
+            </span>
+          )}
         </span>
         <ChevronDown className="h-4 w-4 shrink-0 text-[var(--text-muted)] transition-transform group-open:rotate-180" aria-hidden="true" />
       </summary>

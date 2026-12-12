@@ -134,19 +134,19 @@ export function VoiceInput({ value, onChange, placeholder = 'Tap mic to speak...
         value={value}
         onChange={e => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full pr-10 pl-3 py-2 text-sm bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+        className="min-h-11 w-full pl-3 pr-12 py-2 text-base md:text-sm bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
       />
       {supported && (
         <button
           onClick={toggleListening}
-          className={`absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center transition-all ${
+          className={`absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full flex items-center justify-center transition-all motion-reduce:animate-none ${
             listening
               ? 'bg-red-500 text-white animate-pulse'
               : 'bg-[var(--bg-tertiary)] text-[var(--text-muted)] hover:text-[var(--accent)]'
           }`}
           aria-label={listening ? 'Stop voice input' : 'Start voice input'}
         >
-          {listening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+          {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
         </button>
       )}
     </div>
@@ -176,27 +176,27 @@ export function QuickActionBar({ onRepeatLast, onGPSPosition, onTimestamp, hasLa
   const haptics = useHaptics()
 
   return (
-    <div className="flex gap-2 px-4 py-2 bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] border-b border-[var(--border-color)]">
+    <div className="flex gap-2 px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] border-b border-[var(--border-color)]">
       <button
         onClick={() => { haptics('medium'); onRepeatLast() }}
         disabled={!hasLastReading}
-        className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[var(--bg-tertiary)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent)] disabled:opacity-30 transition active:scale-95"
+        className="flex-1 min-h-11 flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[var(--bg-tertiary)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent)] disabled:opacity-30 transition active:scale-95"
       >
-        <Copy className="w-3.5 h-3.5" />
+        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
         Repeat
       </button>
       <button
         onClick={() => { haptics('medium'); onGPSPosition() }}
-        className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[var(--bg-tertiary)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent)] transition active:scale-95"
+        className="flex-1 min-h-11 flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[var(--bg-tertiary)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent)] transition active:scale-95"
       >
-        <MapPin className="w-3.5 h-3.5" />
+        <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
         GPS
       </button>
       <button
         onClick={() => { haptics('light'); onTimestamp() }}
-        className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[var(--bg-tertiary)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent)] transition active:scale-95"
+        className="flex-1 min-h-11 flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[var(--bg-tertiary)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--accent)] transition active:scale-95"
       >
-        <Clock className="w-3.5 h-3.5" />
+        <Clock className="w-3.5 h-3.5" aria-hidden="true" />
         Time
       </button>
     </div>
@@ -228,11 +228,18 @@ interface StickySummaryProps {
  */
 export function StickySummary({ primary, primaryLabel, primaryGood, secondary, secondaryLabel, readingCount }: StickySummaryProps) {
   return (
-    <div className="sticky top-[88px] z-10 mx-4 my-2">
-      <div className="flex items-center justify-between bg-[var(--bg-card)] rounded-xl border border-[var(--border-color)] shadow-sm px-3 py-2">
+    <div
+      className="sticky top-[var(--fieldbook-sticky-top,5.5rem)] z-10 mx-4 my-2 scroll-mt-[var(--fieldbook-sticky-top,5.5rem)]"
+      role="status"
+      aria-label={`${primaryLabel}: ${primary}`}
+    >
+      <div className="flex min-h-11 items-center justify-between gap-2 bg-[var(--bg-card)] rounded-xl border border-[var(--border-color)] shadow-sm px-3 py-2">
         {/* Primary metric */}
         <div className="flex items-center gap-2">
-          <div className={`w-2 h-2 rounded-full ${primaryGood ? 'bg-emerald-400' : 'bg-red-400'} animate-pulse`} />
+          <div
+            className={`w-2 h-2 shrink-0 rounded-full ${primaryGood ? 'bg-emerald-400' : 'bg-red-400'} animate-pulse motion-reduce:animate-none`}
+            aria-hidden="true"
+          />
           <div>
             <div className={`text-sm font-bold font-mono ${primaryGood ? 'text-emerald-400' : 'text-red-400'}`}>
               {primary}
@@ -270,45 +277,107 @@ interface OfflineIndicatorProps {
   cachedReadings: number
   pendingSync: number
   lastSync?: string | null
+  /** Optional: readings already acknowledged by the server. */
+  deliveredCount?: number
+  /** Optional: instrument state, shown only when an instrument is in use. */
+  instrumentLabel?: string
+  /** Optional: project/book revision, shown only when there is one. */
+  revision?: string
+  /** Optional: live-collaboration state; omitted when not in use. */
+  collaboration?: string
 }
 
 /**
- * Shows the offline cache state — how many readings are stored locally
- * and how many are pending sync.
+ * Separates local save from cloud sync. The network state is shown only when
+ * it matters (offline, or work is waiting), so there is no permanent generic
+ * connection badge when everything is delivered.
  *
  * Gives the surveyor confidence that their data is safe even when offline.
  */
-export function OfflineCacheIndicator({ online, cachedReadings, pendingSync, lastSync }: OfflineIndicatorProps) {
+export function OfflineCacheIndicator({
+  online,
+  cachedReadings,
+  pendingSync,
+  lastSync,
+  deliveredCount = 0,
+  instrumentLabel,
+  revision,
+  collaboration,
+}: OfflineIndicatorProps) {
   const [expanded, setExpanded] = useState(false)
+  const showNetworkState = !online || pendingSync > 0
 
   return (
     <div className="px-4 py-1.5">
       <button
         onClick={() => setExpanded(!expanded)}
-        className="w-full flex items-center justify-between text-[10px] text-[var(--text-muted)]"
+        aria-expanded={expanded}
+        className="w-full min-h-11 flex items-center justify-between gap-2 text-[10px] text-[var(--text-muted)]"
       >
-        <span className="flex items-center gap-1.5">
-          <Database className="w-3 h-3" />
-          {cachedReadings} cached locally
+        <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+          <Database className="w-3 h-3 shrink-0" aria-hidden="true" />
+          <span>{cachedReadings} saved on this device</span>
           {pendingSync > 0 && (
             <span className="text-amber-400">· {pendingSync} pending sync</span>
           )}
+          {deliveredCount > 0 && (
+            <span className="text-emerald-400">· {deliveredCount} delivered</span>
+          )}
         </span>
-        {online ? (
-          <span className="flex items-center gap-1 text-emerald-400">
-            <Wifi className="w-3 h-3" /> Online
-          </span>
-        ) : (
-          <span className="flex items-center gap-1 text-amber-400">
-            <WifiOff className="w-3 h-3" /> Offline
-          </span>
+        {showNetworkState && (
+          online ? (
+            <span className="flex shrink-0 items-center gap-1 text-amber-300">
+              <Wifi className="w-3 h-3" aria-hidden="true" /> Ready to sync
+            </span>
+          ) : (
+            <span className="flex shrink-0 items-center gap-1 text-amber-400">
+              <WifiOff className="w-3 h-3" aria-hidden="true" /> Offline
+            </span>
+          )
         )}
       </button>
 
-      {expanded && lastSync && (
-        <div className="text-[9px] text-[var(--text-muted)] mt-1 ml-5">
-          Last sync: {new Date(lastSync).toLocaleString()}
-        </div>
+      {expanded && (
+        <dl className="mt-1 ml-5 space-y-0.5 text-[9px] text-[var(--text-muted)]">
+          <div className="flex gap-1">
+            <dt className="font-semibold">Local save:</dt>
+            <dd>{cachedReadings} record{cachedReadings === 1 ? '' : 's'} on this device</dd>
+          </div>
+          <div className="flex gap-1">
+            <dt className="font-semibold">Cloud sync:</dt>
+            <dd>
+              {pendingSync > 0
+                ? `${pendingSync} waiting`
+                : deliveredCount > 0
+                  ? `${deliveredCount} delivered`
+                  : 'nothing waiting'}
+            </dd>
+          </div>
+          {lastSync && (
+            <div className="flex gap-1">
+              <dt className="font-semibold">Last sync:</dt>
+              <dd>{new Date(lastSync).toLocaleString()}</dd>
+            </div>
+          )}
+          {instrumentLabel && (
+            <div className="flex gap-1">
+              <dt className="font-semibold">Instrument:</dt>
+              <dd>{instrumentLabel}</dd>
+            </div>
+          )}
+          {revision && (
+            <div className="flex gap-1">
+              <dt className="font-semibold">Revision:</dt>
+              <dd>{revision}</dd>
+            </div>
+          )}
+          {collaboration && (
+            <div className="flex gap-1">
+              <dt className="font-semibold">Collaboration:</dt>
+              <dd>{collaboration}</dd>
+            </div>
+          )}
+        </dl>
       )}
     </div>
   )

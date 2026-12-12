@@ -66,3 +66,229 @@
 }
 
 .table tbody tr:last-child td { border-bottom: 0; }
+
+/* ------------------------------------------------------------------ */
+/*  Phone record list (FieldbookTable)                                  */
+/*  Table-first markup is hidden on phones; each observation becomes a  */
+/*  readable record with no horizontal scrolling.                       */
+/* ------------------------------------------------------------------ */
+
+.summaryBar {
+  min-width: 0;
+  padding: 0.5rem 0.75rem;
+  background: var(--bg-primary);
+}
+
+/* The summary sticks inside the phone list's own scroll area, so it never
+   covers content outside the list. */
+.mobileList {
+  max-height: 70vh;
+  max-height: 70dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-color);
+  border-radius: 0.5rem;
+  background: var(--bg-primary);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.mobileList .summaryBar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.mobileCards {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.5rem;
+  list-style: none;
+}
+
+.mobileCard {
+  min-width: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--border-color);
+  border-left-width: 4px;
+  border-radius: 0.5rem;
+  background: var(--bg-card);
+  color: var(--text-primary);
+}
+
+.mobileCardHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.mobileIndex {
+  display: block;
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.mobileStation {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
+.mobileTarget {
+  margin: 0.125rem 0 0;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+/* 44 px minimum target around the selection checkbox. */
+.mobileSelect {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  min-width: 44px;
+  min-height: 44px;
+  margin: -0.5rem -0.5rem 0 0;
+  cursor: pointer;
+}
+
+.mobileSelect input {
+  width: 1.25rem;
+  height: 1.25rem;
+  accent-color: var(--accent);
+}
+
+.mobileValues {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem 0.75rem;
+  margin: 0.75rem 0 0;
+}
+
+.mobileValues dt {
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.mobileValues dd {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.mobileRemarks {
+  margin: 0.5rem 0 0;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.stateList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Every state carries a glyph and a word; the border pattern is a second,
+   non-colour cue. */
+.stateLine {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 0.25rem;
+  padding: 0.125rem 0.375rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.25rem;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 0.6875rem;
+  line-height: 1.35;
+}
+
+.stateGlyph {
+  flex: 0 0 auto;
+  font-weight: 700;
+}
+
+.stateLabel {
+  font-weight: 600;
+}
+
+.stateDetail {
+  color: var(--text-secondary);
+}
+
+.statePending { border-style: dashed; }
+.stateSaved { border-style: dotted; }
+.stateDelivered { border-style: solid; }
+.stateReview { border-style: double; border-width: 3px; }
+.stateRejected { border-style: dashed; }
+.stateRejected .stateLabel { text-decoration: line-through; }
+.stateSuperseded { border-style: dashed; opacity: 0.85; }
+
+.cardPending { border-left-style: dashed; }
+.cardSaved { border-left-style: dotted; }
+.cardDelivered { border-left-style: solid; }
+.cardReview { border-left-style: double; border-left-width: 6px; }
+.cardRejected { border-left-style: dashed; }
+.cardSuperseded { border-left-style: dashed; opacity: 0.9; }
+
+.mobileActions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.mobileAction {
+  flex: 1 1 auto;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.5rem;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.mobileAction:active {
+  transform: scale(0.98);
+}
+
+.mobileAction:focus-visible,
+.mobileSelect input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.mobileEmpty {
+  margin: 0;
+  padding: 1rem;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+@media (prefers-contrast: more) {
+  .mobileCard,
+  .stateLine {
+    border-color: currentColor;
+  }
+}
