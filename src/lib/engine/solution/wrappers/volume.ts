@@ -123,7 +123,7 @@ export function surfaceCutFillVolumeGridSolved(input: SurfaceVolumeGridInput): S
       { label: 'Grid spacing', value: `${fullNumber(input.gridSpacing)} m` },
       { label: 'Existing points', value: String(input.existing.length) },
       { label: 'Design points', value: String(input.design.length) },
-      { label: 'IDW power', value: String(input.power ?? 2) },
+      { label: 'IDW power', value: input.power === undefined ? 'required' : String(input.power) },
       { label: 'Max influence radius', value: `${fullNumber(input.maxDistance ?? input.gridSpacing * 3)} m` },
     ],
     toFind: ['Cut volume', 'Fill volume', 'Net volume'],

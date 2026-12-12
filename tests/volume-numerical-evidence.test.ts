@@ -93,6 +93,7 @@ describe('Volume Numerical Evidence & Audit Verification', () => {
         design,
         gridSpacing: 5,
         maxDistance: 7,
+        power: 2,
       })
 
       // Must have skipped distant cells and generated a warning

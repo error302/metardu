@@ -328,11 +328,13 @@ function readDistanceMode(raw: unknown): 'grid' | 'ground' {
 }
 
 /**
- * Read the stored linear unit. A row written before the unit metadata existed
- * still says 'metres' explicitly (migration 065 CHECK); an unknown value is a
- * corrupt declaration, never coerced to metres.
+ * Read the stored linear unit. Rows written before the unit metadata existed
+ * were metres by construction (migration 065 only allowed 'metres'), so an
+ * absent value is read as metres. Any other unknown value is a corrupt
+ * declaration and is never coerced.
  */
 function readLinearUnit(raw: unknown): LinearUnit {
+  if (raw === undefined || raw === null || raw === '') return 'metres'
   if (raw === 'metres' || raw === 'international_feet' || raw === 'us_survey_feet') return raw
   throw new CrsError(
     'CRS_INVALID',

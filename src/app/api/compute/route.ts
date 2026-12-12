@@ -78,6 +78,11 @@ export const POST = apiHandler({
 
       const surface = volumeSurfaceSchema.safeParse(payload)
       if (surface.success) {
+        // IDW power has no invented default: the caller must choose the
+        // weighting for the surface. Refuse clearly instead of a 500.
+        if (surface.data.power === undefined) {
+          throw new ValidationError('IDW power is required for a surface volume (choose the interpolation weighting).')
+        }
         const { surfaceCutFillVolumeGrid } = await import('@/lib/engine/volume')
         const r = surfaceCutFillVolumeGrid({
           existing: surface.data.existing,
