@@ -47,8 +47,8 @@ test('coordinate CSV preserves elevations and leaves unknown elevations empty', 
   const entry = zip.file('submission_dossier/06_Beacon_Coordinates.csv')
   if (!entry) throw new Error('Missing retained beacon coordinates')
   const csv = await entry.async('string')
-  expect(csv).toContain('"A",100.000,200.000,123.456,')
-  expect(csv).toContain('"B",200.000,200.000,,')
+  expect(csv).toContain('A,100.000,200.000,123.456,,')
+  expect(csv).toContain('B,200.000,200.000,,,')
 })
 test('packages local storage files without fetching a relative HTTP URL', async () => {
   ;(db.query as jest.Mock).mockImplementation(async (sql: string) => ({ rows: sql.includes('FROM projects')

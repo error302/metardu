@@ -34,6 +34,7 @@ function mockProject(crs: string) {
       referenceSystem: {
         prs: {
           horizontalCrs: crs, horizontalName: 'Synthetic grid', datum: 'Synthetic fixture', units: 'metres',
+          axisOrder: 'easting_northing',
           zone: 37, hemisphere: 'S', angularUnit: 'degrees', distanceMode: 'grid', coordinatePrecision: 2,
         },
       },
