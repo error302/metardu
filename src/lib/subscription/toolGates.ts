@@ -1,6 +1,6 @@
 /**
- * Tool plan-gate registry — single source of truth.
- * ================================================
+ * Tool plan-gate registry — compatibility facade over the canonical registry.
+ * ==========================================================================
  *
  * Maps each gated tool route to the minimum plan + feature key required.
  * Tools NOT in this map are available on ALL tiers (free+).
@@ -11,10 +11,10 @@
  * re-checked the gate. A free user could bypass the gate by typing the
  * URL directly (e.g. `/tools/civil-export`).
  *
- * Now this shared module is the single source of truth. The catalog
- * page imports it for badge display, and each gated tool page wraps
- * its content in `<ToolGate toolPath="/tools/...">` which reads from
- * this map via the `useSubscription()` context.
+ * Now this shared module re-exports the gate map from the canonical
+ * tool registry (`src/lib/tools/registry.ts`), keeping the historical
+ * `TOOL_GATES` / `GateInfo` / `getToolGate()` API stable for the
+ * catalog page, `<ToolGate toolPath="/tools/...">`, and tests.
  *
  * Note: this is a CLIENT-SIDE gate for UX. The real enforcement for
  * any tool that calls a gated server-side API (e.g. /api/export/*)
@@ -23,28 +23,12 @@
  * UI when they can't use it.
  */
 
+import { getToolGateMap, type ToolGateInfo } from '@/lib/tools/registry'
 import type { PlanId } from '@/lib/subscription/catalog'
-import type { FeatureKey } from '@/lib/subscription/featureGates'
 
-export interface GateInfo {
-  /** Minimum subscription plan required to use this tool. */
-  minPlan: PlanId
-  /** Feature key that unlocks this tool (used for hasFeature() check). */
-  feature: FeatureKey
-  /** Human-readable label shown on the lock badge + upgrade prompt. */
-  label: string
-}
+export type GateInfo = ToolGateInfo
 
-export const TOOL_GATES: Record<string, GateInfo> = {
-  '/tools/civil-export':     { minPlan: 'pro',  feature: 'dxf_export',       label: 'DXF Export' },
-  '/tools/gis-export':       { minPlan: 'pro',  feature: 'landxml',         label: 'LandXML' },
-  '/tools/machine-control':  { minPlan: 'pro',  feature: 'dxf_export',      label: 'DXF Export' },
-  '/tools/topo-drawing':     { minPlan: 'pro',  feature: 'dxf_export',      label: 'DXF Export' },
-  '/tools/survey-plan-demo': { minPlan: 'pro',  feature: 'full_pdf',        label: 'Full PDF' },
-  '/tools/drone':            { minPlan: 'pro',  feature: 'process_notes',   label: 'Process Notes' },
-  '/tools/slope-analysis':   { minPlan: 'pro',  feature: 'full_pdf',        label: 'Full PDF' },
-  '/tools/progress-monitor': { minPlan: 'team', feature: 'realtime_collab', label: 'Collaboration' },
-}
+export const TOOL_GATES: Record<string, GateInfo> = getToolGateMap()
 
 /** Plan rank for comparison (free < pro < team < firm < enterprise). */
 export const PLAN_RANK: Record<PlanId, number> = {

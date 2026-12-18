@@ -3,127 +3,16 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { BoltIcon, XIcon, ChevronRightIcon } from '@/components/map/PremiumIcons'
+import { getQuickComputeGroups } from '@/lib/tools/registry'
 
-const TOOLS = [
-  {
-    category: 'Documents & Certificates',
-    items: [
-      { label: 'Statutory Fee Quotation', href: '/tools/fee-quotation' },
-      { label: 'Legal Description Writer', href: '/tools/legal-description' },
-      { label: 'Beacon Certificate', href: '/tools/beacon-certificate' },
-      { label: 'Billable Documents', href: '/tools/billable-documents' },
-      { label: 'GNSS Observation Log', href: '/tools/gnss-observation-log' },
-      { label: 'Statutory Workbook', href: '/tools/statutory-workbook' },
-      { label: 'Survey Report', href: '/tools/survey-report-builder' },
-      { label: 'Mobilisation Report', href: '/tools/mobilisation-report' },
-      { label: 'Detail Tolerances', href: '/tools/detail-tolerances' },
-    ]
-  },
-  {
-    category: 'Field Layout',
-    items: [
-      { label: 'Setting Out', href: '/tools/setting-out' },
-      { label: 'Stakeout Cut Sheet', href: '/tools/stakeout-report' },
-      { label: 'Missing Line', href: '/tools/missing-line' },
-      { label: 'Control Marks Register', href: '/tools/control-marks-register' },
-      { label: 'Pile / Column Grid', href: '/tools/pile-grid' },
-    ]
-  },
-  {
-    category: 'Leveling',
-    items: [
-      { label: 'Leveling', href: '/tools/leveling' },
-      { label: 'Level Book', href: '/tools/level-book' },
-      { label: 'Two Peg Test', href: '/tools/two-peg-test' },
-      { label: 'Height of Object', href: '/tools/height-of-object' },
-    ]
-  },
-  {
-    category: 'Calculations',
-    items: [
-      { label: '3-Way Coordinate Converter', href: '/tools/cassini-utm' },
-      { label: 'Distance & Bearing', href: '/tools/distance' },
-      { label: 'Bearing', href: '/tools/bearing' },
-      { label: 'Area', href: '/tools/area' },
-      { label: 'Gradient', href: '/tools/grade' },
-    ]
-  },
-  {
-    category: 'Traverse & Adjustment',
-    items: [
-      { label: 'Traverse', href: '/tools/traverse' },
-      { label: 'Traverse Field Book', href: '/tools/traverse-field-book' },
-      { label: 'Coordinates', href: '/tools/coordinates' },
-      { label: 'COGO Calculator', href: '/tools/cogo' },
-      { label: 'Field COGO & Recovery', href: '/tools/cogo' },
-      { label: 'Pin Cushion Recovery Analysis', href: '/tools/pin-cushion' },
-      { label: 'GNSS', href: '/tools/gnss' },
-      { label: 'Multi-CORS Networks', href: '/tools/cors-networks' },
-    ]
-  },
-  {
-    category: 'Road Design',
-    items: [
-      { label: 'Road Design', href: '/tools/road-design' },
-      { label: 'Chainage', href: '/tools/chainage' },
-      { label: 'Earthworks', href: '/tools/earthworks' },
-      { label: 'Horizontal Curves', href: '/tools/curves' },
-      { label: 'Tacheometry', href: '/tools/tacheometry' },
-      { label: 'Superelevation', href: '/tools/superelevation' },
-      { label: 'Sight Distance', href: '/tools/sight-distance' },
-      { label: 'Pipe Gradient', href: '/tools/pipe-gradient' },
-      { label: 'Pipe Network / Storm Drainage', href: '/tools/pipe-network' },
-    ]
-  },
-  {
-    category: 'Earthworks & Volumes',
-    items: [
-      { label: 'Cross Sections', href: '/tools/cross-sections' },
-    ]
-  },
-  {
-    category: 'Specialized Surveys',
-    items: [
-      { label: 'Drone / UAV', href: '/tools/drone' },
-      { label: 'Drone Flight Planner', href: '/tools/drone-flight-plan' },
-      { label: 'Site Geofence Alerts', href: '/tools/geofence' },
-      { label: 'Topo Drawing Composer', href: '/tools/topo-drawing' },
-      { label: 'Slope & Area Analysis', href: '/tools/slope-analysis' },
-      { label: 'GNSS Baseline', href: '/tools/gnss-baseline' },
-      { label: 'Survey Plan Viewer', href: '/tools/survey-plan-demo' },
-    ]
-  },
-  {
-    category: 'Engineering',
-    items: [
-      { label: 'Machine Control Export', href: '/tools/machine-control' },
-      { label: 'Progress Monitor', href: '/tools/progress-monitor' },
-      { label: 'Pipe Network / Drainage', href: '/tools/pipe-network' },
-    ]
-  },
-  {
-    category: 'Data Export',
-    items: [
-      { label: 'Civil Engineering Export', href: '/tools/civil-export' },
-      { label: 'GIS Export', href: '/tools/gis-export' },
-      { label: 'GCP Export', href: '/tools/gcp-export' },
-    ]
-  },
-  {
-    category: 'Reference',
-    items: [
-      { label: 'Beacon Reference', href: '/tools/beacon-reference' },
-      { label: 'Kenya Survey Standards', href: '/tools/survey-regulations' },
-      { label: 'US Survey Standards', href: '/tools/us-survey-reference' },
-    ]
-  },
-  {
-    category: 'Utilities',
-    items: [
-      { label: 'Online Services', href: '/online' },
-    ]
-  },
-]
+// Single source of truth: the canonical tool registry. The old handwritten
+// panel list duplicated hrefs (COGO, pipe-network) and linked a retired
+// redirect stub (/tools/gnss-baseline) — both fixed by deriving from the
+// registry's quickCompute groups.
+const TOOLS = getQuickComputeGroups().map(group => ({
+  category: group.section,
+  items: group.items.map(tool => ({ label: tool.title, href: tool.href })),
+}))
 
 export function QuickCompute() {
   const [open, setOpen] = useState(false)

@@ -1,17 +1,32 @@
 import {
-  BadgeDollarSign, BarChart2, BookMarked,
-  BookOpen, Box, Building2, CalendarDays, ChartNoAxesCombined,
-  ChartSpline, CodeXml, Compass, Construction,
-  CreditCard, DraftingCompass, FileBadge, FileChartColumn,
+  BadgeDollarSign, BarChart2,
+  BookOpen, Building2, CalendarDays,
+  CodeXml,
+  CreditCard, FileBadge,
   FileSearch, FileSpreadsheet, FolderKanban,
-  GitBranch, Globe, GraduationCap, HardDrive, IdCard, Landmark,
-  LandPlot, Layout, MapPinned, Milestone, Mountain,
-  NotebookPen, Orbit, Radar, RadioTower, Route,
-  Ruler, RulerDimensionLine, Satellite, Scale, ScanLine, ScanSearch, Settings2,
-  ShieldCheck, Spline, Store, TrendingUp,
-  UserRound, Users, Waypoints, Workflow
+  Globe, GraduationCap, HardDrive, IdCard,
+  LandPlot, Layout, MapPinned, Mountain,
+  NotebookPen, Radar, RadioTower, Route,
+  Scale, ScanSearch, Settings2,
+  ShieldCheck, Store,
+  UserRound, Users, Workflow
 } from 'lucide-react'
 import type { ComponentType } from 'react'
+import { getToolByHref } from '@/lib/tools/registry'
+
+/**
+ * Sidebar metadata for registered tool routes comes from the canonical
+ * registry — the label, description and icon are the tool's own. Only
+ * entries whose href begins `/tools/` use this; non-tool navigation
+ * (workspaces, documents, settings, admin) keeps its own metadata.
+ * Throws at module load if a navigation entry points at an unregistered
+ * tool route, so the sidebar can never drift from the registry.
+ */
+function toolMetadata(href: string) {
+  const tool = getToolByHref(href)
+  if (!tool) throw new Error(`Unregistered navigation tool: ${href}`)
+  return { label: tool.title, description: tool.description, icon: tool.icon }
+}
 
 export interface NavItem {
   label: string
@@ -48,38 +63,38 @@ export const NAV_GROUPS: Record<NavGroup, { label: string; order: number }> = {
 export const NAV_ITEMS: NavItem[] = [
   // CORE TOOLS
   { label: 'Dashboard', href: '/dashboard', icon: Layout, group: 'CORE_TOOLS', description: 'Project overview and recent activity' },
-  { label: 'Traverse', href: '/tools/traverse', icon: Waypoints, group: 'CORE_TOOLS', description: 'Traverse adjustment and closure' },
-  { label: 'COGO', href: '/tools/cogo', icon: DraftingCompass, group: 'CORE_TOOLS', description: 'Coordinate geometry calculations' },
-  { label: 'Levelling', href: '/tools/leveling', icon: ChartNoAxesCombined, group: 'CORE_TOOLS', description: 'Rise & fall, height of collimation' },
-  { label: 'Road Design', href: '/tools/road-design', icon: Construction, group: 'CORE_TOOLS', description: 'Horizontal & vertical curves, earthworks' },
-  { label: 'Setting Out', href: '/tools/setting-out', icon: MapPinned, group: 'CORE_TOOLS', description: 'Bearing and distance stakeout sheets' },
+  { ...toolMetadata('/tools/traverse'), href: '/tools/traverse', group: 'CORE_TOOLS' },
+  { ...toolMetadata('/tools/cogo'), href: '/tools/cogo', group: 'CORE_TOOLS' },
+  { ...toolMetadata('/tools/leveling'), href: '/tools/leveling', group: 'CORE_TOOLS' },
+  { ...toolMetadata('/tools/road-design'), href: '/tools/road-design', group: 'CORE_TOOLS' },
+  { ...toolMetadata('/tools/setting-out'), href: '/tools/setting-out', group: 'CORE_TOOLS' },
   { label: 'Job Schedule', href: '/schedule', icon: CalendarDays, group: 'CORE_TOOLS', description: 'Plan and track survey job schedules with reminders' },
   { label: 'Field Book', href: '/fieldbook', icon: NotebookPen, group: 'CORE_TOOLS', description: 'Digital field book with offline sync' },
-  { label: 'Coordinates', href: '/tools/coordinates', icon: Orbit, group: 'CORE_TOOLS', description: 'Coordinate transformations and conversions' },
-  { label: 'Distance', href: '/tools/distance', icon: RulerDimensionLine, group: 'CORE_TOOLS', description: 'Distance calculations' },
-  { label: 'Bearing', href: '/tools/bearing', icon: Compass, group: 'CORE_TOOLS', description: 'Bearing calculations' },
-  { label: 'Area', href: '/tools/area', icon: LandPlot, group: 'CORE_TOOLS', description: 'Area calculations' },
-  { label: 'Grade', href: '/tools/grade', icon: TrendingUp, group: 'CORE_TOOLS', description: 'Grade and gradient calculations' },
-  { label: 'Curves', href: '/tools/curves', icon: Spline, group: 'CORE_TOOLS', description: 'Horizontal and vertical curves' },
-  { label: 'Vertical Curve Designer', href: '/tools/vertical-curve-designer', icon: TrendingUp, group: 'CORE_TOOLS', badge: 'NEW', description: 'Multi-VIP parabolic alignment with AASHTO K-factor compliance' },
-  { label: 'Chainage', href: '/tools/chainage', icon: Milestone, group: 'CORE_TOOLS', description: 'Chainage calculations' },
-  { label: 'Tacheometry', href: '/tools/tacheometry', icon: ScanLine, group: 'CORE_TOOLS', description: 'Tacheometric survey calculations' },
-  { label: 'Cross Sections', href: '/tools/cross-sections', icon: ChartSpline, group: 'CORE_TOOLS', description: 'Cross section analysis' },
-  { label: 'Two Peg Test', href: '/tools/two-peg-test', icon: Ruler, group: 'CORE_TOOLS', description: 'Instrument calibration test' },
-  { label: 'Earthworks', href: '/tools/earthworks', icon: Mountain, group: 'CORE_TOOLS', description: 'Cut and fill calculations' },
-  { label: 'GNSS', href: '/tools/gnss', icon: Satellite, group: 'CORE_TOOLS', description: 'GNSS baseline processing' },
-  { label: 'Missing Line', href: '/tools/missing-line', icon: GitBranch, group: 'CORE_TOOLS', description: 'Missing line calculations' },
-  { label: '3D Viewer', href: '/tools/3d-viewer', icon: Box, group: 'CORE_TOOLS', badge: 'NEW', description: '3D TIN and point cloud visualization with Three.js' },
-  { label: 'RTK Corrections', href: '/tools/rtk-corrections', icon: Satellite, group: 'CORE_TOOLS', badge: 'NEW', description: 'NTRIP client for real-time GNSS corrections from CORS networks' },
+  { ...toolMetadata('/tools/coordinates'), href: '/tools/coordinates', group: 'CORE_TOOLS' },
+  { ...toolMetadata('/tools/distance'), href: '/tools/distance', group: 'CORE_TOOLS' },
+  { ...toolMetadata('/tools/bearing'), href: '/tools/bearing', group: 'CORE_TOOLS' },
+  { ...toolMetadata('/tools/area'), href: '/tools/area', group: 'CORE_TOOLS' },
+  { ...toolMetadata('/tools/grade'), href: '/tools/grade', group: 'CORE_TOOLS' },
+  { ...toolMetadata('/tools/curves'), href: '/tools/curves', group: 'CORE_TOOLS' },
+  { ...toolMetadata('/tools/vertical-curve-designer'), href: '/tools/vertical-curve-designer', group: 'CORE_TOOLS', badge: 'NEW' },
+  { ...toolMetadata('/tools/chainage'), href: '/tools/chainage', group: 'CORE_TOOLS' },
+  { ...toolMetadata('/tools/tacheometry'), href: '/tools/tacheometry', group: 'CORE_TOOLS' },
+  { ...toolMetadata('/tools/cross-sections'), href: '/tools/cross-sections', group: 'CORE_TOOLS' },
+  { ...toolMetadata('/tools/two-peg-test'), href: '/tools/two-peg-test', group: 'CORE_TOOLS' },
+  { ...toolMetadata('/tools/earthworks'), href: '/tools/earthworks', group: 'CORE_TOOLS' },
+  { ...toolMetadata('/tools/gnss'), href: '/tools/gnss', group: 'CORE_TOOLS' },
+  { ...toolMetadata('/tools/missing-line'), href: '/tools/missing-line', group: 'CORE_TOOLS' },
+  { ...toolMetadata('/tools/3d-viewer'), href: '/tools/3d-viewer', group: 'CORE_TOOLS', badge: 'NEW' },
+  { ...toolMetadata('/tools/rtk-corrections'), href: '/tools/rtk-corrections', group: 'CORE_TOOLS', badge: 'NEW' },
   { label: 'Road Design', href: '/engineering-workflow', icon: Route, group: 'CORE_TOOLS', badge: 'NEW', description: 'Integrated road design: horizontal → vertical → sections → earthworks → export' },
   { label: 'Topo Pipeline', href: '/topographic-workflow', icon: Mountain, group: 'CORE_TOOLS', badge: 'NEW', description: 'Integrated topo survey: import → contours → drawing → export' },
 
   // DOCUMENTS
   { label: 'Deed Plan', href: '/deed-plan', icon: FileBadge, group: 'DOCUMENTS', badge: 'NEW', description: 'Kenya Survey Regulations compliant deed plans' },
-  { label: 'Survey Report', href: '/tools/survey-report-builder', icon: FileChartColumn, group: 'DOCUMENTS', badge: 'NEW', description: 'RDM 1.1 Table 5.4 auto-generated 14-section report' },
-  { label: 'Beacon Reference', href: '/tools/beacon-reference', icon: MapPinned, group: 'DOCUMENTS', description: 'Survey mark symbols per Kenya Survey Regulations' },
-  { label: 'Survey Regulations', href: '/tools/survey-regulations', icon: BookMarked, group: 'DOCUMENTS', description: 'Kenya Survey Regulations 1994, RDM 1.1 accuracy standards' },
-  { label: 'US Survey Standards', href: '/tools/us-survey-reference', icon: Landmark, group: 'DOCUMENTS', description: 'US FWS Land Survey Handbook, BLM Manual, DOJ Title Standards' },
+  { ...toolMetadata('/tools/survey-report-builder'), href: '/tools/survey-report-builder', group: 'DOCUMENTS', badge: 'NEW' },
+  { ...toolMetadata('/tools/beacon-reference'), href: '/tools/beacon-reference', group: 'DOCUMENTS' },
+  { ...toolMetadata('/tools/survey-regulations'), href: '/tools/survey-regulations', group: 'DOCUMENTS' },
+  { ...toolMetadata('/tools/us-survey-reference'), href: '/tools/us-survey-reference', group: 'DOCUMENTS' },
 
   // AI MODULES
   { label: 'FieldGuard AI', href: '/fieldguard', icon: ShieldCheck, group: 'AI_MODULES', badge: 'AI', description: 'GNSS/total-station data cleaner and outlier detection', requiresSubscription: 'pro' },
