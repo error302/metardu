@@ -1,27 +1,29 @@
 name: Deploy to Production
 
-# Production deploys run AUTOMATICALLY on every push to main (owner decision,
+# Production deploys run automatically on every push to main (owner decision,
 # 2026-08-30). History: push-to-main auto-deploy has been the standing
 # behaviour for weeks (see the workflow's run history); it was switched to
 # manual dispatch-only for a few hours during the 2026-08-29 audit
 # remediation (H-14) and restored to automatic the same day per owner
-# preference. Note: an earlier comment here claimed the push trigger had
-# been "silently dead due to a branches typo" — that was a misdiagnosis of
-# a terminal display artifact ("main" shown as "ain" + "]"); the trigger
-# was never broken.
+# preference.
 #
-# Security posture (audit H-14, rebalanced per owner preference for automatic
-# deploys):
-#   - No credentials in the repo: SSH uses the VM_SSH_KEY secret
-#   - The VM host key is PINNED via the VM_KNOWN_HOSTS secret →
-#     StrictHostKeyChecking=yes (MITM-proof channel to production)
-#   - A pre-deploy database backup is taken on the VM before any change
-#   - Required env vars are verified BEFORE the build (fail fast, clear msg)
-#   - Post-deploy container health + HTTP verification gates every run
-#   - Rollback path: rollback.yml (with the SHA recorded by promote.yml)
+# Pipeline (hardened 2026-12-18 for the Azure VM at 20.164.40.153):
+#   1. Build immutable per-commit images on GitHub-hosted runners (fast,
+#      4 vCPU / 16 GB, with GitHub Actions layer cache) and push them to GHCR.
+#   2. Run the deploy on a GitHub self-hosted runner installed on the VM
+#      itself, so production never needs inbound SSH from GitHub's 5,790
+#      dynamic Actions IPv4 ranges. The VM keeps its NSG restricted to the
+#      owner's IP.
+#   3. Verify required env vars and take a verified gzip DB backup before any
+#      change.
+#   4. Fast-forward /opt/metardu to the exact triggering commit, pull the
+#      immutable images, recreate the stack with --no-build (no cold build
+#      competing with live production), and gate on container health,
+#      worker artifact contract, schema migrations, in-container release
+#      identity, and the public HTTPS health endpoint.
 #
-# Recommended hardening (not enforced today): branch protection with required
-# reviews on main, so pushes are reviewed before they auto-deploy.
+# Images are tagged with the full commit SHA; rollback.yml pulls the same
+# immutable tags for the target revision. Never build with :latest in prod.
 
 on:
   push:
@@ -33,46 +35,111 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Deploy to Production VM via Docker
+  build:
+    name: Build and push release images
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: write
 
     steps:
-      - name: Setup SSH
-        uses: webfactory/ssh-agent@v0.9.0
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
         with:
-          ssh-private-key: ${{ secrets.VM_SSH_KEY }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      # SECURITY (audit H-14): the VM host key is pinned from the
-      # VM_KNOWN_HOSTS secret (`ssh-keyscan -H <host>` output). Without the
-      # secret we fall back to a best-effort keyscan with a loud warning so
-      # deploys keep working while the secret is being (re-)added.
-      - name: Pin VM host key (VM_KNOWN_HOSTS secret) or best-effort keyscan
-        run: |
-          if [ -n "${{ secrets.VM_KNOWN_HOSTS }}" ]; then
-            echo "${{ secrets.VM_KNOWN_HOSTS }}" >> ~/.ssh/known_hosts
-            echo "Host key pinned from VM_KNOWN_HOSTS secret — StrictHostKeyChecking enabled."
-            echo "SSH_STRICT=yes" >> "$GITHUB_ENV"
-          else
-            ssh-keyscan -T 10 -H "${{ secrets.VM_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null || \
-              echo "::warning::VM_KNOWN_HOSTS not set and ssh-keyscan failed; deploy continues with StrictHostKeyChecking=no. Add the VM_KNOWN_HOSTS secret to pin the host key (audit H-14)."
-            echo "SSH_STRICT=no" >> "$GITHUB_ENV"
-          fi
+      - name: Build and push metardu-app
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: ghcr.io/error302/metardu-app:${{ github.sha }}
+          build-args: |
+            NEXT_PUBLIC_APP_URL=https://metardu.space
+            NEXT_PUBLIC_PAYPAL_CLIENT_ID=${{ vars.NEXT_PUBLIC_PAYPAL_CLIENT_ID }}
+            NEXT_PUBLIC_COLLABORATION_SAME_ORIGIN=1
+            NEXT_PUBLIC_WS_URL=wss://metardu.space/ws/collaboration
+          cache-from: type=gha,scope=metardu-app
+          cache-to: type=gha,mode=max,scope=metardu-app
 
-      # Pre-flight + safety net BEFORE the rebuild:
-      #   1. Fail fast (clear message) if any env var the app hard-requires
-      #      is missing from ~/metardu/.env — docker compose would otherwise
-      #      fail mid-deploy with a cryptic error (or worse, ship a config
-      #      that silently breaks payments/cron).
-      #   2. Take a pre-deploy database backup so any bad migration or data
-      #      change can be rolled back (same guarantee promote.yml gives).
+      - name: Build and push metardu-worker
+        uses: docker/build-push-action@v6
+        with:
+          context: ./python_worker
+          file: ./python_worker/Dockerfile
+          push: true
+          tags: ghcr.io/error302/metardu-worker:${{ github.sha }}
+          cache-from: type=gha,scope=metardu-worker
+          cache-to: type=gha,mode=max,scope=metardu-worker
+
+      - name: Build and push metardu-collaboration
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile.collaboration
+          push: true
+          tags: ghcr.io/error302/metardu-collaboration:${{ github.sha }}
+          cache-from: type=gha,scope=metardu-collaboration
+          cache-to: type=gha,mode=max,scope=metardu-collaboration
+
+      - name: Build and push metardu-backup
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile.backup
+          push: true
+          tags: ghcr.io/error302/metardu-backup:${{ github.sha }}
+          cache-from: type=gha,scope=metardu-backup
+          cache-to: type=gha,mode=max,scope=metardu-backup
+
+      - name: Build and push metardu-ntrip
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile.ntrip
+          push: true
+          tags: ghcr.io/error302/metardu-ntrip:${{ github.sha }}
+          cache-from: type=gha,scope=metardu-ntrip
+          cache-to: type=gha,mode=max,scope=metardu-ntrip
+
+  deploy:
+    name: Deploy to production VM (self-hosted runner)
+    needs: build
+    runs-on: [self-hosted, metardu-vm]
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+
+    env:
+      APP_DIR: /opt/metardu
+      EXPECTED_SHA: ${{ github.sha }}
+      GHCR_REGISTRY: ghcr.io
+      GHCR_OWNER: error302
+      GHCR_USER: ${{ github.actor }}
+      GHCR_TOKEN: ${{ github.token }}
+
+    steps:
       - name: "Pre-flight: verify required env vars and back up the database"
+        shell: bash
         run: |
-          ssh -o StrictHostKeyChecking=$SSH_STRICT -o ConnectTimeout=15 \
-            ${{ secrets.VM_USER }}@${{ secrets.VM_HOST }} bash -s << 'PREFLIGHT'
-          set -eo pipefail
-          cd "$HOME/metardu"
+          set -euo pipefail
+          cd "$APP_DIR"
+
+          if [ ! -d .git ]; then
+            echo "FATAL: $APP_DIR is not a git checkout; CI/CD provisioning is incomplete."
+            exit 1
+          fi
 
           echo "=== [1/2] Verifying required env vars in .env ==="
           MISSING=0
@@ -80,86 +147,85 @@ jobs:
             if grep -qE "^${v}=.+" .env 2>/dev/null; then
               echo "  $v: ok"
             else
-              echo "  $v: MISSING — deploy aborted."
+              echo "  $v: MISSING"
               MISSING=1
             fi
           done
           if [ "$MISSING" -ne 0 ]; then
-            echo ""
-            echo "FATAL: required env vars missing in ~/metardu/.env."
+            echo "FATAL: required env vars missing in $APP_DIR/.env; deploy aborted."
             echo "APP_DB_PASSWORD must be a separate random secret from POSTGRES_PASSWORD."
-            echo "PAYPAL_WEBHOOK_ID: the webhook handler rejects ALL PayPal events"
-            echo "without it (audit H-03 fail-closed). API_ADMIN_KEY: cron + metrics"
-            echo "auth (audit H-13). Add the missing vars to the VM .env and re-run."
+            echo "PAYPAL_WEBHOOK_ID: webhook handler fails closed without it."
+            echo "API_ADMIN_KEY: cron + metrics auth (keep in sync with the GitHub secret)."
+            exit 1
+          fi
+
+          AVAIL_KB=$(df -Pk / | awk 'NR==2 {print $4}')
+          if [ "${AVAIL_KB:-0}" -lt 2097152 ]; then
+            echo "FATAL: less than 2 GiB free on / (${AVAIL_KB:-unknown} KB); refusing to deploy."
             exit 1
           fi
 
           echo "=== [2/2] Pre-deploy database backup ==="
-          TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-          BACKUP_DIR="$HOME/metardu-backups"
-          mkdir -p "$BACKUP_DIR"
-          BACKUP_FILE="$BACKUP_DIR/pre_deploy_${TIMESTAMP}.sql.gz"
-          # Use the postgres container's OWN env (set by compose at init) —
-          # avoids host-side .env parsing/quote issues entirely.
-          if docker exec metardu-postgres sh -c 'pg_dump -U "${POSTGRES_USER:-postgres}" "${POSTGRES_DB:-$POSTGRES_USER}"' | gzip > "$BACKUP_FILE"; then
-            SIZE=$(stat -c%s "$BACKUP_FILE" 2>/dev/null || echo 0)
-            if [ "$SIZE" -gt 1000 ]; then
-              echo "Backup saved: $BACKUP_FILE ($(du -h "$BACKUP_FILE" | cut -f1), $SIZE bytes)"
-            else
-              echo "FATAL: backup file suspiciously small ($SIZE bytes) — likely a failed dump. Aborting."
-              rm -f "$BACKUP_FILE"
-              exit 1
-            fi
-          else
-            echo "FATAL: pre-deploy database backup failed — aborting so we never deploy without a rollback point."
-            rm -f "$BACKUP_FILE"
+          mkdir -p -m 700 "$HOME/metardu-backups"
+          umask 077
+          TIMESTAMP=$(date -u +%Y%m%d_%H%M%S)
+          BACKUP_FILE="$HOME/metardu-backups/pre_deploy_${TIMESTAMP}.sql.gz"
+          BACKUP_TMP="${BACKUP_FILE}.part"
+          cleanup() { rm -f "$BACKUP_TMP"; }
+          trap cleanup EXIT
+
+          # Use the postgres container's own env so .env quoting cannot break pg_dump.
+          docker exec metardu-postgres sh -c 'pg_dump -U "${POSTGRES_USER:-postgres}" "${POSTGRES_DB:-$POSTGRES_USER}"' | gzip -9 > "$BACKUP_TMP"
+          gzip -t "$BACKUP_TMP"
+          SIZE=$(stat -c%s "$BACKUP_TMP")
+          if [ "$SIZE" -le 1000 ]; then
+            echo "FATAL: backup file suspiciously small ($SIZE bytes); aborting deploy."
             exit 1
           fi
-          PREFLIGHT
+          mv "$BACKUP_TMP" "$BACKUP_FILE"
+          trap - EXIT
+          echo "Backup saved: $BACKUP_FILE ($(du -h "$BACKUP_FILE" | cut -f1), $SIZE bytes)"
 
-      - name: Pull latest code and rebuild Docker
+      - name: Authenticate to GitHub Container Registry
+        shell: bash
         run: |
-          ssh -o StrictHostKeyChecking=$SSH_STRICT -o ConnectTimeout=15 \
-            ${{ secrets.VM_USER }}@${{ secrets.VM_HOST }} bash -s << 'DEPLOY'
-          set -eo pipefail
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login "$GHCR_REGISTRY" --username "$GHCR_USER" --password-stdin
 
-          APP_DIR="$HOME/metardu"
-          EXPECTED_DEPLOY_SHA='${{ github.sha }}'
+      - name: Pull release images, rebuild stack and verify gates
+        shell: bash
+        run: |
+          set -euo pipefail
           cd "$APP_DIR"
 
-          echo "=== [1/6] Pulling latest code ==="
-          git fetch origin main
+          echo "=== [1/5] Checking out exact release commit $EXPECTED_SHA ==="
+          git fetch --prune origin main
           REMOTE_MAIN_SHA=$(git rev-parse origin/main)
-          if [ "$REMOTE_MAIN_SHA" != "$EXPECTED_DEPLOY_SHA" ]; then
-            echo "FATAL: this deploy was triggered for $EXPECTED_DEPLOY_SHA, but origin/main is now $REMOTE_MAIN_SHA. A newer queued deploy must run; refusing to deploy a different revision."
+          if [ "$REMOTE_MAIN_SHA" != "$EXPECTED_SHA" ]; then
+            echo "FATAL: deploy triggered for $EXPECTED_SHA, but origin/main is now $REMOTE_MAIN_SHA; refusing to deploy a different revision."
             exit 1
           fi
-          git reset --hard "$EXPECTED_DEPLOY_SHA"
-          export METARDU_BUILD_SHA="$EXPECTED_DEPLOY_SHA"
-          echo "Deploying commit $METARDU_BUILD_SHA"
+          git reset --hard "$EXPECTED_SHA"
 
-          echo "=== [2/6] Database credential separation ==="
-          echo "Compose provisions APP_DB_USER for web traffic; the bootstrap login is limited to migration and backup services."
+          export METARDU_BUILD_SHA="$EXPECTED_SHA"
+          export METARDU_APP_IMAGE="$GHCR_REGISTRY/$GHCR_OWNER/metardu-app:$EXPECTED_SHA"
+          export METARDU_WORKER_IMAGE="$GHCR_REGISTRY/$GHCR_OWNER/metardu-worker:$EXPECTED_SHA"
+          export METARDU_COLLABORATION_IMAGE="$GHCR_REGISTRY/$GHCR_OWNER/metardu-collaboration:$EXPECTED_SHA"
+          export METARDU_BACKUP_IMAGE="$GHCR_REGISTRY/$GHCR_OWNER/metardu-backup:$EXPECTED_SHA"
+          export METARDU_NTRIP_IMAGE="$GHCR_REGISTRY/$GHCR_OWNER/metardu-ntrip:$EXPECTED_SHA"
 
-          echo "=== [3/6] Rebuilding Docker containers (incremental) ==="
-          # Use --build instead of --no-cache to leverage Docker layer cache
-          # Only changed layers are rebuilt — typically just the COPY + npm run build
-          docker compose up -d --build 2>&1
+          echo "=== [2/5] Pulling immutable release images ==="
+          docker compose pull --quiet \
+            metardu-app metardu-db-migrate metardu-worker \
+            metardu-collaboration metardu-backup metardu-ntrip
 
-          # AUDIT FIX (2026-07-05): Container name was metardu_nextjs but
-          # docker-compose.yml defines it as metardu-app. The old name caused
-          # `docker inspect` to always return "not_found", making the health
-          # loop waste 180s and then silently fall through to the curl check.
-          # Also: the warning at iteration 36 was not failing the deploy.
-          # Now: we exit 1 if the container is not healthy, surfacing real
-          # failures (failed migrations, port conflicts, OOM, etc.) instead
-          # of letting curl be the only gate.
+          echo "=== [3/5] Starting the release (no build on production) ==="
+          docker compose up -d --no-build
+
           CONTAINER_NAME="metardu-app"
-
-          echo "=== [4/6] Waiting for container '$CONTAINER_NAME' to be healthy ==="
+          echo "=== Waiting for container '$CONTAINER_NAME' to be healthy ==="
           HEALTHY=false
-          for i in $(seq 1 36); do
-            sleep 5
+          for i in $(seq 1 48); do
             STATUS=$(docker inspect --format='{{.State.Health.Status}}' "$CONTAINER_NAME" 2>/dev/null || echo "not_found")
             if [ "$STATUS" = "healthy" ]; then
               echo "Container is healthy after $((i * 5)) seconds"
@@ -167,58 +233,58 @@ jobs:
               break
             fi
             echo "  Waiting... ($((i * 5))s) status=$STATUS"
+            sleep 5
           done
-
           if [ "$HEALTHY" != "true" ]; then
-            echo "ERROR: Container '$CONTAINER_NAME' not healthy after 180s"
-            echo "--- Last 50 log lines ---"
-            docker logs --tail 50 "$CONTAINER_NAME" 2>&1 || echo "(could not fetch logs)"
-            echo "--- Container state ---"
-            docker ps -a --filter "name=$CONTAINER_NAME" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
+            echo "ERROR: Container '$CONTAINER_NAME' not healthy after 240s"
+            docker logs --tail 80 "$CONTAINER_NAME" 2>&1 || echo "(could not fetch logs)"
+            docker ps -a --filter "name=$CONTAINER_NAME" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}" || true
             exit 1
           fi
 
-          echo "=== [5/6] Verifying database schema state (migrations gate) ==="
-          # Health alone can pass with an older worker missing the corrected
-          # baseline/parser modules. Compare the deployed worker to this pinned
-          # checkout before treating the release as successful.
+          echo "=== [4/5] Verifying worker artifacts and schema migrations ==="
           node scripts/verify-worker-runtime.mjs
-          # The one-shot metardu-db-migrate dependency applies migrations as
-          # the bootstrap login. The app entrypoint and this deploy gate both
-          # verify schema history with the restricted runtime login.
-          if docker exec metardu-app node /app/verify-migrations.mjs; then
-            echo "Schema verified: all migrations applied, checksums match."
-          else
-            echo "FATAL: database schema does not match the migrations directory."
-            echo "--- One-shot migration service log ---"
-            docker logs --tail 80 metardu-db-migrate 2>&1 || echo "(could not fetch logs)"
-            echo "--- Application startup log ---"
-            docker logs --tail 30 metardu-app 2>&1 || echo "(could not fetch logs)"
-            exit 1
-          fi
+          docker exec metardu-app node /app/verify-migrations.mjs
 
-          echo "=== [6/6] Verifying deployment via HTTP ==="
-          ACTUAL_DEPLOY_SHA=$(docker exec metardu-app node -e 'fetch("http://127.0.0.1:3000/api/public/health").then(async r=>{if(!r.ok)throw new Error(`health status ${r.status}`);return r.json()}).then(body=>process.stdout.write(body.releaseId ?? "")).catch(()=>process.exit(1))')
+          echo "=== [5/5] Verifying in-container release identity ==="
+          ACTUAL_DEPLOY_SHA=$(docker exec metardu-app node -e 'fetch("http://127.0.0.1:3000/api/public/health").then(async r=>{if(!r.ok)throw new Error("health status "+r.status);return r.json()}).then(body=>process.stdout.write(body.releaseId ?? "")).catch(e=>{console.error(e.message);process.exit(1)})')
           echo "Application release: $ACTUAL_DEPLOY_SHA"
-          if [ "$ACTUAL_DEPLOY_SHA" = "$EXPECTED_DEPLOY_SHA" ]; then
-            echo "Application health and release identity verified."
-          else
-            echo "FATAL: expected release $EXPECTED_DEPLOY_SHA, received $ACTUAL_DEPLOY_SHA"
+          if [ "$ACTUAL_DEPLOY_SHA" != "$EXPECTED_SHA" ]; then
+            echo "FATAL: expected release $EXPECTED_SHA, received $ACTUAL_DEPLOY_SHA"
             docker logs --tail 50 "$CONTAINER_NAME" 2>&1 || echo "(could not fetch logs)"
             exit 1
           fi
-          DEPLOY
+
+          # Keep manual `docker compose up -d` aligned with the deployed commit.
+          if grep -q '^METARDU_BUILD_SHA=' .env; then
+            sed -i "s|^METARDU_BUILD_SHA=.*|METARDU_BUILD_SHA=${EXPECTED_SHA}|" .env
+          else
+            printf '\nMETARDU_BUILD_SHA=%s\n' "$EXPECTED_SHA" >> .env
+          fi
+          chmod 600 .env
+          echo "Release $EXPECTED_SHA verified."
 
       - name: Verify live deployment
         if: success()
+        shell: bash
         run: |
-          EXPECTED_DEPLOY_SHA='${{ github.sha }}'
+          set -euo pipefail
           HEALTH_URL="https://metardu.space/api/public/health"
           HEALTH_JSON=$(curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 5 --max-time 20 "$HEALTH_URL")
-          ACTUAL_DEPLOY_SHA=$(jq -r '.releaseId // empty' <<< "$HEALTH_JSON")
+          ACTUAL_DEPLOY_SHA=$(printf '%s' "$HEALTH_JSON" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);process.stdout.write(j.releaseId || "")})')
           echo "Live release: $ACTUAL_DEPLOY_SHA"
-          if [ "$ACTUAL_DEPLOY_SHA" != "$EXPECTED_DEPLOY_SHA" ]; then
-            echo "FATAL: live endpoint did not serve expected commit $EXPECTED_DEPLOY_SHA"
+          if [ "$ACTUAL_DEPLOY_SHA" != "$EXPECTED_SHA" ]; then
+            echo "FATAL: live endpoint did not serve expected commit $EXPECTED_SHA"
             exit 1
           fi
-          echo "Live release identity verified."
+          ROOT_STATUS=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --retry 3 --max-time 20 https://metardu.space/)
+          if [ "$ROOT_STATUS" != "200" ]; then
+            echo "FATAL: https://metardu.space/ returned HTTP $ROOT_STATUS"
+            exit 1
+          fi
+          echo "Live release identity and root page verified."
+
+      - name: Log out of GitHub Container Registry
+        if: always()
+        shell: bash
+        run: docker logout "$GHCR_REGISTRY" >/dev/null 2>&1 || true

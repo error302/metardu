@@ -257,6 +257,7 @@ services:
     restart: unless-stopped
 
   metardu-collaboration:
+    image: ${METARDU_COLLABORATION_IMAGE:-metardu-metardu-collaboration:latest}
     build:
       context: .
       dockerfile: Dockerfile.collaboration
@@ -298,6 +299,7 @@ services:
   #   GPG_RECIPI=admin@metardu.org   (optional: encrypt backups with GPG)
   #   BACKUP_OFFSITE_DIR=/offsite    (optional: copy to secondary location)
   metardu-backup:
+    image: ${METARDU_BACKUP_IMAGE:-metardu-metardu-backup:latest}
     build:
       context: .
       dockerfile: Dockerfile.backup
@@ -340,6 +342,7 @@ services:
   #
   # Health check: GET http://host:8090/health → { status, connections, allowedHosts }
   metardu-ntrip:
+    image: ${METARDU_NTRIP_IMAGE:-metardu-metardu-ntrip:latest}
     build:
       context: .
       dockerfile: Dockerfile.ntrip

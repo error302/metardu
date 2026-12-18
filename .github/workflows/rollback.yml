@@ -1,13 +1,15 @@
 name: Rollback Production
 
-# AUDIT FIX (H14, 2026-07-03): Emergency rollback workflow.
+# Emergency rollback workflow.
 #
-# Reverts production to a previous commit SHA + restores the
-# pre-deploy database backup (if available).
+# Reverts production to a previously deployed commit SHA by pulling the
+# immutable GHCR images published for that commit by deploy.yml, optionally
+# restoring the latest pre-deploy database backup, and re-running the same
+# health / worker-artifact / schema-migration / release-identity gates.
 #
-# Usage: Run this workflow manually and provide the commit SHA
-# to rollback to. The SHA should be from the "Promote" workflow's
-# summary or the production-rollback-sha artifact.
+# Runs on the VM's self-hosted runner (no inbound SSH required).
+# Usage: Actions -> Rollback Production -> Run workflow, with a full 40-char
+# commit SHA that was deployed through the GitHub deployment pipeline.
 
 on:
   workflow_dispatch:
@@ -16,94 +18,186 @@ on:
         description: 'Commit SHA to rollback to (full 40-char SHA)'
         required: true
       restore_db:
-        description: 'Restore database backup? (true/false)'
+        description: 'Restore latest pre-deploy database backup? (true/false)'
         required: false
         default: 'false'
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
 
 jobs:
   rollback:
     name: Rollback production to previous commit
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: [self-hosted, metardu-vm]
+    timeout-minutes: 25
     environment: production
+    permissions:
+      contents: read
+      packages: read
+
+    env:
+      APP_DIR: /opt/metardu
+      TARGET_SHA: ${{ github.event.inputs.commit_sha }}
+      RESTORE_DB: ${{ github.event.inputs.restore_db }}
+      GHCR_REGISTRY: ghcr.io
+      GHCR_OWNER: error302
+      GHCR_USER: ${{ github.actor }}
+      GHCR_TOKEN: ${{ github.token }}
 
     steps:
-      - name: Validate inputs
+      - name: Validate inputs and back up current database
+        shell: bash
         run: |
-          SHA="${{ github.event.inputs.commit_sha }}"
-          if [ ${#SHA} -ne 40 ]; then
-            echo "ERROR: commit_sha must be a full 40-character SHA"
+          set -euo pipefail
+          if [[ ! "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "FATAL: commit_sha must be a full 40-character lowercase SHA."
             exit 1
           fi
-          echo "Rolling back to: $SHA"
+          if [[ "$RESTORE_DB" != "true" && "$RESTORE_DB" != "false" ]]; then
+            echo "FATAL: restore_db must be true or false."
+            exit 1
+          fi
+          echo "Rolling back to: $TARGET_SHA (restore_db=$RESTORE_DB)"
 
-      - name: Setup SSH
-        uses: webfactory/ssh-agent@v0.9.0
-        with:
-          ssh-private-key: ${{ secrets.VM_SSH_KEY }}
-
-      - name: Add VM to known hosts
-        run: ssh-keyscan -H ${{ secrets.VM_HOST }} >> ~/.ssh/known_hosts
-
-      - name: Rollback production
-        run: |
-          ssh -o StrictHostKeyChecking=no -o ConnectTimeout=15 \
-            ${{ secrets.VM_USER }}@${{ secrets.VM_HOST }} bash -s << 'ROLLBACK'
-          set -eo pipefail
-          SHA="${{ github.event.inputs.commit_sha }}"
-          RESTORE_DB="${{ github.event.inputs.restore_db }}"
-
-          APP_DIR="$HOME/metardu"
           cd "$APP_DIR"
-
-          echo "=== [1/3] Rolling back to commit $SHA ==="
-          git fetch origin
-          git reset --hard "$SHA"
-
-          echo "=== [2/3] Optional: Restore database backup ==="
-          if [ "$RESTORE_DB" = "true" ]; then
-            BACKUP_DIR="$HOME/metardu-backups"
-            LATEST_BACKUP=$(ls -t "$BACKUP_DIR"/pre_deploy_*.sql.gz 2>/dev/null | head -1)
-            if [ -n "$LATEST_BACKUP" ]; then
-              echo "Restoring from: $LATEST_BACKUP"
-              if [ -f .env.local ]; then
-                DB_URL=$(grep '^DATABASE_URL=' .env.local | cut -d= -f2- | tr -d '"'"'"'\'')
-                gunzip -c "$LATEST_BACKUP" | psql "$DB_URL"
-                echo "Database restored."
-              fi
-            else
-              echo "WARN: No pre-deploy backup found in $BACKUP_DIR"
-            fi
-          else
-            echo "Skipping database restore (restore_db=false)"
+          if [ ! -d .git ]; then
+            echo "FATAL: $APP_DIR is not a git checkout."
+            exit 1
           fi
 
-          echo "=== [3/3] Rebuilding Docker containers ==="
-          docker compose up -d --build 2>&1
+          # Always keep a backup of the state we are leaving, even though
+          # deploy.yml also saved one before the failed release.
+          mkdir -p -m 700 "$HOME/metardu-backups"
+          umask 077
+          TIMESTAMP=$(date -u +%Y%m%d_%H%M%S)
+          BACKUP_FILE="$HOME/metardu-backups/pre_rollback_${TIMESTAMP}.sql.gz"
+          docker exec metardu-postgres sh -c 'pg_dump -U "${POSTGRES_USER:-postgres}" "${POSTGRES_DB:-$POSTGRES_USER}"' | gzip -9 > "$BACKUP_FILE"
+          gzip -t "$BACKUP_FILE"
+          SIZE=$(stat -c%s "$BACKUP_FILE")
+          if [ "$SIZE" -le 1000 ]; then
+            rm -f "$BACKUP_FILE"
+            echo "FATAL: pre-rollback backup suspiciously small ($SIZE bytes); aborting."
+            exit 1
+          fi
+          echo "Pre-rollback backup saved: $BACKUP_FILE ($SIZE bytes)"
 
-          echo "Waiting for container to be healthy..."
-          for i in $(seq 1 36); do
-            sleep 5
-            STATUS=$(docker inspect --format='{{.State.Health.Status}}' metardu_nextjs 2>/dev/null || echo "not_found")
-            if [ "$STATUS" = "healthy" ]; then
-              echo "Container healthy after $((i * 5)) seconds"
-              break
-            fi
-            if [ "$i" = "36" ]; then
-              echo "ERROR: Container not healthy after 180s"
-              docker logs --tail 30 metardu_nextjs 2>&1
+      - name: Authenticate to GitHub Container Registry
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login "$GHCR_REGISTRY" --username "$GHCR_USER" --password-stdin
+
+      - name: Pull target images and roll back
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$APP_DIR"
+
+          echo "=== [1/5] Fetching target commit $TARGET_SHA ==="
+          git fetch --prune origin main
+          if ! git cat-file -e "${TARGET_SHA}^{commit}" 2>/dev/null; then
+            git fetch origin "$TARGET_SHA" 2>/dev/null || true
+          fi
+          if ! git cat-file -e "${TARGET_SHA}^{commit}" 2>/dev/null; then
+            echo "FATAL: commit $TARGET_SHA is not available in this repository."
+            exit 1
+          fi
+          git reset --hard "$TARGET_SHA"
+
+          export METARDU_BUILD_SHA="$TARGET_SHA"
+          export METARDU_APP_IMAGE="$GHCR_REGISTRY/$GHCR_OWNER/metardu-app:$TARGET_SHA"
+          export METARDU_WORKER_IMAGE="$GHCR_REGISTRY/$GHCR_OWNER/metardu-worker:$TARGET_SHA"
+          export METARDU_COLLABORATION_IMAGE="$GHCR_REGISTRY/$GHCR_OWNER/metardu-collaboration:$TARGET_SHA"
+          export METARDU_BACKUP_IMAGE="$GHCR_REGISTRY/$GHCR_OWNER/metardu-backup:$TARGET_SHA"
+          export METARDU_NTRIP_IMAGE="$GHCR_REGISTRY/$GHCR_OWNER/metardu-ntrip:$TARGET_SHA"
+
+          echo "=== [2/5] Pulling target release images before changing production ==="
+          docker compose pull --quiet \
+            metardu-app metardu-db-migrate metardu-worker \
+            metardu-collaboration metardu-backup metardu-ntrip
+
+          echo "=== [3/5] Optional: restore database backup ==="
+          if [ "$RESTORE_DB" = "true" ]; then
+            BACKUP_DIR="$HOME/metardu-backups"
+            LATEST_BACKUP=$(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'pre_deploy_*.sql.gz' -printf '%T@ %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
+            if [ -z "${LATEST_BACKUP:-}" ] || [ ! -f "$LATEST_BACKUP" ]; then
+              echo "FATAL: no pre_deploy_*.sql.gz backup found in $BACKUP_DIR"
               exit 1
             fi
-          done
+            echo "Restoring from: $LATEST_BACKUP"
+            gzip -t "$LATEST_BACKUP"
 
-          HTTP_CODE=$(curl -sf -o /dev/null -w "%{http_code}" --max-time 15 http://localhost:3000/ || echo "000")
-          echo "Rollback complete. HTTP status: $HTTP_CODE"
-          ROLLBACK
+            docker compose stop metardu-app metardu-worker metardu-collaboration >/dev/null 2>&1 || true
+
+            docker exec -i metardu-postgres sh -s <<'EOSH'
+          set -eu
+          DB="${POSTGRES_DB:-${POSTGRES_USER:-postgres}}"
+          DB_USER="${POSTGRES_USER:-postgres}"
+          psql -U "$DB_USER" -d postgres -v ON_ERROR_STOP=1 -q \
+            -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE);" \
+            -c "CREATE DATABASE \"$DB\" OWNER \"$DB_USER\";"
+          EOSH
+            gunzip -c "$LATEST_BACKUP" | docker exec -i metardu-postgres sh -c 'psql -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-postgres}" -v ON_ERROR_STOP=1 -q'
+            echo "Database restored from $(basename "$LATEST_BACKUP")."
+          else
+            echo "Skipping database restore (restore_db=false)."
+          fi
+
+          echo "=== [4/5] Starting rolled-back stack ==="
+          docker compose up -d --no-build
+
+          HEALTHY=false
+          for i in $(seq 1 48); do
+            STATUS=$(docker inspect --format='{{.State.Health.Status}}' metardu-app 2>/dev/null || echo "not_found")
+            if [ "$STATUS" = "healthy" ]; then
+              echo "Container is healthy after $((i * 5)) seconds"
+              HEALTHY=true
+              break
+            fi
+            sleep 5
+          done
+          if [ "$HEALTHY" != "true" ]; then
+            echo "ERROR: metardu-app not healthy after 240s"
+            docker logs --tail 80 metardu-app 2>&1 || true
+            exit 1
+          fi
+
+          echo "=== [5/5] Verifying worker, schema and release identity ==="
+          node scripts/verify-worker-runtime.mjs
+          docker exec metardu-app node /app/verify-migrations.mjs
+          ACTUAL_SHA=$(docker exec metardu-app node -e 'fetch("http://127.0.0.1:3000/api/public/health").then(async r=>{if(!r.ok)throw new Error("health status "+r.status);return r.json()}).then(body=>process.stdout.write(body.releaseId ?? "")).catch(e=>{console.error(e.message);process.exit(1)})')
+          echo "Application release: $ACTUAL_SHA"
+          if [ "$ACTUAL_SHA" != "$TARGET_SHA" ]; then
+            echo "FATAL: expected release $TARGET_SHA, received $ACTUAL_SHA"
+            exit 1
+          fi
+
+          if grep -q '^METARDU_BUILD_SHA=' .env; then
+            sed -i "s|^METARDU_BUILD_SHA=.*|METARDU_BUILD_SHA=${TARGET_SHA}|" .env
+          else
+            printf '\nMETARDU_BUILD_SHA=%s\n' "$TARGET_SHA" >> .env
+          fi
+          chmod 600 .env
+
+          HEALTH_JSON=$(curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 5 --max-time 20 https://metardu.space/api/public/health)
+          LIVE_SHA=$(printf '%s' "$HEALTH_JSON" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);process.stdout.write(j.releaseId || "")})')
+          if [ "$LIVE_SHA" != "$TARGET_SHA" ]; then
+            echo "FATAL: live endpoint serves $LIVE_SHA, expected $TARGET_SHA"
+            exit 1
+          fi
+          echo "Rollback complete. Live release: $LIVE_SHA"
 
       - name: Summary
+        if: success()
+        shell: bash
         run: |
           echo "=== Rollback Complete ==="
-          echo "Production is now at commit: ${{ github.event.inputs.commit_sha }}"
-          echo "Database restored: ${{ github.event.inputs.restore_db }}"
-          echo ""
+          echo "Production is now at commit: $TARGET_SHA"
+          echo "Database restored: $RESTORE_DB"
           echo "IMPORTANT: Investigate the failed deploy before promoting again."
+
+      - name: Log out of GitHub Container Registry
+        if: always()
+        shell: bash
+        run: docker logout "$GHCR_REGISTRY" >/dev/null 2>&1 || true
