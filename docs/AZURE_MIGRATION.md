@@ -92,8 +92,7 @@ scp .cache/azure-migration/{images.tar.gz,db_*.sql.gz,roles_*.sql,uploads_*.tar.
 scp docker-compose.yml Dockerfile Dockerfile.collaboration Dockerfile.ntrip Dockerfile.backup \
   scripts/azure/vm-bootstrap.sh metardu@<vm-ip>:/tmp/
 scp .env metardu@<vm-ip>:/tmp/metardu.env      # secrets: scp only, never git
-scp "$USERPROFILE/.cloudflared/config.yml" "$USERPROFILE/.cloudflared/388a6a1a-736d-47f8-825b-f7db964d4cdf.json" \
-  metardu@<vm-ip>:/tmp/
+scp .env.tunnel-token metardu@<vm-ip>:/tmp/tunnel-token   # cloudflare tunnel token: scp only, never git
 ```
 
 ### 3. Bootstrap and restore
@@ -122,32 +121,96 @@ Expect 7 healthy containers, `135|130_sync_receipts`, and `200`.
 
 ### 5. Cutover (no DNS change)
 
-The Cloudflare tunnel routes by connector, so the hostname never changes:
+The Cloudflare tunnel routes by connector, so the hostname never changes. The
+live connector is a **remotely-managed token tunnel** (token in
+`.env.tunnel-token`, not in git), not the older locally-managed
+`~/.cloudflared/config.yml` + credentials pair — that pair is stale and fails
+with `Invalid tunnel secret`.
 
 ```bash
 # on the VM
-sudo mkdir -p /etc/cloudflared && sudo cp /tmp/config.yml /etc/cloudflared/
-sudo cp /tmp/388a6a1a-*.json /etc/cloudflared/ && sudo chmod 600 /etc/cloudflared/*.json
-curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 \
-  -o /usr/local/bin/cloudflared && sudo chmod +x /usr/local/bin/cloudflared
-sudo cloudflared service install
+curl -fsSL -o /tmp/cloudflared.deb \
+  https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
+sudo dpkg -i /tmp/cloudflared.deb
+sudo install -m 600 -o root -g root /tmp/tunnel-token /etc/cloudflared/tunnel-token
+sudo tee /etc/systemd/system/cloudflared.service >/dev/null <<'EOF'
+[Unit]
+Description=Cloudflare Tunnel (metardu)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/cloudflared tunnel --no-autoupdate --protocol http2 run --token-file /etc/cloudflared/tunnel-token
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload && sudo systemctl enable cloudflared
 ```
 
 Then, in this order:
 
-1. Stop the laptop connector: `Stop-Service cloudflared` (elevated).
-2. Wait ~10 s, then from an external network confirm `https://metardu.space/api/public/health` = 200.
-3. Sign in, open a project, open collaboration, upload a file, run a sync.
-4. Only then leave the laptop service stopped.
+1. Stop the laptop connector: `Stop-Service cloudflared` (elevated) and kill any
+   standalone `cloudflared.exe tunnel ... --token-file` process (runs as `user`).
+2. `sudo systemctl start cloudflared` on the VM; wait for
+   `Registered tunnel connection` in `journalctl -u cloudflared`.
+3. Confirm `https://metardu.space/api/public/health` = 200 and that the JSON
+   `uptime` matches the VM app (not the laptop's).
+4. Disable the laptop `METARDU-Startup` scheduled task so a logon/reboot cannot
+   relaunch the old connector against the stale laptop database.
+5. Sign in, open a project, open collaboration, upload a file, run a sync.
+6. Keep the laptop stack running until the owner confirms (instant rollback).
 
 ### 6. Rollback (under two minutes)
 
-1. `Start-Service cloudflared` on the laptop (elevated).
-2. Confirm the public health endpoint and sign-in again.
-3. Leave the VM running; nothing on it was destructive.
+1. `sudo systemctl stop cloudflared` on the VM (so the two connectors never
+   serve the diverging databases at once).
+2. `Start-Service cloudflared` on the laptop (elevated) — its StartType was set
+   to Manual at cutover. Re-enable the `METARDU-Startup` scheduled task if a
+   logon should restore it automatically.
+3. Confirm the public health endpoint and sign-in again; `uptime` should match
+   the laptop app.
+4. Leave the VM running; nothing on it was destructive.
 
 The laptop's Docker volumes are untouched by every step above, so rollback never
 depends on the Azure copy.
+
+## Cutover receipt — 2026-12-18
+
+- VM: `metardu-vm`, `Standard_B2als_v2` (2 vCPU / 4 GiB), `southafricanorth`,
+  Ubuntu 24.04, 64 GB StandardSSD (E6), static IPv4 `20.164.40.153`,
+  resource group `metardu-rg`, NSG `metardu-vmNSG` (rule `allow-ssh-owner`
+  restricted to the owner's current /32; update it when the ISP rotates the IP).
+- 2 GB swap added (`/swapfile`, `vm.swappiness=10`).
+- Images shipped as `docker save`, not rebuilt: 5 `metardu-*` images loaded,
+  release/build `6a3c6d0517e42f943ca7ec11247bfc0b2f37496d`, version `1.0.1`.
+- Data: `db_20261218_0736.sql.gz` (sha256 `e0256f7b...`) restored into the
+  stack's `metardu-postgres`; row-count digest
+  `8D64DFDFCFF49F5C0E6C70A6B10FE4868308AB884DC8702AFC8A2387D2737316` matches
+  the rehearsal and live. Live dump hash `e3bfb4bb...` was identical at cutover
+  (no writes between snapshot and switch). Ledger `135:130_sync_receipts`,
+  170 public tables, `sync_receipts` present.
+- Bootstrap fixes learned live: compose service keys are `metardu-postgres` /
+  `metardu-redis` (not `postgres`/`redis`); restore resets `metardu` to an
+  empty database first because the fresh PostGIS volume pre-creates extensions
+  and collides on restore.
+- Connector: `cloudflared 2026.12.2` on the VM, systemd `cloudflared` service
+  active+enabled, token-file auth (`/etc/cloudflared/tunnel-token`, mode 600),
+  `--protocol http2`, 4 registered connections (jnb01/04/06); remote ingress
+  `metardu.space` and `www.metardu.space` -> `http://127.0.0.1:3000`.
+- Laptop after cutover: `Cloudflared` Windows service stopped, StartType Manual;
+  standalone token connector killed; `METARDU-Startup` scheduled task Disabled;
+  laptop Docker stack left running (rollback path).
+- Public verification at cutover: `https://metardu.space/` 200,
+  `/api/public/health` 200 with `uptime` matching the VM app, `www` 200.
+- Not yet done / owner follow-ups: confirm in-app sign-in, project open,
+  collaboration, upload and sync from the VM; then optionally stop the laptop
+  stack and remove the staged `/opt/metardu/release` payload (dump, `.env`
+  copy, `images.tar.gz`); move secrets to Key Vault; recharge/pay-as-you-go
+  after the student credit (~2.2 months at ~$46/mo).
 
 ## Secrets
 
@@ -160,7 +223,8 @@ move it to Azure Key Vault and reference it at boot.
 
 - `az login` (only you can authenticate).
 - Confirm the region and the recurring cost after the credit.
-- Stop/start the `cloudflared` Windows service at cutover (needs elevation).
+- Stop/start the `cloudflared` Windows service at cutover (needs elevation);
+  started at logon by the `METARDU-Startup` scheduled task (now Disabled).
 - Play Console: the Android build points at `https://metardu.space`, so the
   hosting move is invisible to it — but do not cut over during a Play review
   window.

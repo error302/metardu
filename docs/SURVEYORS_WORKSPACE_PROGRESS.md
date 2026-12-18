@@ -1699,3 +1699,17 @@ every phase simultaneously and do not claim the core program complete.
 3. Keep the promotion evidence above intact; a later release must repeat the
    fresh backup pair, recovery rehearsal, candidate build, preflight and
    post-promotion checks.
+
+## Hosting migration receipt — 2026-12-18
+
+Production `metardu.space` moved from the owner's laptop to an Azure Linux VM
+(`metardu-vm`, Ubuntu 24.04, `Standard_B2als_v2`, southafricanorth) running
+the same seven-container compose stack from the exact shipped images. Data
+restore was verified byte-for-byte against the live database before cutover
+(row-count digest `8D64DFDFCFF49F5C0E6C70A6B10FE4868308AB884DC8702AFC8A2387D2737316`,
+ledger `135:130_sync_receipts`). Traffic switched by Cloudflare tunnel
+connector swap with no DNS change; the public health endpoint returned 200
+from the VM (`releaseId` `6a3c6d0517e42f943ca7ec11247bfc0b2f37496d`). Details
+and rollback are in `docs/AZURE_MIGRATION.md`. Laptop stack intentionally left
+running as rollback until owner confirms in-app sign-in, project open,
+collaboration, upload and sync.

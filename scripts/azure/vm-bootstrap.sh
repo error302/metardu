@@ -61,7 +61,7 @@ fi
 # --- 4. Data ---------------------------------------------------------------
 cd "$APP_DIR"
 log "starting postgres and redis"
-$COMPOSE up -d postgres redis
+$COMPOSE up -d metardu-postgres metardu-redis
 
 log "waiting for postgres"
 for i in $(seq 1 60); do
@@ -86,6 +86,11 @@ else
   docker exec metardu-postgres psql -U metardu -d metardu -q -f /tmp/roles.sql 2>&1 \
     | grep -v 'role "metardu" already exists' || true
   docker exec metardu-postgres rm -f /tmp/roles.sql
+
+  log "resetting empty database for a clean restore"
+  docker exec metardu-postgres psql -U metardu -d postgres -v ON_ERROR_STOP=1 -q \
+    -c "DROP DATABASE IF EXISTS metardu WITH (FORCE);" \
+    -c "CREATE DATABASE metardu OWNER metardu;"
 
   log "restoring database from $(basename "$DB_DUMP")"
   docker cp "$DB_DUMP" metardu-postgres:/tmp/db.sql.gz
