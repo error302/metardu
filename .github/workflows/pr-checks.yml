@@ -31,7 +31,7 @@ jobs:
         run: npm ci --legacy-peer-deps
 
       - name: Restore Next.js build cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .next/cache
           key: ${{ runner.os }}-next-cache-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
@@ -39,7 +39,7 @@ jobs:
             ${{ runner.os }}-next-cache-${{ hashFiles('package-lock.json') }}-
 
       - name: Restore TypeScript incremental cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             tsconfig.tsbuildinfo

@@ -38,7 +38,7 @@ jobs:
       - name: Verify installed PDF native runtime and missing-binding rejection
         run: node --test tests/pdf-native-runtime.test.mjs
       - name: Restore TypeScript incremental cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             tsconfig.tsbuildinfo
@@ -290,14 +290,14 @@ jobs:
           cache: 'npm'
       - run: npm ci --legacy-peer-deps
       - name: Restore Next.js build cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .next/cache
           key: ${{ runner.os }}-next-cache-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
           restore-keys: |
             ${{ runner.os }}-next-cache-${{ hashFiles('package-lock.json') }}-
       - name: Restore TypeScript incremental cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             tsconfig.tsbuildinfo
