@@ -38,9 +38,14 @@ const FILL_MODE = argv.has('--fill')
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
+/** Parse UTF-8 JSON while tolerating a leading byte-order mark. */
+function parseJson(raw) {
+  return JSON.parse(raw.replace(/^\uFEFF/, ''))
+}
+
 function loadJson(filePath) {
   try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'))
+    return parseJson(fs.readFileSync(filePath, 'utf8'))
   } catch (err) {
     console.error(`✗ Failed to parse ${path.basename(filePath)}: ${err.message}`)
     process.exit(1)
@@ -99,7 +104,7 @@ for (const file of localeFiles) {
   const lang = path.basename(file, '.json')
   let locale
   try {
-    locale = JSON.parse(fs.readFileSync(fullPath, 'utf8'))
+    locale = parseJson(fs.readFileSync(fullPath, 'utf8'))
   } catch (err) {
     console.error(`✗ ${file}: JSON parse error — ${err.message}`)
     totalParseErrors++

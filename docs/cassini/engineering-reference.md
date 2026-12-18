@@ -57,7 +57,7 @@
 | Type Definitions | 43 files |
 | Custom Hooks | 14 files |
 | Database Migrations | 13 SQL files |
-| i18n Languages | 14 (only EN has ~16 keys populated) |
+| i18n Languages | 4 (English, French, Arabic, German; shared key set) |
 | Web Workers | 3 |
 | Tests | 16 unit + 5 e2e |
 | Skills (AI agent) | 57 directories |
@@ -114,7 +114,7 @@ src/
 │   └── projectStore.ts         # Project data (510 lines)
 ├── hooks/                      # 14 custom hooks
 ├── types/                      # 43 type definition files
-└── messages/                   # i18n JSON (14 languages, only EN has ~16 keys)
+└── messages/                   # i18n JSON (4 languages: en, fr, ar, de)
 ```
 
 ### 1.4 Database Schema Highlights
@@ -243,7 +243,7 @@ layout.tsx → AuthProvider → AppShell →
 | 3 validation libraries (Zod, custom sanitize, QueryBuilder validation) | Confusion about which to use |
 | `as any` type casts in 15+ locations | Type safety is illusory |
 | No storybook or component documentation | UI components undocumented |
-| 13/14 i18n locales are empty stubs | Can't ship to non-English markets |
+| Unsupported locales are not shipped | Four supported locales (en, fr, ar, de) are kept in sync with en.json |
 | Mixed styled-jsx + Tailwind | Inconsistent styling approach |
 
 ---
@@ -282,9 +282,9 @@ layout.tsx → AuthProvider → AppShell →
 - Kenya bounding box: `[33.90, -4.72, 41.92, 4.62]` EPSG:4326
 
 #### BUG 4: i18n Only 16 Keys
-**Status**: UNFIXED
-**Root Cause**: `messages/en.json` has only ~16 keys. 95% of UI is hardcoded English.
-**Impact**: Non-English users see raw English for almost everything.
+**Status**: HISTORICAL (superseded)
+**Root Cause**: The original audit snapshot had only ~16 keys in `messages/en.json`.
+**Impact**: Current `messages/en.json` carries the full key tree across four supported locales (en, fr, ar, de); translation completeness is gated by `node scripts/i18n-sync.mjs --check`.
 
 #### BUG 5: Zustand Not in package.json
 **Status**: UNFIXED (may be unused)
@@ -536,7 +536,7 @@ Client → Next.js Middleware (auth + rate limit + CSP)
 15. Split monolithic components
 
 **Phase 4: Quality & Scale (Week 5-6)**
-16. Complete i18n translations (at minimum: Swahili)
+16. Complete i18n translations for the supported locales (English, French, Arabic, German)
 17. Add form validation to all tool pages
 18. Implement loading/error/empty states
 19. Add accessibility (ARIA, focus management)
@@ -725,7 +725,7 @@ the deploy VM (address managed via environment)
 - [ ] Adopt React Query for data fetching
 - [ ] Split MapClient.tsx into modules
 - [ ] Add form validation to 47+ tool pages
-- [ ] Complete i18n (Swahili minimum for Kenya market)
+- [ ] Complete i18n (English, French, Arabic, German supported)
 - [ ] Enable TypeScript build errors
 - [ ] Set up CI/CD pipeline
 - [ ] Security fixes (C1-C3 criticals)

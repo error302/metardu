@@ -57,7 +57,9 @@
     "exportCsv": "Exporter au CSV",
     "exportJson": "Exporter au JSON",
     "online": "En ligne",
-    "offline": "Hors ligne"
+    "offline": "Hors ligne",
+    "reject": "Rejeter",
+    "restore": "Restaurer"
   },
   "dashboard": {
     "title": "Tableau de bord",

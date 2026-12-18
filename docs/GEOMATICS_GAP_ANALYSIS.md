@@ -57,7 +57,7 @@ This document identifies what's already strong, what's missing, and what to prio
 - Calculation cross-checks (NEW — Shoelace vs. triangulation, forward vs. reverse bearing, etc.)
 
 ### Platform
-- 14-language i18n
+- 4-language i18n (English, French, Arabic, German)
 - PWA (offline-first for field work)
 - Capacitor mobile app (Android)
 - 14 currencies, 60 UTM zones

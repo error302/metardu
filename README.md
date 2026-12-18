@@ -83,7 +83,7 @@ Step numbers are the registered sequence for the chosen type: workflows with fiv
 
 ## Supported
 
-- **14 Languages**: EN, SW, FR, AR, PT, ES, ZH, JA, RU, HI, ID, AM, HA, DE
+- **4 Languages**: English, French, Arabic, German
 - **60 UTM Zones**: All zones, both hemispheres
 - **13 Currencies**: KES, UGX, TZS, NGN, GHS, ZAR, INR, IDR, BRL, AUD, GBP, EUR, USD
 

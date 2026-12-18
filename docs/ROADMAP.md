@@ -168,7 +168,7 @@ capture, compute, and submit without leaving the browser.*
   - Hardcoded EPSG strings replaced with dynamic derivation from project's `utmZone`, `datum`, and `hemisphere` across `surveyReport/index.ts`, `surveyPlan/renderer.ts`, `nlimsExporter.ts`, `formC22.ts`, `traverseComputationSheet.ts`, and `areaComputationSheet.ts`. Support for Zone 36S, 37S, and other East African UTM zones verified.
 - **G-76** Marketplace: CPD certificate auto-generation
 - **G-77** Marketplace: AI plan checker
-- **G-78** Multi-language: complete Swahili/Amharic translations (currently ~60% coverage)
+- **G-78** Multi-language: complete French/Arabic/German translations for the four supported locales (English, French, Arabic, German)
 
 ---
 

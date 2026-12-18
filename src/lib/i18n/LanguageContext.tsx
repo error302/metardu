@@ -78,9 +78,7 @@ export const useLanguage = () => useContext(LanguageContext)
 
 export const languages = [
   { code: 'en' as Language, flag: 'UK', name: 'English' },
-  { code: 'zh' as Language, flag: 'CN', name: '中文' },
-  { code: 'hi' as Language, flag: 'IN', name: 'हिन्दी' },
-  { code: 'es' as Language, flag: '', name: 'Español' },
-  { code: 'ar' as Language, flag: '', name: 'العربية' },
-  { code: 'fr' as Language, flag: '', name: 'Français' },
+  { code: 'fr' as Language, flag: 'FR', name: 'Français' },
+  { code: 'ar' as Language, flag: 'SA', name: 'العربية' },
+  { code: 'de' as Language, flag: 'DE', name: 'Deutsch' },
 ]

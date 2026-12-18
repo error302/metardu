@@ -9,7 +9,7 @@
 
 ## Executive Summary
 
-METARDU is an **ambitious, large-scale surveying platform** (~3,200 files, 60+ tools, 14 languages, 180+ API routes, 110 test files) that is **strong on breadth but has critical correctness and security gaps** that would block professional regulated use in Kenya. The app ships solid implementations of Kenyan-specific features (Cassini-Soldner for legacy deeds, Form No. 4 generation, beacon taxonomy, M-Pesa integration, ArdhiSasa client) but has **10 critical issues** that must be fixed before the app can be considered production-grade for professional surveyors.
+METARDU is an **ambitious, large-scale surveying platform** (~3,200 files, 60+ tools, 4 languages, 180+ API routes, 110 test files) that is **strong on breadth but has critical correctness and security gaps** that would block professional regulated use in Kenya. The app ships solid implementations of Kenyan-specific features (Cassini-Soldner for legacy deeds, Form No. 4 generation, beacon taxonomy, M-Pesa integration, ArdhiSasa client) but has **10 critical issues** that must be fixed before the app can be considered production-grade for professional surveyors.
 
 **Top-line finding:** The codebase has a **split-brain data model** — `prisma/schema.prisma` (304 lines, ~6 models with full accuracy/CRS/provenance metadata) is essentially dead code; the actual database is defined by `src/lib/db/migrations/000_canonical_schema.sql` (972 lines, 40+ tables) which lacks the metadata fields Prisma promises. Every coordinate is stored as if perfectly known, with no CRS, epoch, accuracy, or provenance.
 
@@ -462,7 +462,7 @@ pipeline:
 | M11 | Coverage threshold only collects from `src/lib/engineering/` | `jest.config.js` |
 | M12 | Vitest installed in production deps, unused | `package.json:142` |
 | M13 | No Dependabot config | `.github/dependabot.yml` missing |
-| M14 | i18n mistranslations: Swahili "Miradi"=projection (wrong), French "Estimation"=easting (wrong) | `messages/sw.json`, `messages/fr.json` |
+| M14 | i18n mistranslation: French "Estimation"=easting (fixed); unsupported locales removed, now en/fr/ar/de | `messages/fr.json` |
 | M15 | Error messages mostly "Failed to X" with no remediation | 20+ files |
 | M16 | ARIA coverage uneven (239 hits across 84 files of 200+ components) | `OnboardingTour.tsx` etc. |
 | M17 | WebSocket collaboration uses LWW but docstring claims OT | `realtime/collaborationServer.ts:11` |

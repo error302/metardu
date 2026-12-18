@@ -29,18 +29,8 @@ import { logger } from '@/lib/logger'
 
 const SPEECH_LANG_MAP: Record<string, string> = {
   en: 'en-US',
-  sw: 'sw-KE',   // Swahili — Kenya
   ar: 'ar-SA',   // Arabic — Saudi Arabia
   fr: 'fr-FR',
-  ha: 'ha-NG',   // Hausa — Nigeria
-  pt: 'pt-PT',
-  es: 'es-ES',
-  zh: 'zh-CN',
-  ja: 'ja-JP',
-  ru: 'ru-RU',
-  hi: 'hi-IN',
-  id: 'id-ID',
-  am: 'am-ET',   // Amharic — Ethiopia
   de: 'de-DE',
 };
 

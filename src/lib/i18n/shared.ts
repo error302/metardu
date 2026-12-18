@@ -6,8 +6,7 @@ export const defaultLanguage: Language = 'en'
 // files are currently loaded, so saved preferences resolve before their
 // (lazy) translations arrive.
 const KNOWN_LANGUAGES: ReadonlySet<string> = new Set([
-  'en', 'ar', 'zh', 'hi', 'es', 'fr',
-  'am', 'de', 'ha', 'id', 'ja', 'pt', 'ru', 'sw',
+  'en', 'ar', 'de', 'fr',
 ])
 
 export function isLanguage(value: string | undefined | null): value is Language {

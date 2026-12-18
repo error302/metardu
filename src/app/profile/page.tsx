@@ -16,6 +16,13 @@ interface Profile {
   preferred_language: string
 }
 
+const PROFILE_LANGUAGES = [
+  { code: 'en', name: 'English' },
+  { code: 'fr', name: 'Français' },
+  { code: 'ar', name: 'العربية' },
+  { code: 'de', name: 'Deutsch' },
+]
+
 export default function ProfilePage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -50,8 +57,12 @@ export default function ProfilePage() {
                 .single() as unknown as { data: Profile | null }
 
       if (data) {
+        const preferredLanguage = PROFILE_LANGUAGES.some(l => l.code === data.preferred_language)
+          ? data.preferred_language
+          : 'en'
         setProfile({
           ...(data as Profile),
+          preferred_language: preferredLanguage,
           specializations: (data as Profile).specializations || []
         })
       } else {
@@ -122,18 +133,7 @@ export default function ProfilePage() {
     'United States', 'Other'
   ]
 
-  const languages = [
-    { code: 'en', name: 'English' },
-    { code: 'sw', name: 'Kiswahili' },
-    { code: 'fr', name: 'Français' },
-    { code: 'ar', name: 'العربية' },
-    { code: 'pt', name: 'Português' },
-    { code: 'es', name: 'Español' },
-    { code: 'hi', name: 'हिन्दी' },
-    { code: 'id', name: 'Bahasa Indonesia' },
-    { code: 'am', name: 'አማርኛ' },
-    { code: 'ha', name: 'Hausa' }
-  ]
+  const languages = PROFILE_LANGUAGES
 
   if (loading) {
     return (

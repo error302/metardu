@@ -57,7 +57,9 @@
     "exportCsv": "تصدير CSV",
     "exportJson": "تصدير JSON",
     "online": "متصل",
-    "offline": "غير متصل"
+    "offline": "غير متصل",
+    "reject": "رفض",
+    "restore": "استعادة"
   },
   "dashboard": {
     "title": "لوحة التحكم",

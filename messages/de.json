@@ -57,7 +57,9 @@
     "exportCsv": "CSV exportieren",
     "exportJson": "JSON exportieren",
     "online": "Online",
-    "offline": "Offline"
+    "offline": "Offline",
+    "reject": "Ablehnen",
+    "restore": "Wiederherstellen"
   },
   "dashboard": {
     "title": "Dashboard",

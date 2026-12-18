@@ -110,7 +110,7 @@ import have been verified, and Escape restoration has not been proven in a nativ
 browser. The expanded view inherited a 20-pixel margin from page spacing, and the
 mobile title still said Datum Converter. Follow-up source replaces margin-based
 spacing with flex gap, invalidates prepared exports on camera changes and corrects
-Online Services labels in all 14 locales. Those follow-ups pass 27 imagery tests
+Online Services labels in all four supported locales (en, fr, ar, de). Those follow-ups pass 27 imagery tests
 but are not yet in the browser-tested image. Independent archive/projection/affine/
 hash checks and the follow-up package are still required. No customer deployment,
 data or migration history has changed. See `test-results/imagery-viewer/` for the
