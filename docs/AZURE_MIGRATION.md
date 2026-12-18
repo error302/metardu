@@ -1,6 +1,6 @@
 # METARDU → Azure migration runbook
 
-Status: **prepared, not executed**. The laptop remains production until cutover.
+Status: **executed on 2026-12-18**. The Azure VM is production; the laptop stack is local/rollback-only pending cleanup.
 
 ## Target architecture (chosen: one VM)
 
@@ -211,6 +211,22 @@ depends on the Azure copy.
   stack and remove the staged `/opt/metardu/release` payload (dump, `.env`
   copy, `images.tar.gz`); move secrets to Key Vault; recharge/pay-as-you-go
   after the student credit (~2.2 months at ~$46/mo).
+
+### CI/CD public-health verification — 2026-12-18
+
+- `.github/workflows/deploy.yml` builds immutable GHCR images on GitHub-hosted
+  runners and deploys them on the VM's self-hosted runner. The deployed
+  containers report release `02c57820a86cae5fd1441074c231909fe7c575df`.
+- Cloudflare Bot Fight Mode challenged the VM's own automated requests to the
+  public health endpoint (`cf-mitigated: challenge`) even though the containers
+  were healthy. A zone-scoped IP Access **allow** rule now covers only the
+  owned static VM IPv4 `20.164.40.153` (rule
+  `8486d5999638432c804bdd5ca8f4b380`). Bot Fight Mode remains enabled for all
+  other traffic; DNS, HTTPS and tunnel configuration were not changed.
+- After that exception, the VM received HTTP 200 for both
+  `https://metardu.space/api/public/health` and `https://metardu.space/`.
+  Review/remove the exception if the VM's static IP changes; do not replace it
+  with a blanket Bot Fight Mode disable.
 
 ## Secrets
 
