@@ -1,4 +1,6 @@
-export type EventType = 
+import type { WorkflowEventName } from './workflowFunnel'
+
+export type EventType =
   | 'page_view'
   | 'tool_used'
   | 'project_created'
@@ -13,6 +15,7 @@ export type EventType =
   | 'traverse_compute'
   | 'deed_generate'
   | 'deed_download'
+  | WorkflowEventName
 
 export async function trackEvent(
   event: EventType,
@@ -57,8 +60,8 @@ export function trackToolUsed(tool: string) {
   return trackEvent('tool_used', { tool })
 }
 
-export function trackProjectCreated(projectType: string) {
-  return trackEvent('project_created', { projectType })
+export function trackProjectCreated(projectType: string, projectId?: string) {
+  return trackEvent('project_created', { projectType, ...(projectId ? { projectId } : {}) })
 }
 
 export function trackTraverseRun(closed: boolean, stations: number) {
@@ -92,4 +95,24 @@ export function trackDeedGenerate(scale: number) {
 }
 export function trackDeedDownload() {
   return trackEvent('deed_download', {})
+}
+
+// Workflow completion funnel helpers (2026-12-18-tool-registry-measurement):
+// success-only outcomes emitted after each step is confirmed. Each helper
+// forwards exactly the properties the spec allows for its event and relies on
+// the unchanged production/authenticated trackEvent() transport.
+export function trackPointImportCompleted(input: { projectId: string; format: string; rows: number }) {
+  return trackEvent('point_import_completed', input)
+}
+export function trackComputationCompleted(input: { tool: 'traverse'; method: string; stations: number }) {
+  return trackEvent('computation_completed', input)
+}
+export function trackExportSucceeded(input: { projectId: string; format: string; mode: 'final' | 'draft' }) {
+  return trackEvent('export_succeeded', input)
+}
+export function trackClientPackagePrepared(projectId: string) {
+  return trackEvent('client_package_prepared', { projectId })
+}
+export function trackClientPackageEmailSent(projectId: string) {
+  return trackEvent('client_package_email_sent', { projectId })
 }
