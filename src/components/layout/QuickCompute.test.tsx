@@ -23,7 +23,11 @@ test('the launcher keeps its accessible name and expanded state while opening th
   expect(launcher).toHaveAttribute('aria-expanded', 'true')
   expect(screen.getByRole('dialog', { name: 'Quick Compute' })).toBeInTheDocument()
 
-  fireEvent.click(screen.getByRole('button', { name: 'Close Quick Compute panel' }))
+  const close = screen.getByRole('button', { name: 'Close Quick Compute panel' })
+  expect(close).toHaveFocus()
+
+  fireEvent.click(close)
 
   expect(launcher).toHaveAttribute('aria-expanded', 'false')
+  expect(launcher).toHaveFocus()
 })

@@ -17,16 +17,13 @@ const TOOLS = getQuickComputeGroups().map(group => ({
 
 export function QuickCompute() {
   const [open, setOpen] = useState(false)
-  // MagneticButton is not a forwardRef component, so the launcher ref anchors
-  // the immediate wrapper and the native button is resolved from it. Focus
-  // return behaves exactly as when the ref sat on the button itself.
-  const fabRef = useRef<HTMLSpanElement>(null)
+  const fabRef = useRef<HTMLButtonElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
 
   // Escape closes; focus moves into the panel and returns to the trigger.
   useEffect(() => {
     if (!open) return
-    const trigger = fabRef.current?.querySelector<HTMLButtonElement>('button') ?? null
+    const trigger = fabRef.current
     closeRef.current?.focus()
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setOpen(false)
@@ -41,25 +38,24 @@ export function QuickCompute() {
   return (
     <>
       {/* ── FAB Button ────────────────────────────────────────── */}
-      <span ref={fabRef} className="contents">
-        <MagneticButton
-          onClick={() => setOpen(true)}
-          aria-label="Quick Compute tools"
-          aria-expanded={open}
-          aria-haspopup="dialog"
-          className="fixed right-4 z-[51] flex items-center gap-2.5
-                     bg-gradient-to-r from-[#FFB84D] to-[#D17B47] text-white
-                     px-5 py-3 rounded-2xl font-semibold text-sm
-                     shadow-[0_0_20px_rgba(209, 123, 71,0.3)]
-                     hover:shadow-[0_0_30px_rgba(209, 123, 71,0.45)]
-                     transition-all duration-300 hover:scale-[1.02]
-                     active:scale-[1.02]
-                     bottom-[calc(env(safe-area-inset-bottom,0px)+5.75rem)] md:bottom-6"
-        >
-          <BoltIcon className="w-4 h-4" active />
-          <span className="hidden sm:inline">Quick Compute</span>
-        </MagneticButton>
-      </span>
+      <MagneticButton
+        ref={fabRef}
+        onClick={() => setOpen(true)}
+        aria-label="Quick Compute tools"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        className="fixed right-4 z-[51] flex items-center gap-2.5
+                   bg-gradient-to-r from-[#FFB84D] to-[#D17B47] text-white
+                   px-5 py-3 rounded-2xl font-semibold text-sm
+                   shadow-[0_0_20px_rgba(209, 123, 71,0.3)]
+                   hover:shadow-[0_0_30px_rgba(209, 123, 71,0.45)]
+                   transition-all duration-300 hover:scale-[1.02]
+                   active:scale-[1.02]
+                   bottom-[calc(env(safe-area-inset-bottom,0px)+5.75rem)] md:bottom-6"
+      >
+        <BoltIcon className="w-4 h-4" active />
+        <span className="hidden sm:inline">Quick Compute</span>
+      </MagneticButton>
 
       {/* ── Slide-in Panel ────────────────────────────────────── */}
       <div

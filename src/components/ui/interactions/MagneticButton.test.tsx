@@ -4,6 +4,7 @@
  * nothing for coarse pointers or reduced motion, and removes its media
  * listeners on unmount.
  */
+import { createRef } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { MagneticButton, MAX_MAGNETIC_OFFSET_PX } from './MagneticButton'
 
@@ -112,6 +113,15 @@ describe('MagneticButton', () => {
     expect(button).toBeDisabled()
     fireEvent.click(button)
     expect(onClick).toHaveBeenCalledTimes(1)
+  })
+
+  it('forwards an attached ref to the native button', () => {
+    const ref = createRef<HTMLButtonElement>()
+    render(<MagneticButton ref={ref}>Launch</MagneticButton>)
+
+    const button = screen.getByRole('button', { name: 'Launch' })
+    expect(ref.current).toBe(button)
+    expect(ref.current?.tagName).toBe('BUTTON')
   })
 
   it('pulls toward the pointer, caps the offset at 8 px and clears on leave', () => {
