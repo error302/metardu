@@ -1,8 +1,10 @@
 'use client';
 
+import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { useState, useRef, useEffect, useCallback } from 'react'
 import ProjectWorkflowBadge from '@/components/shared/ProjectWorkflowBadge'
+import { VelocityTilt } from '@/components/ui/interactions/VelocityTilt'
 
 /* ── Delete Confirmation Modal ──────────────────────────────────────────── */
 function DeleteConfirmModal({
@@ -30,12 +32,12 @@ function DeleteConfirmModal({
     return () => document.removeEventListener('keydown', handleEsc)
   }, [onCancel])
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-sm px-4 animate-in fade-in duration-200"
       onClick={(e) => { if (e.target === e.currentTarget) onCancel() }}
     >
-      <div ref={modalRef}
-        className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl w-full max-w-md shadow-2xl overflow-hidden"
+      <div role="dialog" aria-modal="true" aria-label={`Delete ${projectName}`} ref={modalRef}
+        className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-2xl w-full max-w-md shadow-2xl max-h-[90dvh] overflow-y-auto"
         onClick={e => e.stopPropagation()}
       >
         {/* Header with warning */}
@@ -131,12 +133,14 @@ function DeleteConfirmModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>, document.body
   )
 }
 
 /* ── ProjectCard ─────────────────────────────────────────────────────────── */
 export interface ProjectCardProject {
+  user_id?:string
+  status?: string | null
   id: string
   name: string | null
   location?: string | null
@@ -151,8 +155,27 @@ export interface ProjectCardProject {
   _parcelCount?: number
 }
 
-export default function ProjectCard({ project, openLabel }: { project: ProjectCardProject; openLabel: string }) {
+export default function ProjectCard({ project, openLabel, allowArchive=false,canDelete=true }: { canDelete?:boolean; allowArchive?:boolean; project: ProjectCardProject; openLabel: string }) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [moving,setMoving] = useState(false)
+  const [moveError,setMoveError] = useState('')
+  const archived = project.status === 'archived'
+  async function moveProject(){
+    if(moving) return
+    setMoving(true)
+    setMoveError('')
+    try {
+      const response=await fetch('/api/project/'+encodeURIComponent(project.id),{
+        method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:archived?'restore':'archive'}),
+      })
+      const result=await response.json() as {success?:boolean;status?:string}
+      if(!response.ok || !result.success || result.status!==(archived?'active':'archived')) throw Error()
+      window.location.assign(archived?'/projects':'/projects?view=archive')
+    } catch {
+      setMoveError('Project status could not be confirmed. Refresh the register before retrying.')
+      setMoving(false)
+    }
+  }
   const [showDeleteModal, setShowDeleteModal] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState('')
@@ -204,9 +227,10 @@ export default function ProjectCard({ project, openLabel }: { project: ProjectCa
     setDeleteError('')
     try {
       const res = await fetch(`/api/project/${project.id}`, { method: 'DELETE' })
-      const data = (await res.json()) as { error?: string }
-      if (!res.ok) {
-        setDeleteError(data.error || 'Failed to delete project')
+      if (!res.ok || res.redirected) {
+        const data = await res.json().catch(() => ({})) as { error?: unknown } | null
+
+        setDeleteError(typeof data?.error === 'string' ? data.error : 'Deletion could not be confirmed. Refresh Projects and check your sign-in.')
         setIsDeleting(false)
       } else {
         setShowDeleteModal(false)
@@ -230,7 +254,8 @@ export default function ProjectCard({ project, openLabel }: { project: ProjectCa
 
   return (
     <>
-      <article className="group block h-full card p-6 transition-premium relative hover:border-[var(--border-hover)] hover:bg-[var(--bg-tertiary)]">
+      <VelocityTilt className="h-full">
+        <article className="group block h-full card p-6 transition-premium relative hover:border-[var(--border-hover)] hover:bg-[var(--bg-tertiary)]">
         <div className="flex items-start justify-between gap-3 mb-3">
           <h3 className="font-semibold text-[var(--text-primary)] group-hover:text-[var(--accent)] transition-colors leading-snug flex-1 truncate">
             <Link href={`/project/${project.id}`} prefetch={false} className="rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]">
@@ -268,6 +293,12 @@ export default function ProjectCard({ project, openLabel }: { project: ProjectCa
           Created: {createdLabel}
         </div>
 
+        {allowArchive && (archived || project.status==='active') && <div>
+          <button type="button" disabled={moving} className="min-h-11 text-sm underline" onClick={moveProject}>
+            {moving?'Saving…':archived?'Restore project':'Archive project'}
+          </button>
+          {moveError && <p role="alert">{moveError}</p>}
+        </div>}
         <div className="pt-3 border-t border-[var(--border-color)] flex items-center justify-between">
           <Link
             href={`/project/${project.id}`}
@@ -278,7 +309,7 @@ export default function ProjectCard({ project, openLabel }: { project: ProjectCa
           </Link>
 
           <div className="flex items-center gap-2 relative" ref={menuRef}>
-            <button
+            {canDelete && <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation()
@@ -286,14 +317,14 @@ export default function ProjectCard({ project, openLabel }: { project: ProjectCa
                 setMenuOpen(false)
                 setShowDeleteModal(true)
               }}
-              className="delete-trigger w-9 h-9 flex items-center justify-center rounded hover:bg-red-500/10 text-[var(--text-muted)] hover:text-red-400 transition-colors"
+              className="delete-trigger min-w-11 min-h-11 flex items-center justify-center rounded hover:bg-red-500/10 text-[var(--text-muted)] hover:text-red-400 transition-colors"
               title="Delete project"
               aria-label="Delete project"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={1.8}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
               </svg>
-            </button>
+            </button>}
             <Link
               href={`/project/${project.id}/generate-plan`}
               prefetch={false}
@@ -357,7 +388,7 @@ export default function ProjectCard({ project, openLabel }: { project: ProjectCa
                   Profiles
                 </Link>
                 <div className="border-t border-[var(--border-color)] my-1"></div>
-                <button
+                {canDelete && <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation()
@@ -370,12 +401,13 @@ export default function ProjectCard({ project, openLabel }: { project: ProjectCa
                     <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                   </svg>
                   Delete Project
-                </button>
+                </button>}
               </div>
             )}
           </div>
         </div>
       </article>
+      </VelocityTilt>
 
       {/* Delete Confirmation Modal */}
       {showDeleteModal && (

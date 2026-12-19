@@ -8,7 +8,7 @@
 // @/lib/analytics/workflowFunnel so the card and the endpoint cannot drift.
 
 import { useEffect, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { SkeletonHandoff } from '@/components/ui/interactions/SkeletonHandoff'
 import {
   WORKFLOW_FUNNEL_PERIODS,
   WORKFLOW_FUNNEL_STEPS,
@@ -101,40 +101,44 @@ export default function WorkflowFunnelCard({ period }: { period: string }) {
     <section className="bg-[var(--bg-card)] rounded-xl border border-[var(--border-color)] p-6 mb-8">
       <h2 className="text-lg font-semibold mb-4 text-[var(--text-primary)]">Workflow Completions</h2>
 
-      {state.phase === 'loading' && (
-        <p role="status" className="flex items-center gap-2 text-sm text-[var(--text-muted)]">
-          <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-          Loading workflow completions
-        </p>
-      )}
+      {/* Loading keeps role="status" semantics: SkeletonHandoff announces its
+          label once and reserves the final readout height, so the counts,
+          zero, and unavailable messages hand off without layout shift. */}
+      <div role={state.phase === 'loading' ? 'status' : undefined}>
+        <SkeletonHandoff
+          loading={state.phase === 'loading'}
+          label="Loading workflow completions"
+          rows={3}
+        >
+          {state.phase === 'unavailable' && (
+            <p role="alert" className="text-sm text-[var(--text-muted)]">
+              Workflow completions are unavailable right now.
+            </p>
+          )}
 
-      {state.phase === 'unavailable' && (
-        <p role="alert" className="text-sm text-[var(--text-muted)]">
-          Workflow completions are unavailable right now.
-        </p>
-      )}
+          {state.phase === 'ready' && !allZero && (
+            <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3">
+              {state.data.steps.map(step => (
+                <div
+                  key={step.event}
+                  className="flex items-baseline justify-between gap-3 border-b border-[var(--border-color)] pb-2"
+                >
+                  <dt className="text-sm text-[var(--text-secondary)]">{step.label}</dt>
+                  <dd className="text-lg font-semibold text-[var(--text-primary)] tabular-nums">
+                    {step.count.toLocaleString()}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
 
-      {state.phase === 'ready' && !allZero && (
-        <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3">
-          {state.data.steps.map(step => (
-            <div
-              key={step.event}
-              className="flex items-baseline justify-between gap-3 border-b border-[var(--border-color)] pb-2"
-            >
-              <dt className="text-sm text-[var(--text-secondary)]">{step.label}</dt>
-              <dd className="text-lg font-semibold text-[var(--text-primary)] tabular-nums">
-                {step.count.toLocaleString()}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      )}
-
-      {state.phase === 'ready' && allZero && (
-        <p className="text-sm text-[var(--text-muted)]">
-          No completed workflow steps in this period.
-        </p>
-      )}
+          {state.phase === 'ready' && allZero && (
+            <p className="text-sm text-[var(--text-muted)]">
+              No completed workflow steps in this period.
+            </p>
+          )}
+        </SkeletonHandoff>
+      </div>
 
       <p className="text-xs text-[var(--text-muted)] mt-4">
         Completion events, not unique projects or conversion rates.
