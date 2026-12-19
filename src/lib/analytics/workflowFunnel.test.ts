@@ -41,7 +41,9 @@ test('workflow helpers forward exact payloads through trackEvent', async () => {
   // production build gate plus an authenticated session cookie.
   document.cookie = 'next-auth.session-token=contract-test'
   const previousEnv = process.env.NODE_ENV
-  process.env.NODE_ENV = 'production'
+  // Same Object.assign pattern as src/lib/security/__tests__/csp.test.ts:
+  // process.env.NODE_ENV is typed read-only, so direct assignment fails typecheck.
+  Object.assign(process.env, { NODE_ENV: 'production' })
   try {
     await trackProjectCreated('small', 'synthetic-project')
     await trackProjectCreated('small')
@@ -68,7 +70,7 @@ test('workflow helpers forward exact payloads through trackEvent', async () => {
     expect(payloads[5].properties).toEqual({ projectId: 'p1' })
     expect(payloads[6].properties).toEqual({ projectId: 'p1' })
   } finally {
-    process.env.NODE_ENV = previousEnv
+    Object.assign(process.env, { NODE_ENV: previousEnv })
     global.fetch = originalFetch
   }
 })
