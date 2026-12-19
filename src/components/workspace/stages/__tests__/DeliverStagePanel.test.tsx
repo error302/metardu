@@ -1,12 +1,20 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import DeliverStagePanel from '../DeliverStagePanel'
+import { trackClientPackageEmailSent, trackClientPackagePrepared, trackExportSucceeded } from '@/lib/analytics/events'
 
 jest.mock('@/components/workspace/FormC22Generator', () => ({ __esModule: true, default: () => null }))
+jest.mock('@/lib/analytics/events', () => ({ trackExportSucceeded: jest.fn(), trackClientPackagePrepared: jest.fn(), trackClientPackageEmailSent: jest.fn() }))
 const originalFetch = global.fetch
 const mockFetch = jest.fn<Promise<Response>, Parameters<typeof fetch>>()
 const document = { id: 'd1', project_id: 'p1', document_type: 'deed_plan', title: 'Synthetic retained plan', source_revision: 'source-r4', current_revision: 2, status: 'APPROVED' }
 const response = (body: unknown) => ({ ok: true, json: async () => body }) as Response
-beforeEach(() => { mockFetch.mockReset(); global.fetch = mockFetch })
+beforeEach(() => {
+  mockFetch.mockReset()
+  jest.mocked(trackExportSucceeded).mockClear()
+  jest.mocked(trackClientPackagePrepared).mockClear()
+  jest.mocked(trackClientPackageEmailSent).mockClear()
+  global.fetch = mockFetch
+})
 afterEach(() => { global.fetch = originalFetch })
 
 test('does not claim an empty register or known approval before the first read completes', () => {
@@ -76,6 +84,12 @@ test('a prepared client package is shared by email and WhatsApp with its 7-day h
   const emailCall = mockFetch.mock.calls.find(([input]) => String(input).endsWith('/client-package/email'))
   expect(emailCall).toBeDefined()
   expect(JSON.parse(String(emailCall?.[1]?.body))).toEqual({ recipient: 'client@example.test', token: 'abc.def' })
+  // Workflow measurement: prepared is measured once the signed link validates;
+  // email-sent is measured once the mail endpoint accepts the send.
+  expect(trackClientPackagePrepared).toHaveBeenCalledTimes(1)
+  expect(trackClientPackagePrepared).toHaveBeenCalledWith('p1')
+  expect(trackClientPackageEmailSent).toHaveBeenCalledTimes(1)
+  expect(trackClientPackageEmailSent).toHaveBeenCalledWith('p1')
 })
 
 test('a QA-blocked package is refused with its blockers instead of a silent link', async () => {
@@ -90,6 +104,8 @@ test('a QA-blocked package is refused with its blockers instead of a silent link
   fireEvent.click(screen.getByRole('button', { name: /Prepare client package/ }))
   expect(await screen.findByRole('alert')).toHaveTextContent(/QA blockers are resolved\. Blockers: Traverse does not close\./)
   expect(screen.queryByText(/Share on WhatsApp/)).not.toBeInTheDocument()
+  // A refused package was never prepared, so it is not measured as one.
+  expect(trackClientPackagePrepared).not.toHaveBeenCalled()
 })
 
 test('an email send that the mail service refuses keeps the link usable instead of losing it', async () => {
@@ -102,6 +118,8 @@ test('an email send that the mail service refuses keeps the link usable instead 
   fireEvent.click(screen.getByRole('button', { name: 'Send by email' }))
   expect(await screen.findByRole('alert')).toHaveTextContent(/link itself is still valid/)
   expect(screen.getByRole('link', { name: 'Share on WhatsApp' })).toBeInTheDocument()
+  // A refused email was never sent, so the handover is not measured as sent.
+  expect(trackClientPackageEmailSent).not.toHaveBeenCalled()
 })
 
 // ─── SW-006: a blocked export explains itself and keeps a draft available ───
@@ -142,6 +160,8 @@ test('a blocked export names the blockers instead of failing silently', async ()
   expect(alert).toHaveTextContent('The current quality evidence could not be established.')
   expect(alert).toHaveTextContent('No review decision is recorded against the current evidence.')
   expect(mockFetch.mock.calls.some(([url]) => String(url).includes('format=dxf') && !String(url).includes('draft=1'))).toBe(true)
+  // A blocked export never became a download, so it is not measured as issued.
+  expect(trackExportSucceeded).not.toHaveBeenCalled()
 })
 
 test('a blocked export still offers a watermarked draft working copy', async () => {
@@ -158,9 +178,25 @@ test('a blocked export still offers a watermarked draft working copy', async () 
 
   await waitFor(() => {
     expect(mockFetch.mock.calls.some(([url]) => String(url).includes('format=dxf&draft=1'))).toBe(true)
+    // A delivered draft working copy is measured with its draft mode.
+    expect(trackExportSucceeded).toHaveBeenCalledWith({ projectId: 'p1', format: 'dxf', mode: 'draft' })
   })
   // A draft is a working copy: it is never entered in the document register.
   expect(mockFetch.mock.calls.some(([url]) => String(url).includes('/deliverables'))).toBe(true)
+})
+
+test('a successful final export is measured with its format and mode once it becomes a download', async () => {
+  mockFetch
+    .mockResolvedValueOnce(response({ data: { deliverables: [] } }))
+    .mockResolvedValueOnce(new Response('DXF CONTENT', { status: 200 }))
+    .mockResolvedValueOnce(response({ data: { deliverables: [] } }))
+  render(<DeliverStagePanel projectId="p1" projectName="Synthetic survey" />)
+  await act(async () => {})
+
+  fireEvent.click(screen.getByRole('button', { name: /AutoCAD DXF/ }))
+  await waitFor(() => {
+    expect(trackExportSucceeded).toHaveBeenCalledWith({ projectId: 'p1', format: 'dxf', mode: 'final' })
+  })
 })
 
 test('a blocked coordinate schedule offers no draft it cannot watermark', async () => {

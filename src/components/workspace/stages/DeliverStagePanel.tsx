@@ -13,6 +13,7 @@ import { z } from 'zod'
 import { Package, FileText, Download, FileCode, Layers, ExternalLink, Printer, History, TriangleAlert } from 'lucide-react'
 import Link from 'next/link'
 import FormC22Generator from '@/components/workspace/FormC22Generator'
+import { trackClientPackageEmailSent, trackClientPackagePrepared, trackExportSucceeded } from '@/lib/analytics/events'
 
 type ExportFormat = 'dxf' | 'geojson' | 'csv' | 'landxml'
 
@@ -129,6 +130,9 @@ export default function DeliverStagePanel({ projectId, projectName }: Props) {
       a.click()
       a.remove()
       window.URL.revokeObjectURL(url)
+      // Measure the issued export — success-only, emitted once the response has
+      // become a download, with its format and mode (workflow measurement 2026-12-18).
+      trackExportSucceeded({ projectId, format, mode })
       if (mode === 'final') {
         // The server registered this revision; show what is now on record.
         await fetchRegister()
@@ -408,6 +412,10 @@ function ClientPackageCard({ projectId, projectName }: { projectId: string; proj
       }
       const parsed = clientPackageResponseSchema.parse(body)
       setIssue(parsed.data)
+      // Measure the prepared handover — success-only, emitted only after a
+      // signed download link was received and validated (workflow measurement
+      // 2026-12-18).
+      trackClientPackagePrepared(projectId)
     } catch (err: unknown) {
       setMessage({ tone: 'error', text: err instanceof Error ? err.message : 'The client package could not be prepared.' })
     } finally {
@@ -432,6 +440,9 @@ function ClientPackageCard({ projectId, projectName }: { projectId: string; proj
           ? body.error
           : 'The email could not be sent.')
       }
+      // Measure the delivered handover — success-only, emitted only after the
+      // mail endpoint accepted the request (workflow measurement 2026-12-18).
+      trackClientPackageEmailSent(projectId)
       setMessage({ tone: 'info', text: `Sent to ${recipient.trim()}. The link expires on ${issue.expiresAt.slice(0, 10)}.` })
       setRecipient('')
     } catch (err: unknown) {
