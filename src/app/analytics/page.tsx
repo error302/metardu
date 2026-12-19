@@ -9,6 +9,7 @@ import {
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
 import { Loader2 } from 'lucide-react'
 import { logger } from '@/lib/logger'
+import WorkflowFunnelCard from '@/components/analytics/WorkflowFunnelCard'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -348,6 +349,9 @@ export default function AnalyticsPage() {
             )}
           </div>
         </div>
+
+        {/* Workflow completion funnel */}
+        <WorkflowFunnelCard period={period} />
 
         {/* Storage, API, and Team info */}
         {/* AUDIT FIX (2026-07-03): Storage/API widgets were fabricated.
