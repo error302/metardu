@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { HoldToConfirm } from '@/components/ui/interactions/HoldToConfirm'
 
 export function GrantRevokeButton({ grantId }: { grantId: string }) {
   const router = useRouter()
@@ -27,9 +28,9 @@ export function GrantRevokeButton({ grantId }: { grantId: string }) {
 
   return (
     <div className="flex flex-col items-end gap-2">
-      <button type="button" onClick={() => void revoke()} disabled={busy} className="rounded border border-[var(--border-color)] px-4 py-2 disabled:opacity-50">
+      <HoldToConfirm onConfirm={() => void revoke()} disabled={busy}>
         {busy ? 'Revoking…' : 'Revoke access'}
-      </button>
+      </HoldToConfirm>
       {error && <p role="status" className="max-w-64 text-right text-xs text-amber-300">{error}</p>}
     </div>
   )
