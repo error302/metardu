@@ -4,6 +4,7 @@ import { db } from '@/lib/db'
 import { getAuthUser } from '@/lib/auth/session'
 
 jest.mock('next/navigation', () => ({ redirect: (path: string) => { throw new Error(`REDIRECT:${path}`) } }))
+jest.mock('next-auth/react', () => ({ useSession: () => ({ data: null, status: 'unauthenticated' }) }))
 jest.mock('@/lib/auth/session', () => ({ getAuthUser: jest.fn() }))
 jest.mock('@/lib/db', () => ({ db: { query: jest.fn() } }))
 jest.mock('@/lib/auth/requestContext', () => ({ setAuthenticatedDatabaseContext: jest.fn() }))
