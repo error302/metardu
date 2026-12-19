@@ -9,6 +9,7 @@ import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbP
 import { Clock, FileCog, Lock, Search, Star, X } from 'lucide-react'
 import { GlideCard } from '@/components/ui/interactions/GlideCard'
 import { LiquidHeart } from '@/components/ui/interactions/LiquidHeart'
+import { SquashToggle } from '@/components/ui/interactions/SquashToggle'
 import {
   getCatalogTools,
   getToolByHref,
@@ -22,6 +23,15 @@ const SECTION_ORDER = TOOL_SECTION_ORDER
 
 const STORAGE_KEY = 'metardu-recent-tools'
 const MAX_RECENT = 6
+
+/** Pill styling shared by every catalog filter chip. */
+function filterChipClass(isActive: boolean): string {
+  return `px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
+    isActive
+      ? 'bg-[var(--accent)] text-black'
+      : 'bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-white hover:border-[color-mix(in_srgb,var(--accent)_30%,transparent)]'
+  }`
+}
 
 function getRecentTools(): string[] {
   try {
@@ -175,28 +185,22 @@ export default function ToolsPage() {
 
       {/* ── CATEGORY FILTER TABS ── */}
       <div className="flex gap-2 mb-4 overflow-x-auto pb-2 scrollbar-none">
-        <button
-          onClick={() => setActiveSection('all')}
-          className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
-            activeSection === 'all'
-              ? 'bg-[var(--accent)] text-black'
-              : 'bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-white hover:border-[color-mix(in_srgb,var(--accent)_30%,transparent)]'
-          }`}
+        <SquashToggle
+          pressed={activeSection === 'all'}
+          onPressedChange={() => setActiveSection('all')}
+          className={filterChipClass(activeSection === 'all')}
         >
           All Tools
-        </button>
+        </SquashToggle>
         {SECTION_ORDER.map(s => (
-          <button
+          <SquashToggle
             key={s}
-            onClick={() => setActiveSection(s)}
-            className={`px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
-              activeSection === s
-                ? 'bg-[var(--accent)] text-black'
-                : 'bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-white hover:border-[color-mix(in_srgb,var(--accent)_30%,transparent)]'
-            }`}
+            pressed={activeSection === s}
+            onPressedChange={() => setActiveSection(s)}
+            className={filterChipClass(activeSection === s)}
           >
             {s}
-          </button>
+          </SquashToggle>
         ))}
       </div>
 

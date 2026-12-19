@@ -10,3 +10,20 @@ test('Quick Compute exposes each canonical href once and preserves gates', () =>
   expect(hrefs).not.toContain('/tools/gnss-baseline')
   expect(TOOL_GATES['/tools/civil-export'].feature).toBe('dxf_export')
 })
+
+test('the launcher keeps its accessible name and expanded state while opening the panel', () => {
+  render(<QuickCompute />)
+
+  const launcher = screen.getByRole('button', { name: 'Quick Compute tools' })
+  expect(launcher).toHaveAttribute('aria-haspopup', 'dialog')
+  expect(launcher).toHaveAttribute('aria-expanded', 'false')
+
+  fireEvent.click(launcher)
+
+  expect(launcher).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.getByRole('dialog', { name: 'Quick Compute' })).toBeInTheDocument()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Close Quick Compute panel' }))
+
+  expect(launcher).toHaveAttribute('aria-expanded', 'false')
+})

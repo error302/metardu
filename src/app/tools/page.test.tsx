@@ -47,3 +47,19 @@ test('the favorite heart toggles favorites without navigating', () => {
   expect(trackToolUsedMock).not.toHaveBeenCalled()
   expect(localStorage.getItem('metardu-recent-tools')).toBeNull()
 })
+
+test('a category chip filters the catalog and exposes aria-pressed', () => {
+  render(<ToolsPage />)
+
+  const allChip = screen.getByRole('button', { name: 'All Tools' })
+  const levelingChip = screen.getByRole('button', { name: 'Leveling' })
+  expect(allChip).toHaveAttribute('aria-pressed', 'true')
+  expect(levelingChip).toHaveAttribute('aria-pressed', 'false')
+
+  fireEvent.click(levelingChip)
+
+  expect(levelingChip).toHaveAttribute('aria-pressed', 'true')
+  expect(allChip).toHaveAttribute('aria-pressed', 'false')
+  expect(screen.getByText('Level Book')).toBeInTheDocument()
+  expect(document.querySelector('a[href="/tools/gnss"]')).toBeNull()
+})
