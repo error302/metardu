@@ -10,6 +10,7 @@ import { MAX_POINT_IMPORT_BYTES, MAX_POINT_IMPORT_ROWS, preparePointImport, type
 import { validatePointImportReceipt } from '@/lib/import/pointImportClient'
 import { initialPointImportSubmission, pointImportSubmissionReducer } from '@/lib/import/pointImportSubmission'
 import { resolveDeclaredStageReference } from '@/lib/workspaces/stageReference'
+import { trackPointImportCompleted } from '@/lib/analytics/events'
 import { CrsPicker } from '@/components/spatial/CrsPicker'
 
 interface Project { id:string; name:string }
@@ -155,6 +156,10 @@ export default function ImportPage() {
       }
       const parsedBody = z.object({ data: z.unknown().optional() }).safeParse(body)
       const saved = validatePointImportReceipt(parsedBody.success ? parsedBody.data.data : undefined, capture.body)
+      // Measure the confirmed activation step — success-only, after the
+      // receipt validates and before the confirmed dispatch (workflow
+      // measurement 2026-12-18).
+      trackPointImportCompleted({ projectId: capture.projectId, format: parsed?.format ?? format, rows: saved.imported })
       dispatchSubmission({ type: 'confirmed', receipt: saved })
       void readContext(capture.projectId).then(setContext).catch(() => setContextError('Saved successfully; recent capture history could not refresh. Reload before downloading.'))
     } catch (error) {

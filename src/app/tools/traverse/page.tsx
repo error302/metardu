@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { useSearchParams } from 'next/navigation'
 import { bowditchAdjustment, transitAdjustment } from '@/lib/engine/traverse'
-import { trackEvent } from '@/lib/analytics/events'
+import { trackEvent, trackComputationCompleted } from '@/lib/analytics/events'
 import SolutionStepsRenderer from '@/components/SolutionStepsRenderer'
 import type { SolutionStep } from '@/lib/engine/solution/solutionBuilder'
 import { bowditchAdjustmentSolvedFromResult, transitAdjustmentSolvedFromResult } from '@/lib/engine/solution/wrappers/traverse'
@@ -211,6 +211,9 @@ export default function TraverseCalculator() {
       }
       setResult(mappedResult)
       trackEvent('tool_used', { tool: 'traverse', method })
+      // Measure the completed computation — success-only, emitted only after
+      // the adjustment returned a result (workflow measurement 2026-12-18).
+      trackComputationCompleted({ tool: 'traverse', method, stations: legs.length })
 
       try {
         const s = method === 'bowditch'

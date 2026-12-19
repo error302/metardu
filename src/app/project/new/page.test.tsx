@@ -1,9 +1,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import NewProjectPage from './page'
+import { trackProjectCreated } from '@/lib/analytics/events'
 
 let mockDefaultCountry: 'kenya' | 'uae' = 'kenya'
 let mockSession: { user?: { name?: string | null } } | null = null
 jest.mock('next-auth/react', () => ({ useSession: () => ({ data: mockSession }) }))
+jest.mock('@/lib/analytics/events', () => ({ trackProjectCreated: jest.fn() }))
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn() }) }))
 jest.mock('@/lib/country', () => ({
@@ -53,6 +55,7 @@ describe('new project reference choices', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     const options = (fetchMock.mock.calls as unknown as [string, RequestInit][])[0][1]
     expect(JSON.parse(options.body as string)).toMatchObject({ datum: null, utm_zone: null, hemisphere: null })
+    expect(trackProjectCreated).toHaveBeenCalledWith('small', 'synthetic-project')
   })
 })
 

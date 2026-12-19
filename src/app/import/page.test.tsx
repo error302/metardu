@@ -4,11 +4,13 @@ import {TextDecoder,TextEncoder} from 'node:util'
 import {webcrypto} from 'node:crypto'
 import ImportPage from './page'
 import {fromReferenceSystemRow} from '@/lib/spatial/projectReferenceSystem'
+import {trackPointImportCompleted} from '@/lib/analytics/events'
 import type {PointImportRequest} from '@/lib/import/pointImport'
 
 const project='11111111-1111-4111-8111-111111111111'
 const query={select:jest.fn(),eq:jest.fn(),order:jest.fn(),range:jest.fn()}
 jest.mock('@/lib/api-client/client',()=>({createClient:()=>({auth:{getSession:async()=>({data:{session:{user:{id:'owner'}}},error:null})},from:()=>query})}))
+jest.mock('@/lib/analytics/events',()=>({trackPointImportCompleted:jest.fn()}))
 const originalFetch=global.fetch,decoder=Object.getOwnPropertyDescriptor(globalThis,'TextDecoder'),subtle=Object.getOwnPropertyDescriptor(crypto,'subtle')
 const reference=fromReferenceSystemRow({horizontal_crs:'EPSG:32737',horizontal_name:'Synthetic WGS84',datum_name:'WGS84',units:'metres',zone:37,hemisphere:'S',distance_mode:'grid',coordinate_precision:3,vertical_datum:'Synthetic BM',vertical_reference:'local'})
 beforeAll(()=>{
@@ -22,6 +24,7 @@ afterAll(()=>{
 beforeEach(()=>{
   query.select.mockReturnValue(query);query.eq.mockReturnValue(query);query.order.mockReturnValue(query)
   query.range.mockResolvedValue({data:[{id:project,name:'Synthetic road'}],error:null})
+  jest.mocked(trackPointImportCompleted).mockClear()
 })
 afterEach(()=>{global.fetch=originalFetch;jest.restoreAllMocks()})
 const response=(data:unknown,status=200)=>({ok:status>=200&&status<300,status,json:async()=>data}) as Response
@@ -59,6 +62,8 @@ test('ambiguous transport outcomes retain the capture and retry the same request
   expect(await screen.findByText('DATABASE RECEIPT CONFIRMED')).toBeInTheDocument()
   expect(bodies).toHaveLength(2);expect(bodies[1]).toEqual(bodies[0])
   expect(screen.getByText(/2 points already saved/)).toBeInTheDocument()
+  expect(trackPointImportCompleted).toHaveBeenCalledTimes(1)
+  expect(trackPointImportCompleted).toHaveBeenCalledWith({projectId:project,format:'csv',rows:2})
 })
 test('selection changes once per click, unknown heights remain visible, and missing project reference blocks save',async()=>{
   global.fetch=jest.fn(async()=>response({data:{referenceSystem:null,referenceHash:'a'.repeat(64),history:[]}}))
@@ -111,4 +116,5 @@ test('a clear first-attempt rejection returns the reviewed file to editing', asy
   expect(await screen.findByRole('alert')).toHaveTextContent('The project reference changed')
   expect(screen.getByLabelText('Destination project')).toBeEnabled()
   expect(screen.getByRole('button', { name: 'Save 2 selected points' })).toBeEnabled()
+  expect(trackPointImportCompleted).not.toHaveBeenCalled()
 })

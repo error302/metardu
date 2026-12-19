@@ -15,6 +15,7 @@ import { Landmark, Route, Mountain, MapPinned, ChevronDown } from 'lucide-react'
 import { createProjectSchema } from '@/lib/validation/projectCreation'
 import { siteReconnaissanceDrawing } from '@/lib/validation/mapDrawing'
 import { markOnboardingStepComplete } from '@/components/shared/OnboardingChecklist'
+import { trackProjectCreated } from '@/lib/analytics/events'
 
 const recentClientsSchema = z.object({ data: z.array(z.object({ client_name: z.string().nullable().optional() })).max(50) })
 
@@ -163,6 +164,10 @@ export default function NewProjectPage() {
       setContextCountry(selectedCountry)
       // Tick the onboarding checklist — the project now exists.
       markOnboardingStepComplete('create-project')
+
+      // Measure the confirmed activation step — success-only, after a valid
+      // project ID exists (workflow measurement 2026-12-18).
+      trackProjectCreated(projectType, project.id)
 
       // Land in the project workspace, not back on the dashboard.
       if (projectType === 'scheme') {
