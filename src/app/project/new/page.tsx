@@ -156,7 +156,7 @@ export default function NewProjectPage() {
       }
 
       const project = json.data
-      if (!project) {
+      if (!project?.id) {
         setError('Failed to create project — missing response data')
         setLoading(false)
         return

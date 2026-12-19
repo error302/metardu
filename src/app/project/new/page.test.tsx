@@ -24,6 +24,12 @@ jest.mock('@/components/project/BoundarySelectorMap', () => {
 describe('new project reference choices', () => {
   const originalFetch = global.fetch
   afterEach(() => { global.fetch = originalFetch })
+  beforeEach(() => {
+    jest.mocked(trackProjectCreated).mockClear()
+    // jsdom does not implement Element.scrollIntoView; the error banner's
+    // mobile scroll-into-view effect is the only user of it on this page.
+    Element.prototype.scrollIntoView = jest.fn()
+  })
 
   it('does not infer a datum or zone from country', () => {
     render(<NewProjectPage />)
@@ -56,6 +62,16 @@ describe('new project reference choices', () => {
     const options = (fetchMock.mock.calls as unknown as [string, RequestInit][])[0][1]
     expect(JSON.parse(options.body as string)).toMatchObject({ datum: null, utm_zone: null, hemisphere: null })
     expect(trackProjectCreated).toHaveBeenCalledWith('small', 'synthetic-project')
+  })
+
+  it('does not measure activation when a successful response carries no project id', async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: {} }) })
+    render(<NewProjectPage />)
+    fireEvent.change(screen.getByLabelText(/Project Name/), { target: { value: 'Synthetic id-less response' } })
+    fireEvent.click(screen.getByRole('button', { name: /^Create Project$/ }))
+    await screen.findByText('Failed to create project — missing response data')
+    expect(trackProjectCreated).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: /^Create Project$/ })).toBeEnabled()
   })
 })
 
