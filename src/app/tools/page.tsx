@@ -374,23 +374,6 @@ function ToolLink({
           )}
         </div>
 
-        {/* Favorite heart */}
-        <div
-          className={`absolute top-2 left-2 z-10 transition-opacity ${
-            isFav ? 'opacity-100 text-amber-400' : 'opacity-0 group-hover:opacity-60 text-[var(--text-muted)] hover:!opacity-100 hover:text-amber-400'
-          }`}
-          onClick={(event) => {
-            event.preventDefault()
-            event.stopPropagation()
-          }}
-        >
-          <LiquidHeart
-            pressed={isFav}
-            onPressedChange={() => onToggleFav(href)}
-            label={title}
-          />
-        </div>
-
         <div className="mb-3 ml-7 flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-color)] bg-[var(--bg-tertiary)] text-[var(--accent)]">
           <Icon className="h-5 w-5" />
         </div>
@@ -405,6 +388,21 @@ function ToolLink({
           </p>
         )}
       </GlideCard>
+
+      {/* Favorite heart: a sibling of the card link, never a nested control */}
+      <div
+        className={`absolute top-2 left-2 z-10 transition-opacity focus-within:opacity-100 ${
+          isFav
+            ? 'opacity-100 text-amber-400'
+            : 'opacity-0 group-hover:opacity-60 group-focus-within:opacity-60 text-[var(--text-muted)] hover:!opacity-100 hover:text-amber-400'
+        }`}
+      >
+        <LiquidHeart
+          pressed={isFav}
+          onPressedChange={() => onToggleFav(href)}
+          label={title}
+        />
+      </div>
     </div>
   )
 }

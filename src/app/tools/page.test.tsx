@@ -35,7 +35,12 @@ test('the favorite heart toggles favorites without navigating', () => {
   render(<ToolsPage />)
   fireEvent.change(screen.getByLabelText('Search tools'), { target: { value: 'GNSS Baseline' } })
 
-  fireEvent.click(screen.getByRole('button', { name: 'Add GNSS to favorites' }))
+  const link = document.querySelector<HTMLAnchorElement>('a[href="/tools/gnss"]')
+  expect(link).not.toBeNull()
+  const heart = screen.getByRole('button', { name: 'Add GNSS to favorites' })
+  expect(link).not.toContainElement(heart)
+
+  fireEvent.click(heart)
 
   expect(JSON.parse(localStorage.getItem('metardu-fav-tools') ?? '[]')).toEqual(['/tools/gnss'])
   expect(screen.getByRole('button', { name: 'Remove GNSS from favorites' })).toHaveAttribute('aria-pressed', 'true')
