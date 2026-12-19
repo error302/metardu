@@ -12,6 +12,10 @@ import {
   trackProjectCreated,
 } from './events'
 
+// Shape of the trackEvent request body the transport posts to the analytics
+// ingest endpoint; used to un-any the JSON.parse of each recorded call.
+type TrackPayload = { event: string; properties: Record<string, unknown> }
+
 test('workflow steps are ordered, unique, and limited to supported periods', () => {
   expect(WORKFLOW_FUNNEL_STEPS.map(step => step.event)).toEqual([
     'project_created', 'point_import_completed', 'computation_completed',
@@ -22,9 +26,10 @@ test('workflow steps are ordered, unique, and limited to supported periods', () 
 })
 
 test('the preserved trackEvent transport stays production-only', async () => {
-  const fetchMock = jest.fn().mockResolvedValue({ ok: true })
+  const fetchMock = jest.fn<Promise<Response>, Parameters<typeof fetch>>()
+  fetchMock.mockResolvedValue({ ok: true } as Response)
   const originalFetch = global.fetch
-  global.fetch = fetchMock as unknown as typeof fetch
+  global.fetch = fetchMock
   try {
     await trackProjectCreated('small', 'synthetic-project')
     expect(fetchMock).not.toHaveBeenCalled()
@@ -34,9 +39,10 @@ test('the preserved trackEvent transport stays production-only', async () => {
 })
 
 test('workflow helpers forward exact payloads through trackEvent', async () => {
-  const fetchMock = jest.fn().mockResolvedValue({ ok: true })
+  const fetchMock = jest.fn<Promise<Response>, Parameters<typeof fetch>>()
+  fetchMock.mockResolvedValue({ ok: true } as Response)
   const originalFetch = global.fetch
-  global.fetch = fetchMock as unknown as typeof fetch
+  global.fetch = fetchMock
   // Simulate the exact browser conditions the real transport requires: a
   // production build gate plus an authenticated session cookie.
   document.cookie = 'next-auth.session-token=contract-test'
@@ -54,7 +60,9 @@ test('workflow helpers forward exact payloads through trackEvent', async () => {
     await trackClientPackageEmailSent('p1')
 
     expect(fetchMock).toHaveBeenCalledTimes(7)
-    const payloads = fetchMock.mock.calls.map(call => JSON.parse((call[1] as RequestInit).body as string))
+    const payloads = fetchMock.mock.calls.map(call =>
+      JSON.parse((call[1] as RequestInit).body as string) as TrackPayload
+    )
     expect(payloads.map(payload => payload.event)).toEqual([
       'project_created', 'project_created', 'point_import_completed',
       'computation_completed', 'export_succeeded',

@@ -1,7 +1,8 @@
 /** @jest-environment node */
 import { NextRequest } from 'next/server'
-const mockQuery = jest.fn()
-jest.mock('@/lib/db', () => ({ db: { query: (...args: unknown[]) => mockQuery(...args) } }))
+import type { WorkflowFunnelResponse } from '@/lib/analytics/workflowFunnel'
+const mockQuery = jest.fn<Promise<{ rows: Array<{ action: string; count: number }> }>, [sql: string, args: unknown[]]>()
+jest.mock('@/lib/db', () => ({ db: { query: (...args: Parameters<typeof mockQuery>) => mockQuery(...args) } }))
 const mockApiHandler = jest.fn((_options: unknown, handler: (req: NextRequest, ctx: { userId: string }) => Promise<Response>) => async (req: NextRequest) => handler(req, { userId: 'current-user' }))
 jest.mock('@/lib/apiHandler', () => ({ apiHandler: mockApiHandler }))
 import { GET } from './route'
@@ -17,7 +18,7 @@ test('returns ordered zero-filled counts for the current user and period', async
   mockQuery.mockResolvedValue({ rows: [{ action: 'project_created', count: 3 }] })
   const response = await GET(request('7'))
   expect(response.status).toBe(200)
-  const body = await response.json()
+  const body = (await response.json()) as WorkflowFunnelResponse
   expect(body.days).toBe(7)
   expect(body.steps).toHaveLength(6)
   expect(body.steps[0]).toEqual({ event: 'project_created', label: 'Projects created', count: 3 })
