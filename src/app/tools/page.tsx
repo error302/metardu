@@ -7,6 +7,8 @@ import { useSubscription } from '@/lib/subscription/subscriptionContext'
 import { trackToolUsed } from '@/lib/analytics/events'
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb'
 import { Clock, FileCog, Lock, Search, Star, X } from 'lucide-react'
+import { GlideCard } from '@/components/ui/interactions/GlideCard'
+import { LiquidHeart } from '@/components/ui/interactions/LiquidHeart'
 import {
   getCatalogTools,
   getToolByHref,
@@ -347,8 +349,9 @@ function ToolLink({
 
   return (
     <div className="relative group">
-      <Link
+      <GlideCard
         href={isLocked ? '/pricing' : href}
+        linkComponent={Link}
         onClick={handleClick}
         className={`card-interactive p-4 transition-colors block relative rounded-xl border bg-[var(--bg-card)] ${
           isLocked
@@ -371,18 +374,24 @@ function ToolLink({
           )}
         </div>
 
-        {/* Favorite button */}
-        <button
-          onClick={(e) => { e.preventDefault(); e.stopPropagation(); onToggleFav(href) }}
+        {/* Favorite heart */}
+        <div
           className={`absolute top-2 left-2 z-10 transition-opacity ${
             isFav ? 'opacity-100 text-amber-400' : 'opacity-0 group-hover:opacity-60 text-[var(--text-muted)] hover:!opacity-100 hover:text-amber-400'
           }`}
-          title={isFav ? 'Remove from favorites' : 'Add to favorites'}
+          onClick={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+          }}
         >
-          <Star className={`h-3.5 w-3.5 ${isFav ? 'fill-current' : ''}`} />
-        </button>
+          <LiquidHeart
+            pressed={isFav}
+            onPressedChange={() => onToggleFav(href)}
+            label={title}
+          />
+        </div>
 
-        <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-color)] bg-[var(--bg-tertiary)] text-[var(--accent)]">
+        <div className="mb-3 ml-7 flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-color)] bg-[var(--bg-tertiary)] text-[var(--accent)]">
           <Icon className="h-5 w-5" />
         </div>
         <p className={`font-semibold text-sm pr-8 ${isLocked ? 'text-[var(--text-muted)]' : ''}`}>{title}</p>
@@ -395,7 +404,7 @@ function ToolLink({
             Requires {gate.minPlan.charAt(0).toUpperCase() + gate.minPlan.slice(1)} plan — {gate.label}. View plans
           </p>
         )}
-      </Link>
+      </GlideCard>
     </div>
   )
 }
