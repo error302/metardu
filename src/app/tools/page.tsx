@@ -26,7 +26,9 @@ const MAX_RECENT = 6
 
 /** Pill styling shared by every catalog filter chip. */
 function filterChipClass(isActive: boolean): string {
-  return `px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
+  // shrink-0 keeps every label fully inside its pill: the toggle's 44 px
+  // min-width otherwise lets the flex row shrink a chip below its text.
+  return `shrink-0 px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors ${
     isActive
       ? 'bg-[var(--accent)] text-black'
       : 'bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] hover:text-white hover:border-[color-mix(in_srgb,var(--accent)_30%,transparent)]'

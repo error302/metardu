@@ -35,6 +35,7 @@ it('shows configured Google sign-in and preserves the requested workspace destin
   await waitFor(() => expect(mockSignIn).toHaveBeenCalledWith('google', expect.objectContaining({ callbackUrl: '/admin' })))
 })
 it('explains that Google-created accounts have no password yet', async () => {
+  mockProviders = { google: { id: 'google', name: 'Google', type: 'oauth' } }
   render(<LoginPage />)
   expect(await screen.findByText(/Created your account with Google\?/)).toBeInTheDocument()
 })
@@ -42,4 +43,5 @@ it('does not advertise Google when this runtime has no configured provider', asy
   render(<LoginPage />)
   await waitFor(() => expect(screen.getByRole('button', { name: /^Sign In$/ })).toBeInTheDocument())
   expect(screen.queryByRole('button', { name: 'Continue with Google' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/Created your account with Google\?/)).not.toBeInTheDocument()
 })

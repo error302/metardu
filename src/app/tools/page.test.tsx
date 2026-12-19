@@ -63,3 +63,10 @@ test('a category chip filters the catalog and exposes aria-pressed', () => {
   expect(screen.getByText('Level Book')).toBeInTheDocument()
   expect(document.querySelector('a[href="/tools/gnss"]')).toBeNull()
 })
+
+test('every filter chip keeps its label width instead of shrinking in the row', () => {
+  render(<ToolsPage />)
+  for (const chip of screen.getAllByRole('button').filter(button => button.hasAttribute('aria-pressed') && button.textContent !== '')) {
+    expect(chip.className).toContain('shrink-0')
+  }
+})

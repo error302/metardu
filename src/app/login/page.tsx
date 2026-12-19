@@ -409,9 +409,11 @@ function LoginForm() {
                     </button>
                   </form>
 
-                  <p className="mt-5 text-center text-xs leading-relaxed text-white/60">
-                    Created your account with Google? It has no password yet — continue with Google above, or use Forgot password to set an email password you can also use inside the app.
-                  </p>
+                  {availableOAuthProviders.google && (
+                    <p className="mt-5 text-center text-xs leading-relaxed text-white/60">
+                      Created your account with Google? It has no password yet — continue with Google above, or use Forgot password to set an email password you can also use inside the app.
+                    </p>
+                  )}
                   {isNativeApp && (
                     <p role="note" className="mt-2 text-center text-xs leading-relaxed text-white/60">
                       Google sign-in cannot finish inside the app, so email and password is the sign-in method here.
