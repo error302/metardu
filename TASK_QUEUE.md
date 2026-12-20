@@ -62,7 +62,7 @@ Added: 2026-12-20
 | T-406 | Translate hardcoded English in error.tsx and AppErrorBoundary.tsx | done | Both error boundaries now use `t()` for heading, body, buttons and links via new `common.tryAgain/pageLoadFailed/reload` keys |
 | T-407 | Translate hardcoded English in NavBar.tsx ("Back", "New project", "Account Settings") | done | `t('nav.back')`, `t('nav.newProject')`, `t('nav.accountSettings')` |
 | T-408 | Run type check / build / tests | done | `tsc --noEmit` clean; `next build` succeeded (with `--max-old-space-size=4096`); jest suites pass (135 tests across src/__tests__, fieldbook, cad-editor, admin) |
-| T-409 | Commit all work | pending | Stage only task files (per KI-02, preserve unrelated pre-existing modifications) |
+| T-409 | Commit all work | done | `9cb48486` on feature/collect-merge-2026-12-08, 18 task files staged (unrelated pre-existing modifications left unstaged per KI-02) |
 
 ## Blocked or externally gated
 
