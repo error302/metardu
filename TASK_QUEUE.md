@@ -169,4 +169,4 @@ Added: 2026-12-20
 | T-709 | Drafting preview UI (preview geometry before committing) | done | Integrated into ColumnMappingImport.tsx preview step |
 | T-710 | KML/GPX/GeoPackage import support | pending | Next task |
 | T-711 | Run type check / build / tests | done | `tsc --noEmit` clean; 20 tests passing |
-| T-712 | Commit all work | pending | Stage only task files per KI-02 |
+| T-712 | Commit all work | done | `e191c319` — 5 files, field-to-finish engine + import UI |
