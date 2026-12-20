@@ -85,7 +85,7 @@ Added: 2026-12-20
 | T-503 | Integrate snapping into CADEditor with snap-type config + tolerance state | done | `CADEditor.tsx` uses `snapToGeometry`; `snapTypes` + `snapToleranceM` state (default 0.5 m) |
 | T-504 | Unit tests for all snap types, tolerance modes, edge cases | done | `src/lib/cad/__tests__/cadSnapping.test.ts` — 23 tests, all passing |
 | T-505 | Run type check / build / tests | done | `tsc --noEmit` clean; 174 tests pass across 16 cad suites |
-| T-506 | Commit all work | pending | Stage only task files per KI-02 |
+| T-506 | Commit all work | done | `8125039b` — 4 files, snapping engine + tests + CADEditor integration |
 
 ## Blocked or externally gated
 
