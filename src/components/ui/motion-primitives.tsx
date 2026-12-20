@@ -6,6 +6,7 @@
  * Doherty budget (≤400 ms), and disabled under prefers-reduced-motion.
  */
 
+import { loadingText } from '@/lib/i18n/loadingText'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import { cn } from '@/lib/utils'
@@ -230,7 +231,7 @@ export function MorphBadge({
  */
 export function SkeletonRows({
   rows = 3,
-  label = 'Loading…',
+  label = loadingText(),
   className,
 }: {
   rows?: number

@@ -30,7 +30,7 @@ export const welcomeEmail = {
     const bodyHtml = `
       ${Heading(`Welcome to METARDU${args.name ? `, ${args.name}` : ''}!`)}
       ${Paragraph('Your 14-day Pro trial is now active. You have full access to every feature — traverse adjustment, deed plans, GNSS stakeout, NLIMS export, and the toolbox of 40+ survey calculators.')}
-      ${RichParagraph(`Your trial ends on ${Accent(formatTrialEnd(args.trialEndsAt))}. After that you'll automatically move to the Free plan (1 project, 50 survey points, basic PDF reports).`)}
+      ${RichParagraph(`Your trial ends on ${Accent(formatTrialEnd(args.trialEndsAt))}. After that you'll automatically move to the Free plan (3 projects, 50 survey points, basic PDF reports).`)}
       ${Paragraph('Here are a few things you can do right now:')}
       ${List([
         `${Link(`${APP_URL}/projects/new`, 'Create your first project')} — choose survey type, enter LR number, set UTM zone`,

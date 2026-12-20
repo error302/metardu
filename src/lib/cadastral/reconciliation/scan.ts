@@ -8,6 +8,12 @@
 
 import { findExactDuplicatePolygons, findNearDuplicatePolygons } from './geometryDuplicates'
 import { findDuplicateParcelNumbers, findNearDuplicateIdentifiers } from './identifierDuplicates'
+import {
+  findDegenerateRings,
+  findInteriorOverlaps,
+  findMissingParcelNumbers,
+  findSliverGaps,
+} from './topologyDetectors'
 import type {
   DetectionIssue,
   DetectionResult,
@@ -32,13 +38,35 @@ export interface CadastralScanResult {
   byRule: Record<string, { issues: number; notEvaluated: number }>
 }
 
-/** Run every detector and merge the results. Pure: the input records are not mutated. */
+/**
+ * Run every detector and merge the results. Pure: the input records are not mutated.
+ *
+ * Duplicate pairs are passed to the topology detectors so a single
+ * representation conflict (for example a shifted copy of the same parcel) is
+ * not reported a second time as an overlap or sliver gap.
+ */
 export function runCadastralReconciliation(input: CadastralScanInput): CadastralScanResult {
+  const exactDuplicates = findExactDuplicatePolygons(input.records)
+  const nearDuplicates = findNearDuplicatePolygons(input.records, { tolerance: input.tolerance })
+
+  const ignoredPairs: Array<[string, string]> = []
+  for (const issue of [...exactDuplicates.issues, ...nearDuplicates.issues]) {
+    for (let i = 0; i < issue.sourceIds.length; i++) {
+      for (let j = i + 1; j < issue.sourceIds.length; j++) {
+        ignoredPairs.push([issue.sourceIds[i], issue.sourceIds[j]])
+      }
+    }
+  }
+
   const results: DetectionResult[] = [
-    findExactDuplicatePolygons(input.records),
-    findNearDuplicatePolygons(input.records, { tolerance: input.tolerance }),
+    exactDuplicates,
+    nearDuplicates,
     findDuplicateParcelNumbers(input.records, { scopeByBlock: input.scopeByBlock }),
     findNearDuplicateIdentifiers(input.records, { tolerance: input.tolerance }),
+    findDegenerateRings(input.records),
+    findMissingParcelNumbers(input.records),
+    findInteriorOverlaps(input.records, { tolerance: input.tolerance, ignoredPairs }),
+    findSliverGaps(input.records, { tolerance: input.tolerance, ignoredPairs }),
   ]
 
   const byId = new Map<string, DetectionIssue>()

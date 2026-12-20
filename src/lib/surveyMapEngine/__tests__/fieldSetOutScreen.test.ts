@@ -13,7 +13,7 @@ import { evaluateSetoutCaptureEvidence } from '../../field/setoutCapture'
 
 const repoRoot = join(__dirname, '..', '..', '..', '..')
 const page = readFileSync(join(repoRoot, 'src/app/field/setout/page.tsx'), 'utf8')
-const hub = readFileSync(join(repoRoot, 'src/app/field/page.tsx'), 'utf8')
+const hub = readFileSync(join(repoRoot, 'src/components/field/FieldPointWorkspace.tsx'), 'utf8')
 const fixtureCrs = 'EPSG:21037'
 const point = { easting: 500000, northing: 9800000, rl: null }
 const profile = { id: 'synthetic-criteria', name: 'Synthetic criteria', jurisdiction: 'Synthetic job', version: 'R1', horizontalM: 0.01, verticalM: 0.005, effectiveDate: '2026-10-14', source: 'Synthetic drawing', approvedBy: 'Synthetic reviewer' }

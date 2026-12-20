@@ -59,18 +59,23 @@ test('measurement workflows open the standard instrument collector', async () =>
 })
 
 test('a saved workflow query opens the matching entry directly without the chooser', async () => {
-  openCollector('?projectId=synthetic-project&workflow=traverse')
+  const first=openCollector('?projectId=synthetic-project&workflow=traverse')
+  fireEvent.click(await screen.findByText('Pick remembered project'))
   expect(await screen.findByTestId('mobile-entry')).toHaveTextContent('synthetic-project')
   expect(screen.queryByRole('button', { name: 'leveling' })).not.toBeInTheDocument()
 
+  first.unmount()
   openCollector('?projectId=synthetic-project&workflow=cadastral')
+  fireEvent.click(await screen.findByText('Pick remembered project'))
   expect(await screen.findByTestId('collector')).toHaveTextContent('cadastral:synthetic-project')
 })
 
-test('a returning device goes straight back into its remembered session and can change project', async () => {
+test('a returning device can explicitly resume its remembered session and can change project', async () => {
   window.localStorage.setItem('metardu-collect-last-session', JSON.stringify({ projectId: 'remembered-project', workflow: 'traverse' }))
   openCollector()
-  expect(await screen.findByTestId('picker-initial')).toHaveTextContent('remembered-project:traverse')
+  expect(await screen.findByTestId('picker-initial')).toHaveTextContent('none:none')
+  fireEvent.click(screen.getByText('Resume last session'))
+  expect(screen.getByTestId('picker-initial')).toHaveTextContent('remembered-project:traverse')
 
   // The picker validates the remembered project and auto-picks it with its
   // saved workflow.
@@ -80,6 +85,9 @@ test('a returning device goes straight back into its remembered session and can 
 
   fireEvent.click(screen.getByRole('button', { name: 'Change project' }))
   expect(screen.getByRole('heading', { name: 'Field Data Collector' })).toBeInTheDocument()
+  expect(screen.getByTestId('picker-initial')).toHaveTextContent('none:none')
+  expect(screen.getByText('New project')).toHaveAttribute('href','/project/new')
+  expect(screen.getByText('Manage projects')).toHaveAttribute('href','/projects')
   expect(window.localStorage.getItem('metardu-collect-last-session')).toBeNull()
   expect(screen.queryByTestId('mobile-entry')).not.toBeInTheDocument()
   window.localStorage.removeItem('metardu-collect-last-session')
@@ -88,7 +96,9 @@ test('a returning device goes straight back into its remembered session and can 
 test('picking a different project from the list does not inherit the remembered workflow', async () => {
   window.localStorage.setItem('metardu-collect-last-session', JSON.stringify({ projectId: 'remembered-project', workflow: 'traverse' }))
   openCollector()
-  expect(await screen.findByTestId('picker-initial')).toHaveTextContent('remembered-project:traverse')
+  expect(await screen.findByTestId('picker-initial')).toHaveTextContent('none:none')
+  fireEvent.click(screen.getByText('Resume last session'))
+  expect(screen.getByTestId('picker-initial')).toHaveTextContent('remembered-project:traverse')
 
   fireEvent.click(screen.getByRole('button', { name: 'Pick project' }))
   // The chosen project exposes no recognizable workflow, so the chooser asks

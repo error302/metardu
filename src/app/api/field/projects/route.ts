@@ -18,7 +18,7 @@ export const GET=apiHandler({auth:true,rateLimit:{max:120,windowMs:60000}},async
       CASE WHEN $2 THEN p.engineering_data ELSE NULL END AS engineering_data,
       CASE WHEN $2 THEN to_jsonb(r) ELSE NULL END AS reference_system
      FROM public.projects p LEFT JOIN public.project_reference_systems r ON r.project_id=p.id AND $2
-     WHERE p.user_id IS NOT NULL AND public.survey_schedule_project_access(p.id,TRUE)
+     WHERE p.user_id IS NOT NULL AND p.status IS DISTINCT FROM 'archived' AND public.survey_schedule_project_access(p.id,TRUE)
        AND ($1::uuid IS NULL OR p.id=$1) AND ($3='' OR p.name ILIKE '%'||$3||'%')
      ORDER BY p.created_at DESC,p.id LIMIT 51`,[parsed.data.id,parsed.data.plan==='1'&&Boolean(parsed.data.id),parsed.data.q],
   )

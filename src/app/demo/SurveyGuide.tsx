@@ -22,7 +22,7 @@ const sketch = [CONTROL, ...firstTraverse.raw.legs.slice(0, -1).map(leg => ({
   name: leg.to, easting: leg.easting, northing: leg.northing,
 }))]
 const files = [
-  { format: 'pdf', title: 'Survey plan', detail: 'A4 plot at 1:2,000 with north arrow, scale, coordinate schedule and closure summary.' },
+  { format: 'pdf', title: 'Survey plan', detail: 'A3 plot at 1:1,250 with north arrow, scale, coordinate schedule and closure summary.' },
   { format: 'dxf', title: 'Boundary drawing', detail: 'Editable metre-grid boundary, beacon points and labels on separate CAD layers.' },
   { format: 'csv', title: 'Coordinate schedule', detail: 'Five adjusted eastings and northings in the project CRS, ready for a spreadsheet.' },
 ] as const

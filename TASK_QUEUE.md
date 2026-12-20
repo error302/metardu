@@ -20,6 +20,7 @@ Evidence is recorded in `CURRENT_STATE_AUDIT.md` or the referenced files.
 | T-009 | Fit the workspace demo into the existing checklist UI and apply verified a11y fixes | done | Boundary schedule preview table, anchor link and header sentence on `/cadastral-workflow`, `aria-busy` exports, scoped table headers, road/frontage hint, landing photo-credit underline |
 | T-010 | Complete repository-wide lint | done | `npm run lint`: 3,764 files, 0 errors, 0 warnings, ratchet baselines held |
 | T-011 | Lighthouse/Core Web Vitals audit of live production | done (lab only) | Mobile Perf `/` 71, `/tools/area` 67, `/tools/topology-check` 44, `/map` 42, login 57; BP 77 site-wide (Cloudflare script); findings KI-23..KI-31; no CrUX field data |
+| T-012 | Loading status labels follow the active language; incorrect RTL CSS overrides removed | done | `src/lib/i18n/loadingText.ts`, 13 files unified to `loadingText()`, `tsc --noEmit` exit 0, jest SkeletonHandoff + motion-primitives 12 passed |
 
 ## Next - quality and audit gates
 
@@ -165,8 +166,8 @@ Added: 2026-12-20
 | T-705 | Enhanced engine: offset features from reference lines | done | Extended `src/lib/engine/fieldToFinish.ts` |
 | T-706 | Enhanced engine: uncertain connections flagged for review | done | `uncertainConnections` + `preview` in result |
 | T-707 | Column-mapping import UI for arbitrary CSV/TXT | done | `src/components/cadastral/ColumnMappingImport.tsx` — new component |
-| T-708 | Field-code library management UI (create/import/export/reuse) | pending | Next task |
+| T-708 | Field-code library management UI (create/import/export/reuse) | in_progress | Building `src/components/cadastral/FieldCodeLibraryManager.tsx` |
 | T-709 | Drafting preview UI (preview geometry before committing) | done | Integrated into ColumnMappingImport.tsx preview step |
-| T-710 | KML/GPX/GeoPackage import support | pending | Next task |
-| T-711 | Run type check / build / tests | done | `tsc --noEmit` clean; 20 tests passing |
-| T-712 | Commit all work | done | `e191c319` — 5 files, field-to-finish engine + import UI |
+| T-710 | KML/GPX/GeoPackage import support | in_progress | Adding KML/GPX/GeoPackage adapters to `src/lib/import/` |
+| T-711 | Run type check / build / tests | pending | Need to run after new components |
+| T-712 | Commit all work | pending | Need to commit after tests pass |

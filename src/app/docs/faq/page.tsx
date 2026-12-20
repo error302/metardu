@@ -48,7 +48,7 @@ const faqs = [
     questions: [
       {
         q: 'What\'s included in the Free plan?',
-        a: 'Free plan includes: 1 project, up to 50 points, all 15 quick tools, basic PDF reports, CSV import, and offline calculations.'
+        a: 'Free plan includes: 3 projects, up to 50 points, all 15 quick tools, basic PDF reports, CSV import, and offline calculations.'
       },
       {
         q: 'How do I upgrade to Pro?',

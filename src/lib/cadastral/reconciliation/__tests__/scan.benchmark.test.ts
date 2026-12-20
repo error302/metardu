@@ -12,6 +12,9 @@ const COVERED_RULES: ReadonlySet<string> = new Set([
   RULE_CODES.nearPolygon,
   RULE_CODES.parcelNumber,
   RULE_CODES.nearIdentifier,
+  RULE_CODES.missingNumber,
+  RULE_CODES.overlap,
+  RULE_CODES.sliverGap,
 ])
 
 describe('cadastral reconciliation benchmark', () => {
@@ -42,9 +45,19 @@ describe('cadastral reconciliation benchmark', () => {
     const scan = runCadastralReconciliation({ records: fixture.records, scopeByBlock: true })
 
     for (const legitimate of fixture.groundTruth.legitimate) {
-      const falselyFlagged = scan.issues.filter(issue =>
-        legitimate.sourceIds.every(id => issue.sourceIds.includes(id)),
-      )
+      const falselyFlagged = scan.issues.filter(issue => {
+        if (!legitimate.sourceIds.every(id => issue.sourceIds.includes(id))) return false
+        // A parcel can be part of a legitimate group *and* a seeded defect
+        // (the hole parcel is also one side of the seeded sliver gap). Ignore
+        // only issues that match a seeded expectation; any other report on
+        // the legitimate geometry is a false positive.
+        const matchesExpectedDefect = fixture.groundTruth.expected.some(
+          expected =>
+            expected.ruleCode === issue.ruleCode &&
+            expected.sourceIds.every(id => issue.sourceIds.includes(id)),
+        )
+        return !matchesExpectedDefect
+      })
       expect({ note: legitimate.note, falselyFlagged }).toEqual({ note: legitimate.note, falselyFlagged: [] })
     }
   })

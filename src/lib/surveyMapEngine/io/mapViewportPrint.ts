@@ -62,9 +62,10 @@ async function loadLogo(src: string) {
 }
 
 async function captureBrand(useCompanyLogo?: boolean) {
-  if (useCompanyLogo) {
+  {
     try {
       const response = await fetch('/api/documents/logo/data', { cache: 'no-store', signal: AbortSignal.timeout(5000) })
+      if (response.headers.get('X-Company-Branding') === 'empty' || (response.ok && useCompanyLogo === false)) return { image: null, custom: true }
       if (response.ok) {
         const src = URL.createObjectURL(await response.blob())
         try {
@@ -128,8 +129,8 @@ export async function mapViewportPng(frame: MapPrintFrame): Promise<Blob> {
   context.fillStyle = '#fff'
   context.fillRect(0, 0, canvas.width, canvas.height)
   context.drawImage(frame.raster, (canvas.width - frame.raster.width) / 2, 64)
-  const size = logoSize(image, custom ? 132 : 40, 40)
-  context.drawImage(image, 16, 12 + (40 - size.height) / 2, size.width, size.height)
+  const size = image ? logoSize(image, custom ? 132 : 40, 40) : { width: 0, height: 0 }
+  if (image) context.drawImage(image, 16, 12 + (40 - size.height) / 2, size.width, size.height)
   context.fillStyle = '#1a1816'
   context.font = 'bold 18px sans-serif'
   context.fillText(custom ? 'Current map view' : 'METARDU | Current map view', 28 + size.width, 38)
@@ -157,7 +158,8 @@ export async function mapViewportPdf(frame: MapPrintFrame, options: Partial<Prin
   if (availableHeight < 20) throw new Error('Source credits exceed this paper size. Choose a larger sheet.')
   const scale = Math.min(width / frame.raster.width, availableHeight / frame.raster.height)
   const { image, custom } = await captureBrand(frame.useCompanyLogo)
-  const size = logoSize(image, custom ? 37 : 10, 10)
+  const size = image ? logoSize(image, custom ? 37 : 10, 10) : { width: 0, height: 0 }
+  if (image) {
   const logoRaster = document.createElement('canvas')
   logoRaster.width = Math.ceil(size.width * 12)
   logoRaster.height = Math.ceil(size.height * 12)
@@ -165,6 +167,7 @@ export async function mapViewportPdf(frame: MapPrintFrame, options: Partial<Prin
   if (!logoContext) throw new Error('This browser cannot prepare the map logo.')
   logoContext.drawImage(image, 0, 0, logoRaster.width, logoRaster.height)
   pdf.addImage(logoRaster.toDataURL('image/png'), 'PNG', 10, 8 + (10 - size.height) / 2, size.width, size.height)
+  }
   pdf.setFontSize(14)
   pdf.text(custom ? 'Current map view' : 'METARDU | Current map view', 14 + size.width, 15)
   pdf.addImage(frame.raster.toDataURL('image/png'), 'PNG', 10 + (width - frame.raster.width * scale) / 2, 24, frame.raster.width * scale, frame.raster.height * scale)

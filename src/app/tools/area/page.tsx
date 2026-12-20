@@ -1,7 +1,9 @@
 'use client';
 
 import { useState } from 'react';
+import { ParcelPlanExport } from '@/components/documents/ParcelPlanExport'
 import { Download } from 'lucide-react';
+import { isSimplePolygonRing } from '@/lib/spatial/simplePolygon'
 import { Point2D } from '@/lib/engine/types';
 import { PageHeader } from '@/components/shared/PageHeader';
 import SolutionStepsRenderer from '@/components/SolutionStepsRenderer';
@@ -9,6 +11,13 @@ import type { SolutionStep } from '@/lib/engine/solution/solutionBuilder';
 import { coordinateAreaSolution, offsetAreaSolution } from '@/lib/engine/solution/wrappers/area';
 import { generatePDF, downloadCSV, toCSV } from '@/lib/export/helpers';
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+
+// Built-in PDF fonts lack Greek sigma and Unicode subscript glyphs.
+function printableStep(step: SolutionStep) {
+  return [step.formula, step.substitution, step.computation, step.result].filter(Boolean).join(' ')
+    .replaceAll('Σ', 'sum ').replaceAll('ᵢ₊₁', '[i+1]').replaceAll('ᵢ', '[i]')
+    .replaceAll('₀', '[0]').replaceAll('ₙ', '[n]').replaceAll('−', '-') || '—'
+}
 
 interface PointInput {
   id: number;
@@ -27,30 +36,45 @@ export default function AreaCalculator() {
   const [method, setMethod] = useState<'coordinate' | 'trapezoidal' | 'simpsons'>('coordinate');
   const [offsets, setOffsets] = useState('10, 15, 18, 22, 20, 16');
   const [interval, setInterval] = useState('20');
+  const [job, setJob] = useState('')
+  const [grid, setGrid] = useState('')
+  const [revision, setRevision] = useState('')
   const [steps, setSteps] = useState<SolutionStep[] | null>(null);
   const [calcError, setCalcError] = useState<string | null>(null);
   const [solutionTitle, setSolutionTitle] = useState<string | undefined>(undefined);
 
   const addPoint = () => {
+    setSteps(null)
     setPoints([...points, { id: Date.now(), n: '', e: '' }]);
   };
 
   const removePoint = (id: number) => {
+    setSteps(null)
     setPoints(points.filter((p) => p.id !== id));
   };
 
   const updatePoint = (id: number, field: 'n' | 'e', value: string) => {
+    setSteps(null)
     setPoints(points.map((p) => p.id === id ? { ...p, [field]: value } : p));
   };
 
   const calculate = () => {
     try {
       setCalcError(null);
+      setSteps(null);
       if (method === 'coordinate') {
-        const pts: Point2D[] = points
-          .map((p) => ({ northing: parseFloat(p.n), easting: parseFloat(p.e) }))
-          .filter((p) => !isNaN(p.northing) && !isNaN(p.easting));
+        if (points.some(p => !p.n.trim() || !p.e.trim() || !Number.isFinite(Number(p.n)) || !Number.isFinite(Number(p.e)))) {
+          setCalcError('Complete or remove invalid coordinate rows before calculating the parcel.')
+          return
+        }
+        const pts: Point2D[] = points.map(p => ({ northing: Number(p.n), easting: Number(p.e) }))
         if (pts.length >= 3) {
+          const last = pts[pts.length - 1]
+          const ring = pts[0].easting === last.easting && pts[0].northing === last.northing ? pts.slice(0, -1) : pts
+          if (!isSimplePolygonRing(ring)) {
+            setCalcError('Check for crossing edges, duplicate vertices or a parcel with no area.')
+            return
+          }
           const out = coordinateAreaSolution(pts);
           setSteps(out.steps);
           setSolutionTitle(out.solution.title);
@@ -58,10 +82,10 @@ export default function AreaCalculator() {
           setCalcError('Please enter at least 3 valid coordinate points.');
         }
       } else {
-        const ord = offsets.split(',').map((s) => parseFloat(s.trim())).filter((n) => !isNaN(n));
-        if (ord.length < 2) { setCalcError('Please enter at least 2 valid ordinates.'); return; }
-        const int = parseFloat(interval);
-        if (isNaN(int) || int <= 0) { setCalcError('Please enter a valid interval.'); return; }
+        const ord = offsets.split(',').map(s => s.trim() ? Number(s) : NaN);
+        if (ord.length < 2 || !ord.every(Number.isFinite)) { setCalcError('Please enter at least 2 valid ordinates.'); return; }
+        const int = Number(interval);
+        if (!Number.isFinite(int) || int <= 0) { setCalcError('Please enter a valid interval.'); return; }
         const out = offsetAreaSolution({ ordinates: ord, interval: int, method: method === 'trapezoidal' ? 'trapezoidal' : 'simpsons' });
         setSteps(out.steps);
         setSolutionTitle(out.solution.title);
@@ -130,11 +154,11 @@ export default function AreaCalculator() {
               <div className="card-body space-y-4">
                 <div>
                   <label className="label" htmlFor="ordinates-comma-separated-m">Ordinates (comma-separated, m)</label>
-                  <input id="ordinates-comma-separated-m" className="input" value={offsets} onChange={e => setOffsets(e.target.value)} placeholder="10, 15, 18, 22, 20, 16" />
+                  <input id="ordinates-comma-separated-m" className="input" value={offsets} onChange={e => { setSteps(null); setOffsets(e.target.value) }} placeholder="10, 15, 18, 22, 20, 16" />
                 </div>
                 <div>
                   <label className="label" htmlFor="interval-m">Interval (m)</label>
-                  <input id="interval-m" className="input" value={interval} onChange={e => setInterval(e.target.value)} placeholder="20" />
+                  <input id="interval-m" className="input" value={interval} onChange={e => { setSteps(null); setInterval(e.target.value) }} placeholder="20" />
                 </div>
               </div>
             </div>
@@ -142,14 +166,28 @@ export default function AreaCalculator() {
 
           {calcError && <div className="text-red-500 bg-red-950/20 p-4 rounded mt-4">{calcError}</div>}
           <button onClick={calculate} className="btn btn-primary w-full mt-4">Calculate Area</button>
+          <details className="my-3">
+            <summary>Report details</summary>
+            <label>Project and parcel<input className="input" value={job} onChange={e => setJob(e.target.value)} /></label>
+            <label>Coordinate reference or local grid<input className="input" value={grid} onChange={e => setGrid(e.target.value)} /></label>
+            <label>Revision<input className="input" value={revision} onChange={e => setRevision(e.target.value)} /></label>
+          </details>
+          {steps && method === 'coordinate' && <ParcelPlanExport
+            points={points.map(p=>({easting:Number(p.e),northing:Number(p.n)}))}
+            job={job} grid={grid} revision={revision} />}
           {steps && (
             <div className="flex gap-2 mt-4">
               <button
                 onClick={() => {
                   generatePDF(
-                    { title: 'Area Computation Certificate', reference: 'Survey Regulations 1994 | Survey Act Cap 299 | RDM 1.1 (2025)' },
+                    { title: 'Area Computation Sheet', reference: 'Survey Regulations 1994 | Survey Act Cap 299 | RDM 1.1 (2025)' },
                     [
-                      { title: 'Computation Steps', rows: steps.map((s: SolutionStep) => ({ label: s.label, value: s.result || s.computation || '—' })) },
+                      { title: 'Draft for review', rows: [
+                        { label: 'Project / parcel', value: job.trim() || 'Unspecified' },
+                        { label: 'Reference (declared)', value: grid.trim() || 'Unspecified' },
+                        { label: 'Revision', value: revision.trim() || 'Unassigned' },
+                      ] },
+                      { title: 'Computation Steps', rows: steps.map((s: SolutionStep) => ({ label: s.label, value: printableStep(s) })) },
                     ],
                     method === 'coordinate' ? [
                       { title: 'Coordinate List', headers: ['Point', 'Northing (m)', 'Easting (m)'], rows: points.filter(p => p.n && p.e).map((p, i) => [String.fromCharCode(65 + i), p.n, p.e]) },

@@ -1,5 +1,6 @@
 'use client'
 
+import { loadingText } from '@/lib/i18n/loadingText'
 import { useState, useEffect, useCallback } from 'react'
 import { MapPin, Plus, Search, AlertCircle } from 'lucide-react'
 import { searchBoundaryMonuments, type BoundaryMonument, formatMonumentCoordinate, formatMonumentAccuracy, formatTreatyCitation, getVerificationStatusColor, getConditionColor } from '@/lib/survey/boundaryMonuments'
@@ -45,7 +46,7 @@ export default function BoundaryMonumentsPage() {
       {error && <div className="bg-red-500/10 border border-red-500/20 rounded-lg p-3 mb-4 text-xs text-red-400 flex items-center gap-2"><AlertCircle className="w-4 h-4" /> {error}</div>}
 
       {loading ? (
-        <div className="text-center py-8 text-sm text-[var(--text-muted)]">Loading...</div>
+        <div className="text-center py-8 text-sm text-[var(--text-muted)]">{loadingText()}</div>
       ) : monuments.length === 0 ? (
         <div className="text-center py-8 text-sm text-[var(--text-muted)]">No boundary monuments found. Click "Add Monument" to create one.</div>
       ) : (

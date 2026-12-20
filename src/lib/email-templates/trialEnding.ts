@@ -35,7 +35,7 @@ export const trialEndingEmail = {
       ${RichParagraph(`Hi${args.name ? ` ${escapeHtml(args.name)}` : ''}, your 14-day Pro trial ends on ${Accent(formatTrialEnd(args.trialEndsAt))}.`)}
       ${Paragraph('After the trial you will move to the Free plan, which includes:')}
       ${List([
-        '<strong style="color:#e5e5e5;">1 project</strong> (vs. unlimited on Pro)',
+        '<strong style="color:#e5e5e5;">3 projects</strong> (vs. unlimited on Pro)',
         '<strong style="color:#e5e5e5;">50 survey points</strong> (vs. unlimited on Pro)',
         'Basic PDF reports only',
       ])}

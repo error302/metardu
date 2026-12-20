@@ -1,5 +1,6 @@
 /** @jest-environment node */
 let subRow: Record<string, unknown> | null = null
+let ownedCount = '0'
 let pointsCount = '0'
 let invitedCount = '0'
 
@@ -13,14 +14,14 @@ jest.mock('@/lib/db', () => {
         if (sql.includes('GROUP BY project_id')) return { rows: [] }
         if (sql.includes('FROM survey_points WHERE project_id = $1')) return { rows: [{ count: pointsCount }] }
         if (sql.includes('JOIN projects p')) return { rows: [{ count: invitedCount }] }
-        if (sql.includes('FROM projects WHERE user_id')) return { rows: [{ count: '0' }] }
+        if (sql.includes('FROM projects WHERE user_id')) return { rows: [{ count: ownedCount }] }
         return { rows: [] }
       }),
     },
   }
 })
 
-import { checkPointsLimit, checkMemberLimit, checkFeatureAccess, getUsage } from '../subscriptionEngine'
+import { checkProjectLimit, checkPointsLimit, checkMemberLimit, checkFeatureAccess, getUsage } from '../subscriptionEngine'
 
 const projectId = '22222222-2222-4222-8222-222222222222'
 const subFor = (planId: string, seatCount = 0) => ({
@@ -36,6 +37,7 @@ const subFor = (planId: string, seatCount = 0) => ({
 
 beforeEach(() => {
   subRow = null
+  ownedCount = '0'
   pointsCount = '0'
   invitedCount = '0'
 })
@@ -121,4 +123,17 @@ describe('seat usage (owner occupies the first seat)', () => {
     const res = await checkMemberLimit('u1', 'crew@example.com')
     expect(res.allowed).toBe(true)
   })
+})
+
+it('allows three owned projects on Free, including accounts without a billing row',async()=>{
+  for (const sub of [null, subFor('free')]) {
+    subRow=sub
+    ownedCount='2'
+    expect((await checkProjectLimit('u1')).allowed).toBe(true)
+    ownedCount='3'
+    expect((await checkProjectLimit('u1')).allowed).toBe(false)
+  }
+  subRow=subFor('pro')
+  ownedCount='100'
+  expect((await checkProjectLimit('u1')).allowed).toBe(true)
 })

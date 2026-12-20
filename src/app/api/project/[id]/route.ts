@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic'
 
+import { z } from 'zod'
 import { NextResponse } from 'next/server'
 import { apiHandler } from '@/lib/apiHandler'
 import { db } from '@/lib/db'
@@ -9,6 +10,21 @@ import { CacheKeys, projectCache } from '@/lib/cache/memory-cache'
 
 /** Save only explicitly changed metadata; the database merges closure evidence atomically. */
 export const PATCH = apiHandler({ auth: true, rateLimit: { max: 60, windowMs: 60000 } }, async (_req, ctx) => {
+  const transition = z.object({ action: z.enum(['archive','restore']) }).strict().safeParse(ctx.body)
+  if (transition.success) {
+    const archive = transition.data.action === 'archive'
+    const status = archive ? 'archived' : 'active'
+    const changed = await db.query<{id:string}>(
+      `UPDATE projects SET status=$3, updated_at=NOW()
+       WHERE id=$1 AND user_id=$2 AND status=$4 RETURNING id`,
+      [ctx.params.id,ctx.userId,status,archive ? 'active' : 'archived'],
+    )
+    if (changed.rowCount !== 1 || changed.rows[0]?.id !== ctx.params.id) {
+      return NextResponse.json({error:'Project status changed or access was denied. Refresh the register.'},{status:409})
+    }
+    projectCache.invalidate(CacheKeys.project(ctx.params.id))
+    return NextResponse.json({success:true,status},{headers:{'Cache-Control':'private, no-store'}})
+  }
   const parsed = projectSettingsPatchSchema.safeParse(ctx.body)
   if (!parsed.success) {
     return NextResponse.json({ error: 'Invalid project details', issues: parsed.error.issues }, { status: 400 })

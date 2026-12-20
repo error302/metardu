@@ -17,6 +17,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
+import Link from 'next/link'
 import { Loader2, MapPin } from 'lucide-react'
 import { FieldDataCollector } from '@/components/field/FieldDataCollector'
 import { ProjectPicker } from '@/components/field/ProjectPicker'
@@ -34,36 +35,16 @@ const workflowFromQuery = (value: string | null): CollectWorkflow | null => {
   return collectionSurveyType(normalized)
 }
 
-const LAST_SESSION_KEY = 'metardu-collect-last-session'
-
-interface LastCollectSession {
-  projectId: string
-  workflow: CollectWorkflow | null
-}
-
-function readLastSession(): LastCollectSession | null {
-  try {
-    const raw = window.localStorage.getItem(LAST_SESSION_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as Partial<LastCollectSession>
-    if (typeof parsed.projectId !== 'string' || !parsed.projectId) return null
-    return { projectId: parsed.projectId, workflow: workflowFromQuery(parsed.workflow ?? null) }
-  } catch {
-    return null
-  }
-}
-
 export default function FieldCollectPage() {
   const [routeContext, setRouteContext] = useState<{
     ready: boolean
     projectId: string | null
     roadSurvey: boolean
     workflow: CollectWorkflow | null
-    /** The device's last session, offered back only after the picker validates it. */
-    lastSession: LastCollectSession | null
-  }>({ ready: false, projectId: null, roadSurvey: false, workflow: null, lastSession: null })
+  }>({ ready: false, projectId: null, roadSurvey: false, workflow: null })
   const [projectId, setProjectId] = useState<string | null>(null)
   const [surveyType, setSurveyType] = useState<CollectWorkflow | null>(null)
+  const [resume,setResume] = useState<{projectId:string;workflow:CollectWorkflow|null}|null>(null)
   const [projectName, setProjectName] = useState('')
 
   useEffect(() => {
@@ -71,32 +52,36 @@ export default function FieldCollectPage() {
     const linkedProjectId = searchParams.get('projectId')
     const roadSurvey = searchParams.get('profile') === 'road'
     const workflow = workflowFromQuery(searchParams.get('workflow'))
-    const lastSession = linkedProjectId ? null : readLastSession()
-    // A linked project (schedule, overview, or a folded /mobile/field link)
-    // opens directly; a returning device gets its last session offered back.
-    // The picker still validates both against the live project list.
-    if (linkedProjectId) {
-      setProjectId(linkedProjectId)
-      if (!roadSurvey) setSurveyType(workflow)
+    if (!linkedProjectId) {
+      try {
+        const previous = JSON.parse(window.localStorage.getItem('metardu-collect-last-session') || 'null') as {projectId?:unknown;workflow?:unknown} | null
+        if (typeof previous?.projectId === 'string' && previous.projectId) setResume({projectId:previous.projectId,workflow:workflowFromQuery(typeof previous.workflow === 'string' ? previous.workflow : null)})
+      } catch { /* The project picker also works without storage. */ }
     }
-    setRouteContext({ ready: true, projectId: linkedProjectId, roadSurvey, workflow, lastSession })
+    setRouteContext({ ready: true, projectId: linkedProjectId, roadSurvey, workflow })
   }, [])
 
-  const { ready, projectId: initialProjectId, roadSurvey, workflow: initialWorkflow, lastSession } = routeContext
+  const { ready, projectId: initialProjectId, roadSurvey, workflow: initialWorkflow } = routeContext
 
   const handlePick = useCallback((id: string, type?: string, name?: string) => {
     setProjectId(id)
     setProjectName(name ?? '')
-    // The type may carry the remembered workflow (the picker passes
-    // initialSurveyType back when it auto-picks the last session's project),
-    // so parse it with the same rule the URL uses.
-    const workflow = roadSurvey ? 'engineering' as const : initialWorkflow ?? workflowFromQuery(type ?? null)
+    const workflow = roadSurvey ? 'engineering' as const : (id === initialProjectId || !initialProjectId ? initialWorkflow : null) ?? workflowFromQuery(type ?? null)
     setSurveyType(workflow)
-    try { window.localStorage.setItem(LAST_SESSION_KEY, JSON.stringify({ projectId: id, workflow })) } catch { /* storage may be unavailable; the session still works */ }
-  }, [roadSurvey, initialWorkflow])
+    setResume(null)
+  }, [roadSurvey, initialWorkflow, initialProjectId])
+
+  useEffect(() => {
+    if (projectId && !roadSurvey) {
+      try { window.localStorage.setItem('metardu-collect-last-session',JSON.stringify({projectId,workflow:surveyType})) } catch { /* optional shortcut */ }
+    }
+  },[projectId,surveyType,roadSurvey])
 
   const changeProject = useCallback(() => {
-    try { window.localStorage.removeItem(LAST_SESSION_KEY) } catch { /* ignore */ }
+    setResume(null)
+    try { window.localStorage.removeItem('metardu-collect-last-session') } catch { /* optional shortcut */ }
+    setRouteContext({ ready: true, projectId: null, workflow: null, roadSurvey: false })
+    window.history.replaceState(window.history.state, '', '/field/collect')
     setProjectId(null)
     setSurveyType(null)
     setProjectName('')
@@ -112,20 +97,40 @@ export default function FieldCollectPage() {
     )
   }
 
+  const actions = <nav aria-label="Project actions" className="flex flex-wrap items-center gap-x-5 px-4 text-sm">
+    {projectId && <Link className="py-3 underline" href={`/project/${encodeURIComponent(projectId)}`}>Open {projectName || 'project'}</Link>}
+    <Link className="py-3 underline" href="/project/new">New project</Link>
+    <Link className="py-3 underline" href="/projects">Manage projects</Link>
+  </nav>
+
   if (!projectId) {
     return (
-      <ProjectPicker
-        onPick={handlePick}
-        title="Field Data Collector"
-        subtitle={roadSurvey ? 'Opening the saved road field plan for point collection' : 'Select a project to begin collecting measurements'}
-        initialProjectId={initialProjectId ?? lastSession?.projectId ?? null}
-        initialSurveyType={roadSurvey ? 'engineering' : initialWorkflow ?? lastSession?.workflow ?? undefined}
-        allowOfflineRoadPlans={roadSurvey}
-      />
+      <>
+        <div className="mx-auto max-w-2xl px-4 pt-4">
+          <Link href="/field/collect/points" className="btn btn-secondary min-h-11">Enter or import project points</Link>
+        </div>
+        {actions}
+        {resume && <button className="btn btn-secondary mx-4" onClick={()=>{
+          setRouteContext({ready:true,projectId:resume.projectId,workflow:resume.workflow,roadSurvey:false})
+          setResume(null)
+        }}>Resume last session</button>}
+        {initialProjectId && <button className="btn btn-secondary mx-4" onClick={changeProject}>Choose another project</button>}
+        <ProjectPicker
+          requireSelection
+          onPick={handlePick}
+          title="Field Data Collector"
+          subtitle={roadSurvey ? 'Opening the saved road field plan for point collection' : 'Select a project to begin collecting measurements'}
+          initialProjectId={initialProjectId}
+          initialSurveyType={roadSurvey ? 'engineering' : initialWorkflow ?? undefined}
+          allowOfflineRoadPlans={roadSurvey}
+        />
+      </>
     )
   }
 
   if (!surveyType) return <div className="mx-auto max-w-2xl px-4 py-8">
+    {actions}
+    <button type="button" className="btn btn-secondary" onClick={changeProject}>Change project</button>
     <h1 className="text-2xl font-semibold">Choose the field workflow</h1>
     <p className="mt-3 text-sm text-[var(--text-secondary)]">{projectName || 'This project'} needs an explicit measurement workflow. This choice does not change its reference system or project type.</p>
     <div className="mt-6 grid gap-3 sm:grid-cols-2">{(['cadastral','engineering','topographic','control','leveling','traverse'] as const).map(type=><button key={type} type="button" onClick={()=>setSurveyType(type)} className="btn btn-secondary min-h-11 capitalize">{type}</button>)}</div>
@@ -139,6 +144,7 @@ export default function FieldCollectPage() {
             Change project
           </button>
         </div>
+        {actions}
         <p className="mt-1 text-sm text-[var(--text-secondary)]">Readings save on this device and deliver automatically; photos attach to the reading.</p>
         <div className="mt-5">
           <MobileObservationEntry projectId={projectId} />
@@ -157,6 +163,7 @@ export default function FieldCollectPage() {
           Change project
         </button>
       </div>
+      {actions}
       <FieldDataCollector projectId={projectId} projectName={projectName} surveyType={surveyType} roadSurvey={roadSurvey} />
     </div>
   )

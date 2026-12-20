@@ -130,3 +130,16 @@ it('redirects signed-out users before accessing project data', async () => {
   await expect(DashboardPage()).rejects.toThrow('REDIRECT:/login')
   expect(mockFrom).not.toHaveBeenCalled()
 })
+
+it('shows create for two owned jobs on Free and counts a third archived job without listing it',async()=>{
+  mockSubscription.mockResolvedValue({plan:'free',status:'active',trialEndsAt:null})
+  const jobs=[project,{...project,id:'p2',name:'South'}]
+  mockResults.projects={data:jobs,error:null}
+  const first=render(await DashboardPage())
+  expect(screen.getByRole('link',{name:'New project'})).toHaveAttribute('href','/project/new')
+  first.unmount()
+  mockResults.projects={data:[...jobs,{...project,id:'p3',name:'Retired',status:'archived'}],error:null}
+  render(await DashboardPage())
+  expect(screen.getByRole('link',{name:'Upgrade to create more'})).toBeTruthy()
+  expect(screen.queryByText('Retired')).toBeNull()
+})

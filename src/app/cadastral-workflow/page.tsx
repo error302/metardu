@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
+import { SubdivisionReviewDemo } from '@/components/cadastral/SubdivisionReviewDemo'
 
 /**
  * Cadastral Workflow Hub
@@ -215,11 +216,14 @@ export default function CadastralWorkflowPage() {
         <p className="text-sm text-[var(--text-secondary)] mt-3 max-w-[60ch] leading-relaxed">
           A checklist linking to METARDU tools for a cadastral job. Progress is saved in this browser only; it does not confirm field completion, official review, or registry acceptance. METARDU does not search government records or file documents for you.
         </p>
+        <p className="text-sm text-[var(--text-secondary)] mt-2 max-w-[60ch] leading-relaxed">
+          Below the checklist, the synthetic subdivision review workspace runs the real draft workflow in this browser: construct lots, scan for defects, record review decisions and prepare draft exports.
+        </p>
       </div>
 
       {/* Progress bar */}
-      <div className="mb-10 flex items-center gap-4">
-        <div className="flex-1 h-2 bg-[var(--bg-tertiary)] rounded-sm overflow-hidden">
+      <div className="mb-10 flex flex-wrap items-center gap-4">
+        <div className="flex-1 min-w-[12rem] h-2 bg-[var(--bg-tertiary)] rounded-sm overflow-hidden">
           <div
             className="h-full bg-[var(--accent)] transition-all duration-300"
             style={{ width: `${progress}%` }}
@@ -236,6 +240,12 @@ export default function CadastralWorkflowPage() {
             Reset
           </button>
         )}
+        <a
+          href="#subdivision-demo-heading"
+          className="font-mono text-[11px] text-[var(--accent)] hover:opacity-80 tracking-[0.04em] uppercase no-underline"
+        >
+          Open workspace demo ↓
+        </a>
       </div>
 
       {/* Steps */}
@@ -352,6 +362,8 @@ export default function CadastralWorkflowPage() {
           </ul>
         </div>
       </div>
+
+      <SubdivisionReviewDemo />
 
       {/* Last updated */}
       {state.updatedAt && (

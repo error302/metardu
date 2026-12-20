@@ -30,10 +30,11 @@ interface ProjectPickerProps {
   subtitle: string
   initialProjectId?: string | null
   initialSurveyType?: string
+  requireSelection?: boolean
   allowOfflineRoadPlans?: boolean
 }
 
-export function ProjectPicker({ onPick, title, subtitle, initialProjectId, initialSurveyType, allowOfflineRoadPlans = false }: ProjectPickerProps) {
+export function ProjectPicker({ onPick, title, subtitle, initialProjectId, initialSurveyType, requireSelection = false, allowOfflineRoadPlans = false }: ProjectPickerProps) {
   const [projects, setProjects] = useState<Project[]>([])
   const [offlineRoadPlans, setOfflineRoadPlans] = useState<OfflineRoadFieldPlan[]>([])
   const [showingOfflinePlans, setShowingOfflinePlans] = useState(false)
@@ -102,7 +103,7 @@ export function ProjectPicker({ onPick, title, subtitle, initialProjectId, initi
             setProjects(available)
             setError(null)
             setNotice('The project this link pointed to is no longer available for field collection — pick another from the list.')
-            if (available.length === 1) {
+            if (!requireSelection && available.length === 1) {
               onPick(available[0].id, available[0].survey_type, available[0].name)
             }
           }
@@ -111,7 +112,7 @@ export function ProjectPicker({ onPick, title, subtitle, initialProjectId, initi
           setError(null)
           // A crew member usually has exactly one shared job. Do not make them
           // solve a one-item list before they can start measuring.
-          if (available.length === 1) {
+          if (!requireSelection && available.length === 1) {
             const onlyProject = available[0]
             onPick(onlyProject.id, onlyProject.survey_type, onlyProject.name)
           }
@@ -129,7 +130,7 @@ export function ProjectPicker({ onPick, title, subtitle, initialProjectId, initi
 
     void loadProjects()
     return () => { current = false }
-  }, [allowOfflineRoadPlans, initialProjectId, initialSurveyType, onPick, attempt])
+  }, [requireSelection, allowOfflineRoadPlans, initialProjectId, initialSurveyType, onPick, attempt])
 
   return (
     <div className="min-h-screen bg-[var(--bg-primary)] flex flex-col">

@@ -361,6 +361,11 @@ export default function RoadWorkbench({
         </p>
         {projectId && (
           <div className="flex flex-wrap gap-3">
+            <Link className="underline underline-offset-4" href={href('field_plan')}>Field plan</Link>
+            <Link className="underline underline-offset-4" href={href('horizontal')}>Alignment</Link>
+            <Link className="underline underline-offset-4" href={href('outputs')}>Set-out and quantities</Link>
+            <Link className="underline underline-offset-4" href={href('as_built')}>As-built checks</Link>
+            <Link className="underline underline-offset-4" href={href('export')}>Revisioned schedules</Link>
             <Link
               className="underline underline-offset-4"
               href={href('vertical')}

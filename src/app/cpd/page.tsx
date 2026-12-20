@@ -1,5 +1,6 @@
 'use client';
 
+import { loadingText } from '@/lib/i18n/loadingText'
 import { useState, useEffect, useCallback } from 'react'
 import {
   getCPDRequirements,
@@ -156,7 +157,7 @@ export default function CPDPage() {
 
   if (loading) return (
     <div className="min-h-screen flex items-center justify-center">
-      <div className="text-[var(--text-muted)] text-sm animate-pulse">Loading...</div>
+      <div className="text-[var(--text-muted)] text-sm animate-pulse">{loadingText()}</div>
     </div>
   )
 

@@ -1,4 +1,5 @@
 'use client';
+import { loadingText } from '@/lib/i18n/loadingText'
 import { useParams } from 'next/navigation'
 
 import { useState, useEffect, useCallback } from 'react';
@@ -211,7 +212,7 @@ export default function ProfilesPage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-[var(--bg-primary)] flex items-center justify-center">
-        <div className="text-[var(--accent)]">Loading...</div>
+        <div className="text-[var(--accent)]">{loadingText()}</div>
       </div>
     );
   }

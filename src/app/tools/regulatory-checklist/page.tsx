@@ -1,5 +1,6 @@
 'use client'
 
+import { loadingText } from '@/lib/i18n/loadingText'
 import { useState, useEffect } from 'react'
 import { Scale, Wrench, FileCheck, Award, Download } from 'lucide-react'
 
@@ -96,7 +97,7 @@ export default function RegulatoryChecklistPage() {
 
   const inputCls = "w-full h-9 px-2 bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded-lg text-xs text-[var(--text-primary)] focus:border-[color-mix(in_srgb,var(--accent)_30%,transparent)] focus:outline-none"
 
-  if (loading) return <div className="min-h-screen flex items-center justify-center text-sm text-[var(--text-muted)]">Loading...</div>
+  if (loading) return <div className="min-h-screen flex items-center justify-center text-sm text-[var(--text-muted)]">{loadingText()}</div>
 
   return (
     <div className="min-h-screen p-6 max-w-5xl mx-auto">

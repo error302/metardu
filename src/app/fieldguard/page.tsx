@@ -1,5 +1,6 @@
 'use client'
 
+import { loadingText } from '@/lib/i18n/loadingText'
 import { Suspense, useState, useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
 import dynamic from 'next/dynamic'
@@ -7,7 +8,7 @@ import { AlertCircle } from 'lucide-react'
 
 const DataCleaner = dynamic(
   () => import('@/components/fieldguard/DataCleaner'),
-  { ssr: false, loading: () => <div className="p-8">Loading...</div> }
+  { ssr: false, loading: () => <div className="p-8">{loadingText()}</div> }
 )
 
 function FieldGuardContent() {
@@ -39,7 +40,7 @@ function FieldGuardContent() {
 
 export default function FieldGuardPage() {
   return (
-    <Suspense fallback={<div className="p-8">Loading...</div>}>
+    <Suspense fallback={<div className="p-8">{loadingText()}</div>}>
       <FieldGuardContent />
     </Suspense>
   )

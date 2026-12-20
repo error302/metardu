@@ -23,6 +23,7 @@ interface Reading {
 
 export default function LevelingCalculator() {
   const { t } = useLanguage()
+  const [reference, setReference] = useState('')
   const [bm, setBm] = useState('');
   const [closingBm, setClosingBm] = useState('');
   const [distanceKm, setDistanceKm] = useState('');
@@ -144,6 +145,10 @@ export default function LevelingCalculator() {
         </div>
       </div>
 
+      <label className="block mb-4">Run reference and benchmark IDs
+        <input className="input" placeholder="Job, opening and closing marks, vertical datum" value={reference}
+          onChange={e => setReference(e.target.value)} />
+      </label>
       {calcError && (
         <div role="alert" className="mb-6 rounded-lg border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-300">
           <p className="font-semibold mb-1">Review the leveling inputs</p>
@@ -217,8 +222,11 @@ export default function LevelingCalculator() {
                   { title: 'Levelling Computation Sheet', reference: 'RDM 1.1 (2025) Table 5.1 | Survey Act Cap 299' },
                   [
                     { title: 'Computation Summary', rows: [
+                      { label: 'Run / benchmarks', value: reference.trim() || 'Unspecified' },
                       { label: 'Method', value: methodLabel },
                       { label: 'Opening RL', value: `${bm} m` },
+                      { label: 'Known closing RL', value: closingBm.trim() ? closingBm + ' m' : 'Not provided' },
+                      { label: 'Run distance', value: distanceKm.trim() ? distanceKm + ' km' : 'Not provided' },
                       { label: 'Misclosure', value: misclosureLabel },
                       { label: 'Reference (10 x sqrt(K) mm)', value: result.allowableMisclosure !== undefined ? `±${(result.allowableMisclosure * 1000).toFixed(3)} mm` : 'Unverified' },
                       { label: 'Arithmetic Check', value: result.arithmeticCheck ? 'PASS' : 'FAIL' },

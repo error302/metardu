@@ -1,3 +1,4 @@
+import { sheetBrand, markSheet } from '@/lib/export/sheetBrand'
 import { logger } from '../logger'
 import { neutralizeCsvFormula } from './csvSafety'
 
@@ -73,67 +74,56 @@ export async function generatePDF(
   const pageWidth = doc.internal.pageSize.getWidth()
   const margin = 15
   const contentWidth = pageWidth - 2 * margin
-  let y = margin
-
-  // ── Header ──────────────────────────────────────────────────────────────
-  doc.setFillColor(17, 17, 17)
-  doc.rect(0, 0, pageWidth, 22, 'F')
-  doc.setTextColor(255, 255, 255)
-  doc.setFontSize(14)
-  doc.setFont('helvetica', 'bold')
-  doc.text('METARDU', margin, 10)
-  doc.setFontSize(10)
-  doc.text(meta.title.toUpperCase(), pageWidth / 2, 10, { align: 'center' })
-  doc.setFontSize(8)
-  doc.text(`Generated: ${new Date().toLocaleDateString('en-KE')}`, pageWidth - margin, 10, { align: 'right' })
-
-  // Meta line
-  doc.setFontSize(7)
-  doc.setTextColor(180, 180, 180)
-  const metaParts = [
-    meta.projectName && `Project: ${meta.projectName}`,
-    meta.surveyorName && `Surveyor: ${meta.surveyorName}`,
-    meta.date && `Date: ${meta.date}`,
-  ].filter(Boolean).join('  |  ')
-  if (metaParts) {
-    doc.text(metaParts, margin, 17)
-  }
-  doc.text(meta.reference || 'Survey Regulations 1994 | Survey Act Cap 299', pageWidth - margin, 17, { align: 'right' })
-
-  y = 28
+  const brand = await sheetBrand()
+  const ink = '#173e34'
+  const day = new Date().toISOString().slice(0,10)
+  const details = [meta.projectName,meta.surveyorName,meta.date].filter(Boolean).join('   /   ')
+  doc.setFont('helvetica','bold').setFontSize(16)
+  const titleLines=doc.splitTextToSize(meta.title,contentWidth-42) as string[]
+  doc.setFont('helvetica','normal').setFontSize(9)
+  const detailLines=details ? doc.splitTextToSize(details,contentWidth) as string[] : []
+  const refLines=meta.reference ? doc.splitTextToSize(meta.reference,contentWidth) as string[] : []
+  const top=37+Math.max(0,titleLines.length-1)*7+5*(detailLines.length+refLines.length)
+  if(top>105) throw Error('Shorten the report title and project details to fit the page header.')
+  let y=top
 
   // ── Sections with key-value rows ────────────────────────────────────────
   for (const section of sections) {
-    if (y > 260) { doc.addPage(); y = margin }
+    if (y > 260) { doc.addPage(); y = top }
 
-    doc.setTextColor(0, 0, 0)
+    doc.setTextColor(ink)
     doc.setFontSize(10)
     doc.setFont('helvetica', 'bold')
-    doc.text(section.title, margin, y)
-    y += 2
-    doc.setDrawColor(0, 0, 0)
+    const lines=doc.splitTextToSize(section.title,contentWidth) as string[]
+    for(const line of lines){
+      if(y>266){doc.addPage();y=top}
+      doc.text(line,margin,y)
+      y+=5
+    }
+    y -= 3
+    doc.setDrawColor('#8eaa9e')
     doc.line(margin, y, margin + contentWidth, y)
     y += 4
 
     for (const row of section.rows) {
-      if (y > 275) { doc.addPage(); y = margin }
+      if (y > 275) { doc.addPage(); y = top }
       doc.setFontSize(9)
       doc.setFont('helvetica', 'normal')
       const labelLines = doc.splitTextToSize(row.label, 56) as string[]
-      doc.setFont('courier', 'bold')
+      doc.setFont('helvetica', 'bold')
       const valueLines = doc.splitTextToSize(row.value, contentWidth - 60) as string[]
       // Keep complete labels/values inside their own columns, including when
       // a retained evidence statement continues onto another page.
       for (let line = 0; line < Math.max(labelLines.length, valueLines.length, 1); line++) {
-        if (y > 275) { doc.addPage(); y = margin }
+        if (y > 275) { doc.addPage(); y = top }
         if (labelLines[line] !== undefined) {
           doc.setFont('helvetica', 'normal')
           doc.setTextColor(80, 80, 80)
           doc.text(labelLines[line], margin, y)
         }
         if (valueLines[line] !== undefined) {
-          doc.setFont('courier', 'bold')
-          doc.setTextColor(0, 0, 0)
+          doc.setFont('helvetica', 'bold')
+          doc.setTextColor(ink)
           doc.text(valueLines[line], margin + 60, y)
         }
         y += 5
@@ -144,74 +134,86 @@ export async function generatePDF(
 
   // ── Table sections ──────────────────────────────────────────────────────
   for (const table of tables) {
-    if (y > 250) { doc.addPage(); y = margin }
+    if (y > 250) { doc.addPage(); y = top }
 
-    doc.setTextColor(0, 0, 0)
+    doc.setTextColor(ink)
     doc.setFontSize(10)
     doc.setFont('helvetica', 'bold')
-    doc.text(table.title, margin, y)
-    y += 2
+    const titleParts=doc.splitTextToSize(table.title,contentWidth) as string[]
+    for(const part of titleParts){
+      if(y>250){doc.addPage();y=top}
+      doc.text(part,margin,y)
+      y+=5
+    }
+    y-=3
+    doc.setDrawColor('#8eaa9e')
     doc.line(margin, y, margin + contentWidth, y)
     y += 4
 
     // Column widths - distribute evenly
     const colCount = table.headers.length
+    if(!colCount || table.rows.some(row=>row.length!==colCount)) throw Error('Report table headings and row widths differ.')
     const colWidth = contentWidth / colCount
 
-    // Header row
-    doc.setFillColor(17, 17, 17)
-    doc.rect(margin, y - 3, contentWidth, 6, 'F')
-    doc.setTextColor(255, 255, 255)
-    doc.setFontSize(8)
-    doc.setFont('helvetica', 'bold')
-    table.headers.forEach((h, i) => {
-      doc.text(h, margin + i * colWidth + 2, y, { maxWidth: colWidth - 4 })
-    })
-    y += 5
-
-    // Data rows
-    doc.setTextColor(0, 0, 0)
-    doc.setFont('courier', 'normal')
-    doc.setFontSize(7.5)
-    for (let ri = 0; ri < table.rows.length; ri++) {
-      if (y > 275) { doc.addPage(); y = margin }
-
-      const row = table.rows[ri]
-      // Alternate row background
-      if (ri % 2 === 1) {
-        doc.setFillColor(245, 245, 245)
-        doc.rect(margin, y - 3, contentWidth, 5, 'F')
+    const header = () => {
+      doc.setFontSize(8)
+      doc.setFont('helvetica', 'bold')
+      const cells = table.headers.map(h => doc.splitTextToSize(h, colWidth - 4) as string[])
+      const height = Math.max(1, ...cells.map(c => c.length)) * 4 + 3
+      if(height>265-top) throw Error('Table headings exceed the printable area.')
+      if(y+height>270){doc.addPage();y=top}
+      doc.setFillColor(ink)
+      doc.rect(margin, y - 3, contentWidth, height, 'F')
+      doc.setTextColor(255, 255, 255)
+      cells.forEach((cell, i) => doc.text(cell, margin + i * colWidth + 2, y + 1))
+      y += height
+      doc.setTextColor(ink)
+      doc.setFont('helvetica', 'normal')
+      doc.setFontSize(9)
+    }
+    header()
+    for (const [index, row] of table.rows.entries()) {
+      const cells = row.map(cell => doc.splitTextToSize(cell, colWidth - 4) as string[])
+      const lines = Math.max(1, ...cells.map(c => c.length))
+      for (let line = 0; line < lines; line++) {
+        if (y + 6 > 277) {
+          doc.addPage()
+          y = top
+          header()
+        }
+        if (index % 2 === 1) {
+          doc.setFillColor('#edf4f0')
+          doc.rect(margin, y - 3, contentWidth, 6, 'F')
+        }
+        cells.forEach((cell, ci) => {
+          if (cell[line]) doc.text(cell[line], margin + ci * colWidth + 2, y + 1)
+        })
+        y += 6
       }
-
-      row.forEach((cell, ci) => {
-        doc.text(cell, margin + ci * colWidth + 2, y, { maxWidth: colWidth - 4 })
-      })
-      y += 5
     }
     y += 4
   }
 
-  // ── Footer disclaimer ───────────────────────────────────────────────────
-  if (y > 260) { doc.addPage(); y = margin }
-  y += 4
-  doc.setDrawColor(180, 180, 180)
-  doc.line(margin, y, margin + contentWidth, y)
-  y += 3
-  doc.setFontSize(6)
-  doc.setFont('helvetica', 'italic')
-  doc.setTextColor(120, 120, 120)
-  doc.text(
-    'IMPORTANT: This document was generated by METARDU computation tool. All values must be independently verified',
-    margin, y, { maxWidth: contentWidth }
-  )
-  doc.text(
-    'by a licensed surveyor before being relied upon for legal, construction, or registration purposes.',
-    margin, y + 3, { maxWidth: contentWidth }
-  )
-
-  // ── Save ────────────────────────────────────────────────────────────────
-  const filename = `${meta.title.toLowerCase().replace(/\s+/g, '-')}-${new Date().toISOString().slice(0, 10)}.pdf`
-  doc.save(filename)
+  const count=doc.getNumberOfPages()
+  for(let page=1;page<=count;page++){
+    doc.setPage(page)
+    doc.setFillColor(ink).rect(margin,10,1.5,14,'F')
+    doc.setTextColor(ink).setFont('helvetica','bold').setFontSize(16)
+    titleLines.forEach((value,i)=>doc.text(value,margin+5,20+7*i))
+    markSheet(doc,brand,pageWidth-margin-32,12,32,10)
+    doc.setFont('helvetica','normal').setFontSize(9).setTextColor('#446058')
+    const start=28+(titleLines.length-1)*7
+    ;[...detailLines,...refLines].forEach((value,i)=>doc.text(value,margin,start+5*i))
+    doc.setDrawColor('#8eaa9e').setLineWidth(.25).line(margin,top-7,pageWidth-margin,top-7)
+    doc.line(margin,280,pageWidth-margin,280)
+    doc.setFontSize(8).setFont('helvetica','bold').setTextColor('#94471e')
+    doc.text('DRAFT   /   INDEPENDENT REVIEW REQUIRED',margin,285)
+    doc.setFont('helvetica','normal').setTextColor(ink)
+    doc.text(day+'     /     '+page+' of '+count,pageWidth-margin,285,{align:'right'})
+    doc.text('A licensed surveyor must verify these results before legal, construction or registration use.',margin,290)
+  }
+  const filename = meta.title.trim().replace(/[^a-zA-Z0-9_-]+/g, '_') || 'Survey'
+  doc.save(`${filename}_${day}.pdf`)
   } catch (error) {
     logger.error('[METARDU] PDF export failed to load or render', { error: error })
     try {

@@ -1,16 +1,17 @@
-// ──────────────────────────────────────────────────────────────────────────
-// METARDU — Offline IndexedDB Database Layer
-// ──────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// METARDU â€” Offline IndexedDB Database Layer
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Provides persistent offline storage for field book data when surveyors
 // work in areas without connectivity (rural Kenya, underground mines, etc).
 //
 // Stores: observations, stations, measurements, project snapshots
 // Syncs: queued entries pushed to server when back online
-// ──────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
+import { openOfflineDatabase } from './sharedOfflineDatabase'
 import { openDB, IDBPDatabase, DBSchema } from 'idb';
 
-// ─── Schema Definition ───────────────────────────────────────────────────
+// â”€â”€â”€ Schema Definition â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export interface OfflineObservation {
   id: string;
@@ -31,7 +32,7 @@ export interface OfflineObservation {
   edmConstant: number | null;
   ppmSetting: number | null;
   observationDate: string | null;
-  createdAt: number;       // epoch ms — when recorded offline
+  createdAt: number;       // epoch ms â€” when recorded offline
   updatedAt: number;
   synced: boolean;
   syncAttempts: number;
@@ -85,7 +86,7 @@ export interface SyncQueueEntry {
   blocked?: boolean;
 }
 
-interface MetarduOfflineDB extends DBSchema {
+export interface MetarduOfflineDB extends DBSchema {
   observations: {
     key: string;
     value: OfflineObservation;
@@ -133,7 +134,7 @@ interface MetarduOfflineDB extends DBSchema {
   };
 }
 
-// ─── Database Singleton ──────────────────────────────────────────────────
+// â”€â”€â”€ Database Singleton â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 const DB_NAME = 'metardu-offline';
 const DB_VERSION = 2;
@@ -141,11 +142,17 @@ const DB_VERSION = 2;
 let dbInstance: IDBPDatabase<MetarduOfflineDB> | null = null;
 
 export async function getOfflineDB(): Promise<IDBPDatabase<MetarduOfflineDB>> {
+  // Do not upgrade a field device until rollback has been rehearsed.
+  if (process.env.NEXT_PUBLIC_METARDU_OFFLINE_V4 === '1') {
+    // The union schema extends both legacy schemas. Expose only this reader's stores.
+    return openOfflineDatabase() as unknown as Promise<IDBPDatabase<MetarduOfflineDB>>
+  }
+
   if (dbInstance) return dbInstance;
 
   dbInstance = await openDB<MetarduOfflineDB>(DB_NAME, DB_VERSION, {
     upgrade(db, oldVersion, _newVersion) {
-      // ── Version 1: Core stores ──
+      // â”€â”€ Version 1: Core stores â”€â”€
       if (oldVersion < 1) {
         const obsStore = db.createObjectStore('observations', { keyPath: 'id' });
         obsStore.createIndex('by-survey', 'surveyId');
@@ -167,7 +174,7 @@ export async function getOfflineDB(): Promise<IDBPDatabase<MetarduOfflineDB>> {
         db.createObjectStore('meta', { keyPath: 'key' });
       }
 
-      // ── Version 2: Media attachments ──
+      // â”€â”€ Version 2: Media attachments â”€â”€
       if (oldVersion < 2) {
         if (!db.objectStoreNames.contains('media')) {
           const mediaStore = db.createObjectStore('media', { keyPath: 'id' });
@@ -181,7 +188,7 @@ export async function getOfflineDB(): Promise<IDBPDatabase<MetarduOfflineDB>> {
   return dbInstance;
 }
 
-// ─── Cleanup Utilities ───────────────────────────────────────────────────
+// â”€â”€â”€ Cleanup Utilities â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /**
  * Purge expired cache entries and already-synced data older than maxAgeDays.

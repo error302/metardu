@@ -1,0 +1,86 @@
+# Known Issues and Limitations
+
+Last updated: 2026-12-20
+
+This file records verified issues and explicit limits. Items are not disguised as completed
+work. Severity reflects impact on using METARDU for a real surveying job.
+
+## Environment and release
+
+| ID | Severity | Issue | Status / next step |
+| --- | --- | --- | --- |
+| KI-01 | high | `npm run docker:verify` failed with `Docker ps failed. Check Docker access` from this shell | Docker access must be checked by the operator; container health was not asserted one way or the other. No containers were started, stopped or pruned |
+| KI-02 | medium | Checkout has extensive pre-existing uncommitted work (~58 modified tracked files plus untracked files) | Task changes remain uncommitted alongside it; stage only task files for any commit. No unrelated work discarded |
+| KI-03 | high | First milestone is not deployed to `https://metardu.space` | Production promotion gate pending browser QA, every-page audit, Lighthouse/CWV and backup/recovery checks |
+| KI-04 | resolved | Repository-wide `npm run lint` completed this cycle: 3,764 files linted, 0 ESLint errors, 0 warnings, all ratchet baselines held | Focused ESLint on all new/changed task files also passed |
+
+## Verification gaps
+
+| ID | Severity | Issue | Status / next step |
+| --- | --- | --- | --- |
+| KI-05 | high | No real-browser walkthrough of `/cadastral-workflow` demo yet. In a host source preview (`next dev` on port 3100), `/cadastral-workflow` redirects `307` to `/login?next=%2Fcadastral-workflow`; no approved synthetic account credentials were used | Component tests use jsdom with mocked downloads. Run desktop/mobile browser QA with an approved synthetic account or authorized preview session, and inspect downloaded files |
+| KI-06 | high | No Lighthouse or Core Web Vitals measurement yet | Do not claim speed, accessibility or production performance until measured |
+| KI-07 | high | No full website page-by-page audit yet. A dedicated subagent was launched for this but terminated with `Free usage limit reached`, so no every-page evidence exists | Re-run when provider capacity is available; do not treat page coverage as verified |
+| KI-08 | high | Exported PDF, DXF, LandXML and CSV have not been opened in second applications | Automated tests check serialization signatures/strings only. Round-trip and print-size check required |
+| KI-09 | high | No independent surveyor-style review of the new demo wording yet. The launched subagent also terminated with `Free usage limit reached` before producing findings | Re-run the surveyor review before promotion |
+
+## Functional limits of the first milestone
+
+| ID | Severity | Limit | Impact |
+| --- | --- | --- | --- |
+| KI-10 | high | Demo state is browser-local component state; projects, imports, annotations and review decisions are not persisted to project storage | Reloading loses demonstration edits; no multi-user or audit persistence |
+| KI-11 | medium | Demo UI exposes boundary CSV, lot register and preset comparison-defect toggles, but not arbitrary GeoJSON/source file import | Projected GeoJSON import exists and is tested at module level only |
+| KI-12 | medium | Equal-area subdivision supports straight cuts across a convex single-ring boundary; road reserve/frontage checks require an axis-aligned rectangle with four corners | Irregular boundaries, recesses, holes, multi-parcel schemes and non-parallel cuts need manual review or later implementation |
+| KI-13 | medium | Lot register parsing in demo is line-based CSV without quoted-comma support; backend module accepts structured entries | Owner names containing commas must be simplified in the demo textarea |
+| KI-14 | medium | Parcel numbers and owner text are caller-supplied and not checked against registry records | Cannot be treated as legal ownership or official numbering |
+| KI-15 | medium | Annotation support validates targets (project, boundary, plot, vertex) but does not place annotation symbols on the PDF/DXF plan | Notes appear in QA/QC data only; plan composition is not annotation-rendering complete |
+| KI-16 | medium | Road reserve is represented as one declared access region (`PROPOSED_ROAD_RESERVE`); external access regions are supported by module input but not demo UI | Multi-access or irregular access layouts are not interactively demonstrated |
+| KI-17 | medium | Access connectivity is geometric contact only | Never establishes legal right of way, easement, road status or planning compliance |
+
+## Accuracy and output caveats
+
+| ID | Severity | Limit | Impact |
+| --- | --- | --- | --- |
+| KI-18 | high | All fixtures and calculations are synthetic grid measurements | No field accuracy, equipment accuracy or regulatory compliance is proven. The 0.0001 m2 tolerance is numeric reconciliation only |
+| KI-19 | medium | Reconciliation detectors operate on planar projected coordinates with configurable comparison tolerances | Near-duplicate/sliver thresholds are review aids, not statutory definitions; inputs that cannot be judged are reported as not evaluated |
+| KI-20 | medium | PDF/DXF/LandXML exports are marked drafts; no official Kenyan filing form or format certification is implied | Job text in PDF generation is limited by the existing Latin-1-based renderer; unusual characters should be verified |
+| KI-21 | low | Demo download test mocks `URL.createObjectURL` and export generation | Real browser download behavior and large-job performance are unverified |
+| KI-22 | low | The demo's geometry preview is a simple schematic SVG, not a surveying plot with scale/coordinates | It is illustrative only; the generated PDF is the draft printable plan |
+
+## Live production performance and audit findings (Lighthouse, 2026-12-20)
+
+Measured live `https://metardu.space` only; production does **not** include the uncommitted first
+milestone. Lighthouse 13.9.1 lab runs (mobile simulated Slow 4G/4x CPU and desktop), one run per
+URL/profile, no CrUX field data (PageSpeed Insights API returned 429 quota exceeded).
+
+| ID | Severity | Finding |
+| --- | --- | --- |
+| KI-23 | high | Best Practices stuck at 77 on every measured page due to Cloudflare-injected `cdn-cgi/challenge-platform/scripts/jsd/main.js` and deprecated inspector APIs; same script adds ~1.0-1.5 s mobile JS bootup. Fix belongs in Cloudflare configuration (disable JS Detections/Bot Fight for document navigations or scope a skip rule) |
+| KI-24 | high | Mobile lab TBT 1.1-3.2 s on every measured page. Main contributors include OpenLayers bundles on tool/map pages, large page chunks and Cloudflare Rocket Loader (955-1478 ms script on mobile). Consider removing Rocket Loader and lazy-loading OpenLayers / code-splitting tool bodies |
+| KI-25 | high | `/tools/topology-check` mobile single-run CLS 0.302 (poor) attributed to late content shift; repeat measurement needed to confirm variance. Reserve space for result/notice content |
+| KI-26 | high | Mobile lab LCP: `/` 2.1 s, `/tools/area` 2.8 s, `/tools/topology-check` 3.9 s, `/map` 8.2 s, login 4.7 s. `/map` LCP comes from a late notification toast; render above-the-fold heading/intro statically |
+| KI-27 | medium | `/tools/area` and `/tools/topology-check` ship 71-78 requests / ~600-730 KB script on mobile; unused CSS ~40-41 KB with render-blocking 44 KB stylesheet; legacy JS ~29 KB. Split global CSS and reduce unused JS/polyfills |
+| KI-28 | medium | `/` accessibility 96: photo-credit inline links rely on color alone (`link-in-text-block`) | Fix applied in source (`src/app/landing.module.css` adds `text-decoration: underline`); needs deploy and Lighthouse re-measure |
+| KI-29 | medium | `/cadastral-workflow` and `/fieldbook` are auth-gated (307 to `/login?next=...`) and add a redirect hop; anonymous login mobile Performance 57 / LCP 4.7 s. Decide public overview vs auth redirect and optimize login hydration |
+| KI-30 | low | `/map` SEO 66 (`robots.txt` disallows `/map`, no H1/canonical); `/` has no canonical; `no-store` on `/map` and `/login` blocks bfcache. Decide indexing/caching intent explicitly |
+| KI-31 | low | `/tools/area` coordinate table `td-has-header` finding came from the deployed revision; the working tree already includes `<th>` headers (Pt / Northing / Easting) in uncommitted changes. Re-measure after deploy. OSM tile cache lifetimes flagged |
+
+Full lab tables and evidence were produced by the performance subagent in temporary files only;
+this summary records the verified findings and the caveat that no field/CrUX data or
+authenticated-route performance measurement exists yet.
+
+## RTL and loading consistency (fixed this cycle, 2026-12-20)
+
+- The `[dir="rtl"]` CSS overrides in `src/app/globals.css` were removed. They incorrectly
+  forced `text-align: right` globally, flipped `.text-left`/`.text-right`, flipped
+  `pl-*`/`pr-*`/`ml-*`/`mr-*` and forced `rotate-180` icons to no rotation. Standard CSS
+  `dir=rtl` behavior is used instead.
+- All remaining exact `Loading...` / `Loading…` status labels now use the translated
+  `common.loading` string via the new `src/lib/i18n/loadingText.ts` helper.
+
+## Open decisions
+
+- Where persistent cadastral workflows belong in the existing project model (Phase 3).
+- How to represent reviewer decisions relationally without breaking append-only audit and
+  migration compatibility.
+- Which authoritative reference datasets and field tests are acceptable for accuracy evidence.

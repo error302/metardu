@@ -1,3 +1,4 @@
+import { openOfflineDatabase } from './sharedOfflineDatabase'
 import { openDB, DBSchema, IDBPDatabase } from 'idb'
 
 const DB_NAME = 'metardu-offline'
@@ -83,6 +84,12 @@ export interface METARDUDB extends DBSchema {
 let dbPromise: Promise<IDBPDatabase<METARDUDB>> | null = null
 
 export async function getDB(): Promise<IDBPDatabase<METARDUDB>> {
+  // Do not upgrade a field device until rollback has been rehearsed.
+  if (process.env.NEXT_PUBLIC_METARDU_OFFLINE_V4 === '1') {
+    // The union schema extends both legacy schemas. Expose only this reader's stores.
+    return openOfflineDatabase() as unknown as Promise<IDBPDatabase<METARDUDB>>
+  }
+
   if (!dbPromise) {
     dbPromise = openDB<METARDUDB>(DB_NAME, DB_VERSION, {
       upgrade(db, _oldVersion, _newVersion) {

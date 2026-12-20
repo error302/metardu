@@ -1273,34 +1273,6 @@ html.outdoor-mode [class*="text-red"], html.outdoor-mode [class*="text-purple"] 
   border: 0;
 }
 
-/* ========================================================================
-   RTL (Arabic) support — mirrors layout so nothing is cut off
-   ======================================================================== */
-[dir="rtl"] {
-  /* Text and alignment */
-  text-align: right;
-
-  /* Mirror the loading brand lockup so it sits correctly under RTL */
-  .metardu-loading-brand {
-    flex-direction: row-reverse;
-  }
-
-  /* Ensure icons / transforms that assume LTR flow mirror correctly */
-  [class*="rotate-180"],
-  .rotate-180 {
-    transform: rotate(0deg);
-  }
-}
-
-/* Flip horizontal padding/margin utilities under RTL so spacing
-   stays on the correct visual side of elements. */
-[dir="rtl"] .pl-4 { padding-left: 0; padding-right: 1rem; }
-[dir="rtl"] .pr-4 { padding-right: 0; padding-left: 1rem; }
-[dir="rtl"] .ml-4 { margin-left: 0; margin-right: 1rem; }
-[dir="rtl"] .mr-4 { margin-right: 0; margin-left: 1rem; }
-[dir="rtl"] .text-left { text-align: right !important; }
-[dir="rtl"] .text-right { text-align: left !important; }
-
 
 /* Focus visible — keyboard navigation indicator */
 *:focus-visible {

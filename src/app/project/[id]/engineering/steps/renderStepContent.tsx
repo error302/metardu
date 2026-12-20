@@ -2,6 +2,8 @@
 
 import dynamic from 'next/dynamic'
 import { useState } from 'react'
+import { sheetBrand } from '@/lib/export/sheetBrand'
+import { roadRevision } from '@/lib/engineering/roadRevision'
 import type {
   DrainageData,
   EngineeringData,
@@ -72,7 +74,7 @@ function downloadCsv(filename: string, headers: string[], rows: unknown[][]) {
 
 async function downloadSchedulePdf(filename: string, options: import('@/lib/engineering/engineeringSchedulePdf').EngineeringSchedulePdfOptions) {
   const { generateEngineeringSchedulePdf } = await import('@/lib/engineering/engineeringSchedulePdf')
-  const pdf = generateEngineeringSchedulePdf(options)
+  const pdf = generateEngineeringSchedulePdf({...options,brand:await sheetBrand()})
   const blob = new Blob([pdf.buffer as ArrayBuffer], { type: 'application/pdf' })
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
@@ -143,7 +145,7 @@ function DrainageCsvExports({ data, projectName }: { data: DrainageData | null; 
   )
 }
 
-function RoadCsvExports({ data, projectName, crsCode, verticalDatum }: { data: RoadDesignData | null; projectName: string; crsCode: string; verticalDatum: string | null }) {
+function RoadCsvExports({ data, projectName, crsCode, verticalDatum,projectId,distanceMode }: { projectId:string;distanceMode:string|null;data: RoadDesignData | null; projectName: string; crsCode: string; verticalDatum: string | null }) {
   const [pdfError, setPdfError] = useState<string | null>(null)
   const computed = buildRoadSchedules(data, crsCode, verticalDatum)
   const verticalRows = data?.vips ?? []
@@ -158,13 +160,17 @@ function RoadCsvExports({ data, projectName, crsCode, verticalDatum }: { data: R
   const exportPdf = async () => {
     setPdfError(null)
     try {
-      await downloadSchedulePdf('metardu-road-engineering-schedules.pdf', {
+      const revision=await roadRevision(projectId,data,crsCode,verticalDatum,distanceMode)
+      await downloadSchedulePdf('road-schedules-'+revision.slice(0,12)+'.pdf', {
+        revision:revision.slice(0,16),
         title: 'Road engineering schedules',
         projectName,
         coordinateReference: crsCode,
-        sections: roadSchedulePdfSections(exports),
+        sections: roadSchedulePdfSections(exports.filter(item=>item.rows.length)),
         notes: [
           ...computed.issues,
+          'Source SHA-256 '+revision,
+          'Distance basis '+(distanceMode||'undeclared')+'. Recompute after any alignment, grade, template or ground change.',
           `Vertical datum / height reference: ${verticalDatum || 'NOT DECLARED'}.`,
           'Printed numerical values use three decimal places; CSV retains full calculated precision. Horizontal transition stationing is printed separately from curve parameters.',
           'Horizontal curves, parabolic vertical profiles and quantities are freshly evaluated. Tangent-intersection input RL differs from actual curve RL. Centreline coordinate targets require the declared CRS and height reference; manual targets are retained unless alignment levels are selected explicitly.',
@@ -183,7 +189,14 @@ function RoadCsvExports({ data, projectName, crsCode, verticalDatum }: { data: R
       {computed.issues.map(issue => <p role="status" key={issue} className="text-sm text-amber-300">{issue}</p>)}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <button type="button" disabled={exports.every(item => item.rows.length === 0)} onClick={() => void exportPdf()} className="rounded-lg border border-amber-600 px-4 py-3 text-left text-sm text-amber-200 hover:bg-amber-950/50 disabled:cursor-not-allowed disabled:opacity-40">Download road schedules PDF</button>
-        {exports.map(item => <button key={item.filename} type="button" disabled={item.rows.length === 0} onClick={() => downloadCsv(item.filename, item.headers, item.rows)} className="rounded-lg border border-zinc-700 px-4 py-3 text-left text-sm text-zinc-200 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40">↓ {item.name}</button>)}
+        {exports.map(item => <button key={item.filename} type="button" disabled={item.rows.length === 0} onClick={async () => {
+          try {
+            const revision=await roadRevision(projectId,data,crsCode,verticalDatum,distanceMode)
+            downloadCsv(item.filename.replace('.csv','-'+revision.slice(0,12)+'.csv'),
+              [...item.headers,'Source_SHA256','Project_ID','Project_grid','Height_reference','Distance_mode'],
+              item.rows.map(row=>[...row,revision,projectId,crsCode,verticalDatum,distanceMode]))
+          } catch { setPdfError('Could not identify the alignment revision. Review the saved source and retry.') }
+        }} className="rounded-lg border border-zinc-700 px-4 py-3 text-left text-sm text-zinc-200 hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40">↓ {item.name}</button>)}
       </div>
       {pdfError && <p role="alert" className="text-sm text-red-300">{pdfError}</p>}
     </div>
@@ -314,7 +327,7 @@ export function renderStepContent(
             <h3 className="mb-1 text-lg font-semibold text-white">Road calculation schedules</h3>
             <p className="text-sm text-zinc-400">Export the saved project calculations for review or transfer to field tools.</p>
           </div>
-          <RoadCsvExports data={roadData} projectName={project.name} crsCode={projectReferenceSystem?.code ?? ''} verticalDatum={projectReferenceSystem?.verticalDatum ?? null} />
+          <RoadCsvExports projectId={project.id} distanceMode={projectReferenceSystem?.distanceMode ?? null} data={roadData} projectName={project.name} crsCode={projectReferenceSystem?.code ?? ''} verticalDatum={projectReferenceSystem?.verticalDatum ?? null} />
         </div>
       )
     case 'long_section': {

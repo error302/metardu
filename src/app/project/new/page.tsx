@@ -162,7 +162,8 @@ export default function NewProjectPage() {
         return
       }
       setContextCountry(selectedCountry)
-      // Tick the onboarding checklist — the project now exists.
+
+      // Tick the onboarding checklist — the project now exists.
       markOnboardingStepComplete('create-project')
 
       // Measure the confirmed activation step — success-only, after a valid
@@ -267,6 +268,7 @@ export default function NewProjectPage() {
           }`}>
             <div>
               <p>{error}</p>
+              {planLimitReached && <Link href="/projects" className="mr-4 underline">Manage existing projects</Link>}
               {planLimitReached && <Link href="/pricing" className="mt-2 inline-block font-semibold underline underline-offset-2">Compare plans for more projects</Link>}
             </div>
           </div>

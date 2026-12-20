@@ -1,4 +1,5 @@
-'use client';
+'use client'
+import { toCSV } from '@/lib/export/helpers';
 
 // State + handlers for the GCP residual validation tool.
 //
@@ -371,11 +372,14 @@ export function useGCPValidation() {
 
   const handleExportCSV = useCallback(() => {
     if (!validationSummary) return;
-    const header = 'Name,Known_E,Known_N,Known_Z,Software_E,Software_N,Software_Z,Delta_E,Delta_N,Delta_Z,Horizontal_Error,Error_3D,Status';
-    const rows = validationSummary.points.map(p =>
-      `${p.name},${fmt(p.knownE)},${fmt(p.knownN)},${fmt(p.knownZ)},${fmt(p.softwareE)},${fmt(p.softwareN)},${fmt(p.softwareZ)},${fmt(p.deltaE)},${fmt(p.deltaN)},${fmt(p.deltaZ)},${fmt(p.horizontalError)},${fmt(p.error3D)},${p.overallPass ? 'PASS' : 'FAIL'}`
-    );
-    const csv = [sampleDataLoaded ? '# EXAMPLE ONLY - NOT SURVEY EVIDENCE' : '', header, ...rows].filter(Boolean).join('\n');
+    const table = toCSV(
+      ['Name', 'Known_E_m', 'Known_N_m', 'Known_Z_m', 'Software_E_m', 'Software_N_m', 'Software_Z_m', 'Delta_E_m', 'Delta_N_m', 'Delta_Z_m', 'Horizontal_Error_m', 'Error_3D_m', 'Status', 'UTM_zone_label', 'Preset', 'H_limit_m', 'V_limit_m', 'H_RMSE_m', 'V_RMSE_m'],
+      validationSummary.points.map(p => [
+        p.name, ...[p.knownE, p.knownN, p.knownZ, p.softwareE, p.softwareN, p.softwareZ, p.deltaE, p.deltaN, p.deltaZ, p.horizontalError, p.error3D].map(x => fmt(x)),
+        p.overallPass ? 'PASS' : 'FAIL', String(utmZone) + 'S', selectedClass.name, String(selectedClass.horizontal), String(selectedClass.vertical), fmt(validationSummary.hRMSE), fmt(validationSummary.vRMSE),
+      ]),
+    )
+    const csv = (sampleDataLoaded ? '# EXAMPLE ONLY - NOT SURVEY EVIDENCE\n' : '') + table
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -383,7 +387,7 @@ export function useGCPValidation() {
     a.download = 'gcp_validation_report.csv';
     a.click();
     URL.revokeObjectURL(url);
-  }, [validationSummary, sampleDataLoaded]);
+  }, [validationSummary, sampleDataLoaded, selectedClass, utmZone]);
 
   const handlePrint = useCallback(() => {
     window.print();
@@ -394,9 +398,9 @@ export function useGCPValidation() {
     activeTab,
     setActiveTab,
     utmZone,
-    setUtmZone,
+    setUtmZone: (zone: number) => { setValidationSummary(null); setUtmZone(zone) },
     selectedClass,
-    setSelectedClass,
+    setSelectedClass: (value: AccuracyClass) => { setValidationSummary(null); setSelectedClass(value) },
     knownGCPs,
     sampleDataLoaded,
     setKnownGCPs,

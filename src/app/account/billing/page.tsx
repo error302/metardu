@@ -1,4 +1,5 @@
 'use client';
+import { loadingText } from '@/lib/i18n/loadingText'
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import Link from 'next/link'
 import { createClient, type BrowserSession } from '@/lib/api-client/client'
@@ -175,7 +176,7 @@ export default function BillingPage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-[var(--bg-primary)] flex items-center justify-center">
-        <div className="text-[var(--accent)]">Loading...</div>
+        <div className="text-[var(--accent)]">{loadingText()}</div>
       </div>
     )
   }

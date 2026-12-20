@@ -70,7 +70,7 @@ describe('SkeletonHandoff', () => {
     const content = container.querySelector('[data-handoff-content]')
     expect(content).toHaveTextContent('Report ready')
     expect(content).toHaveAttribute('aria-hidden', 'true')
-    expect(container.querySelector('[data-handoff-label]')).toHaveTextContent('Loading…')
+    expect(container.querySelector('[data-handoff-label]')).toHaveTextContent('Loading...')
   })
 
   it('keeps the reserved height after the handoff and reveals the content', () => {

@@ -36,9 +36,9 @@ export interface BaselineResult {
   deltaZ: number
   distance3D: number
   distance2D: number
-  azimuth: number  // Bearing from North (degrees)
-  elevationAngle: number  // Degrees above horizon
-  sigma: number   // Combined uncertainty (meters)
+  azimuth: number | null  // Bearing from North (degrees)
+  elevationAngle: number | null  // Degrees above horizon
+  sigma: number | null  // RMS per axis for independent endpoints (metres)
 }
 
 export interface GNSSNetworkResult {
@@ -52,11 +52,7 @@ export interface GNSSNetworkResult {
     sigmaElevation: number
   }>
   baselines: BaselineResult[]
-  adjustmentStats: {
-    rms: number
-    maxResidual: number
-    degreesOfFreedom: number
-  }
+
 }
 
 /**
@@ -144,28 +140,18 @@ export function computeBaseline(from: GNSSObservation, to: GNSSObservation): Bas
   const deltaZ = to.z - from.z
   
   const distance3D = Math.sqrt(deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ)
-  const distance2D = Math.sqrt(deltaX * deltaX + deltaY * deltaY)
-  
-  // Azimuth from North (0-360 degrees, WCB)
-  let azimuth = toDegrees(Math.atan2(deltaX, deltaY))
-  if (azimuth < 0) azimuth += 360
-  
-  // Elevation angle (angle above horizontal)
-  const elevationAngle = toDegrees(Math.atan2(deltaZ, distance2D))
-  
-  // Combined uncertainty based on DOP and measurement precision
-  let sigma = 0.01  // Base uncertainty 1cm
-  if (from.sigmaX !== undefined && to.sigmaX !== undefined) {
-    sigma = Math.sqrt(
-      (from.sigmaX || 0.01) ** 2 + 
-      (to.sigmaX || 0.01) ** 2 +
-      (from.sigmaY || 0.01) ** 2 + 
-      (to.sigmaY || 0.01) ** 2 +
-      (from.sigmaZ || 0.01) ** 2 + 
-      (to.sigmaZ || 0.01) ** 2
-    ) / Math.sqrt(3)
-  }
-  
+  // Rotate the chord into the tangent plane at the base, independently
+  // of any display origin chosen for the rover coordinates.
+  const base = ecefToGeodetic(from.x, from.y, from.z)
+  const { easting, northing, up } = ecefToENU(to.x, to.y, to.z, base.lat, base.lon, base.h)
+  const distance2D = Math.hypot(easting, northing)
+  const azimuth = distance2D < 1e-8 || Math.hypot(from.x, from.y) < 1e-8
+    ? null : (toDegrees(Math.atan2(easting, northing)) + 360) % 360
+  const elevationAngle = distance3D < 1e-8 ? null : toDegrees(Math.atan2(up, distance2D))
+  const axes = [from.sigmaX, from.sigmaY, from.sigmaZ, to.sigmaX, to.sigmaY, to.sigmaZ]
+  const sigma = axes.every((v): v is number => v !== undefined && Number.isFinite(v) && v >= 0)
+    ? Math.hypot(...axes) / Math.sqrt(3) : null
+
   return {
     from: from.pointName,
     to: to.pointName,
@@ -182,7 +168,7 @@ export function computeBaseline(from: GNSSObservation, to: GNSSObservation): Bas
 
 /**
  * Process GNSS network from base station and rover observations
- * Returns adjusted coordinates in local projection
+ * Returns unadjusted coordinates in the local frame
  */
 export function processGNSSNetwork(
   baseStation: GNSSBaseStation,
@@ -223,19 +209,8 @@ export function processGNSSNetwork(
     })
   }
   
-  // Calculate network statistics
-  const residuals = baselines.map((b) => b.sigma)
-  const rms = Math.sqrt(residuals.reduce((sum, r) => sum + r * r, 0) / residuals.length) || 0
-  
-  return {
-    points,
-    baselines,
-    adjustmentStats: {
-      rms,
-      maxResidual: Math.max(...residuals, 0),
-      degreesOfFreedom: Math.max(observations.length - 3, 1)
-    }
-  }
+  // Coordinates alone supply no redundant observations for an adjustment.
+  return { points, baselines }
 }
 
 /**

@@ -15,6 +15,7 @@ import { ActivityFeed } from '@/components/dashboard/ActivityFeed'
 import DashboardSearch from '@/components/dashboard/DashboardSearch'
 import EmailVerificationNotice from '@/components/dashboard/EmailVerificationNotice'
 import { db, setCurrentUserId } from '@/lib/db'
+import { TIERS } from '@/lib/subscription/featureGates'
 import { getSubscription } from '@/lib/subscription/subscriptionEngine'
 import {
   Activity,
@@ -117,8 +118,10 @@ export default async function DashboardPage() {
   }
 
   const canCreateProject = !projectsLoadFailed && (
-    userIsAdmin || (subscriptionLoadFailed ? projects.length < 1 : subscription?.plan_id !== 'free' || projects.length < 1)
+    userIsAdmin || projects.length < TIERS.free.maxProjects || (!subscriptionLoadFailed && subscription?.plan_id !== 'free')
   )
+  projects=projects.filter(p=>p.status!=='archived')
+  sharedProjects=sharedProjects.filter(p=>p.status!=='archived')
   const trialEndsAt = subscription?.trial_ends_at as string | null | undefined
   const trialEndsAtMs = trialEndsAt ? Date.parse(trialEndsAt) : Number.NaN
   const daysLeft = Number.isFinite(trialEndsAtMs)
@@ -257,8 +260,9 @@ export default async function DashboardPage() {
             </p>
           </div>
           <div className="relative flex shrink-0 flex-wrap items-center gap-3">
+            <Link href="/projects" className="btn btn-secondary">Manage projects</Link>
             {userIsAdmin && <Link href="/admin" prefetch={false} className="btn btn-secondary inline-flex items-center gap-2">Administration <ArrowUpRight className="h-4 w-4" aria-hidden="true" /></Link>}
-            {!projectsLoadFailed && (!subscriptionLoadFailed || projects.length === 0) && canCreateProject ? (
+            {canCreateProject ? (
               <Link href="/project/new" prefetch={false} className="btn btn-primary inline-flex items-center gap-2">
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 {t('dashboard.newProject')}
@@ -391,7 +395,7 @@ export default async function DashboardPage() {
                     className="animate-in fade-in slide-in-from-bottom-3 duration-500 fill-mode-both"
                     style={{ animationDelay: `${Math.min(index, 8) * 60}ms` }}
                   >
-                    <ProjectCard project={project} openLabel={t('project.open')} />
+                    <ProjectCard project={project} allowArchive={!userIsAdmin || project.user_id===user.id} canDelete={!userIsAdmin || project.user_id===user.id} openLabel={t('project.open')} />
                   </div>
                 ))}
               </div>
@@ -407,7 +411,7 @@ export default async function DashboardPage() {
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5">
                 {sharedProjects.map((project) => (
                   <div key={project.id}>
-                    <ProjectCard project={project} openLabel={t('project.open')} />
+                    <ProjectCard project={project} canDelete={false} openLabel={t('project.open')} />
                   </div>
                 ))}
               </div>

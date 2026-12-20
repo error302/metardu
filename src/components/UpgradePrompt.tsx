@@ -7,7 +7,7 @@ export default function UpgradePrompt({ type }: { type: UpgradeType }) {
   const messages: Record<UpgradeType, { title: string; desc: string }> = {
     projects: {
       title: 'Upgrade to Pro',
-      desc: 'Free plan includes 1 project. Upgrade to Pro for unlimited projects.',
+      desc: 'Free plan includes 3 projects. Upgrade to Pro for unlimited projects.',
     },
     dxf: {
       title: 'Upgrade to Pro',

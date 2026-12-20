@@ -1,4 +1,5 @@
 'use client';
+import { loadingText } from '@/lib/i18n/loadingText'
 import { useParams } from 'next/navigation'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
@@ -163,7 +164,7 @@ function ProjectSettingsForm({ projectId }: { projectId: string }) {
   if (loading) {
     return (
       <div className="min-h-screen bg-[var(--bg-primary)] flex items-center justify-center">
-        <div className="text-amber-500">Loading...</div>
+        <div className="text-amber-500">{loadingText()}</div>
       </div>
     )
   }

@@ -175,6 +175,7 @@ export default function SubdivisionGeneratorPage() {
         badge="Cadastral"
       />
 
+      <a className="inline-block py-4 underline" href="/tools/area">Single plot or equal-area subdivision · Calculate coordinate area for the A3 plan and schedule</a>
       <div className="grid lg:grid-cols-[1fr_1fr] gap-6">
         {/* Left: input controls */}
         <div className="space-y-4">

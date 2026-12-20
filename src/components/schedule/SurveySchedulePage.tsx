@@ -1,5 +1,6 @@
 'use client'
 
+import { loadingText } from '@/lib/i18n/loadingText'
 import { useCallback,useEffect,useRef,useState,type FormEvent } from 'react'
 import { useSession } from 'next-auth/react'
 import Link from 'next/link'
@@ -179,7 +180,7 @@ export function SurveySchedulePage({focusedJob,selectedProject,newJob}:{focusedJ
         </div>
         {cancelTarget===job.id&&<div className="mt-4 rounded-lg border border-[var(--border-color)] p-4"><p className="text-sm">Cancel this job and stop its pending reminders? The record will remain in your schedule.</p><div className="mt-3 flex flex-wrap gap-3"><button type="button" disabled={busy===job.id} onClick={()=>{void changeStatus(job,'cancelled')}} className="btn btn-secondary min-h-11">Confirm cancellation</button><button type="button" onClick={()=>setCancelTarget(null)} className="btn btn-secondary min-h-11">Keep job</button></div></div>}
       </article>)}</div>
-      {hasMore&&<button type="button" onClick={()=>{void load(true)}} disabled={loading} className="btn btn-secondary mt-5 min-h-11">{loading?'Loading…':'Load more jobs'}</button>}
+      {hasMore&&<button type="button" onClick={()=>{void load(true)}} disabled={loading} className="btn btn-secondary mt-5 min-h-11">{loading?loadingText():'Load more jobs'}</button>}
     </>}
   </div>
 }

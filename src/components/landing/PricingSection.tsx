@@ -10,7 +10,7 @@ const PRICING = [
     tier: 'Free',
     description: 'For students & occasional use',
     period: '/month',
-    features: ['All quick calculation tools', '1 survey project', 'Up to 50 survey points', 'Watermarked PDF report', 'CSV import'],
+    features: ['All quick calculation tools', '3 survey projects', 'Up to 50 survey points', 'Watermarked PDF report', 'CSV import'],
     cta: 'Start Free',
     href: '/register',
     highlighted: false,

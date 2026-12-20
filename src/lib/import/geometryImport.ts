@@ -34,7 +34,7 @@ export interface SkippedEntity {
 }
 
 export interface GeometryImportReport {
-  sourceFormat: 'geojson' | 'shapefile'
+  sourceFormat: 'geojson' | 'shapefile' | 'kml' | 'gpx' | 'geopackage'
   features: ImportedFeature[]
   /** Fatal or per-feature errors. A report with errors is never a full import. */
   errors: string[]
