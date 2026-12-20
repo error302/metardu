@@ -100,7 +100,7 @@ Added: 2026-12-20
 | T-515 | Wire layers into document creation (page.tsx default doc, projectCadDocument.ts) | done | Both document creators now include buildDefaultLayers() + activeLayerId |
 | T-516 | Unit tests for layer model and handlers | done | `src/lib/cad/__tests__/cadLayers.test.ts` — 26 tests, all passing |
 | T-517 | Run type check / build / tests | done | `tsc --noEmit` clean; 200 tests pass across 17 cad suites |
-| T-518 | Commit all work | pending | Stage only task files per KI-02 |
+| T-518 | Commit all work | done | `a0d6bd5b` — 6 files, layer management system + tests |
 
 ## Blocked or externally gated
 
