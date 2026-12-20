@@ -19,7 +19,10 @@
     "notifications": "Benachrichtigungen",
     "profile": "Profil",
     "account": "Konto",
-    "pricing": "Preise"
+    "pricing": "Preise",
+    "back": "Zurück",
+    "newProject": "Neues Projekt",
+    "accountSettings": "Kontoeinstellungen"
   },
   "auth": {
     "login": "Anmelden",
@@ -53,6 +56,9 @@
     "fail": "Nicht bestanden",
     "saving": "Speichern...",
     "new": "Neu",
+    "tryAgain": "Erneut versuchen",
+    "pageLoadFailed": "Beim Laden dieser Seite ist ein Problem aufgetreten. Dies ist normalerweise ein vorübergehendes Problem.",
+    "reload": "Seite neu laden",
     "exportPdf": "PDF exportieren",
     "exportCsv": "CSV exportieren",
     "exportJson": "JSON exportieren",

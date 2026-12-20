@@ -19,7 +19,10 @@
     "notifications": "Notifications",
     "profile": "Profil",
     "account": "Compte",
-    "pricing": "Tarification"
+    "pricing": "Tarification",
+    "back": "Retour",
+    "newProject": "Nouveau projet",
+    "accountSettings": "Paramètres du compte"
   },
   "auth": {
     "login": "S'identifier",
@@ -53,6 +56,9 @@
     "fail": "Échec",
     "saving": "Enregistrement en cours...",
     "new": "Nouveau",
+    "tryAgain": "Réessayer",
+    "pageLoadFailed": "Un problème est survenu lors du chargement de cette page. Il s'agit généralement d'un problème temporaire.",
+    "reload": "Recharger la page",
     "exportPdf": "Exporter au PDF",
     "exportCsv": "Exporter au CSV",
     "exportJson": "Exporter au JSON",
