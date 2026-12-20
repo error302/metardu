@@ -12,6 +12,7 @@ import { Loader2, ChevronDown, Check, FolderOpen, X } from 'lucide-react'
 import type { CADDocument } from '@/components/cad-editor/CADEditor'
 import { deriveBoundaryMeasurements } from '@/lib/cadGeometry'
 import { parseCadDocument } from '@/lib/cad/cadDocumentValidation'
+import { buildDefaultLayers } from '@/lib/cad/cadLayers'
 import workspaceStyles from '@/components/cad-editor/CadWorkspace.module.css'
 
 const projectListSchema = z.object({ data: z.array(z.object({ id: z.string().min(1), name: z.string(), lr_number: z.string().nullable().optional() })) })
@@ -60,6 +61,8 @@ function createDefaultCADDoc(): CADDocument {
     width: W,
     height: H,
     backgroundImage: null,
+    layers: buildDefaultLayers(),
+    activeLayerId: buildDefaultLayers()[0]?.id,
   }
 }
 

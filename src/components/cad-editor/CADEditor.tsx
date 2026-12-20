@@ -41,6 +41,22 @@ import type { CadTopologyInput } from '@/lib/cad/cadTopologyProtocol'
 import { CadMeasurementsPanel } from './CadMeasurementsPanel'
 import { cadViewport, fitCadGeometry } from '@/lib/cad/cadViewport'
 import { snapToGeometry, type SnapOptions, type SnapType, hasSnap } from '@/lib/cad/cadSnapping'
+import {
+  CADLayer,
+  buildDefaultLayers,
+  validateLayer,
+  sortLayers,
+  layerId,
+  setActiveLayer,
+  toggleLayerVisibility,
+  toggleLayerLocked,
+  setLayerColor,
+  moveLayer,
+  addLayer,
+  deleteLayer,
+  DEFAULT_LAYER_TEMPLATE,
+  type CADLayerTemplate,
+} from '@/lib/cad/cadLayers'
 import { useCadCamera } from './useCadCamera'
 import { CadCopyControls, CadDraftShape, CadLineStyleControl, CadRasterRotation } from './CadDraftControls'
 import { cadDraftBoundsPoints, copyCadDraftShape, makeCadDraftShape, type CadLineStyle } from '@/lib/cad/cadDraftGeometry'
@@ -66,6 +82,8 @@ export interface CADBeacon {
   northing?: number
   symbol?: string    // 'concrete_beacon' | 'iron_peg' | etc.
   locked?: boolean
+  /** Layer this beacon belongs to (defaults to layer '0'). */
+  layerId?: string
 }
 
 export interface CADBoundary {
@@ -78,6 +96,8 @@ export interface CADBoundary {
   distanceM?: number
   type: 'standard' | 'road' | 'water' | 'fence'
   roadLabel?: string
+  /** Layer this boundary belongs to (defaults to layer '0'). */
+  layerId?: string
 }
 
 export interface CADAnnotation {
@@ -91,6 +111,8 @@ export interface CADAnnotation {
   color?: string
   x2?: number
   y2?: number
+  /** Layer this annotation belongs to (defaults to layer '0'). */
+  layerId?: string
 }
 
 export interface CADNorthArrow {
@@ -147,6 +169,10 @@ export interface CADDocument {
   originNorthing?: number
   /** The explicitly registered project CRS; absent means coordinates are unreferenced. */
   coordinateReferenceSystem?: string
+  /** Drawing layers. Always includes at least the default layer '0'. */
+  layers: CADLayer[]
+  /** Id of the currently active layer that new geometry is drawn on. */
+  activeLayerId?: string
 }
 
 export type Tool =
@@ -204,6 +230,48 @@ function getProjectCoordinates(doc: CADDocument, x: number, y: number) {
 
 function isScaleKnown(doc: CADDocument): doc is CADDocument & { metersPerPixel: number } {
   return Number.isFinite(doc.metersPerPixel) && (doc.metersPerPixel ?? 0) > 0
+}
+
+/** Ensure a document carries a layer set and an active layer. Imported or
+ * older documents may predate the layer system, so we normalise on load
+ * and on creation without mutating geometry references. */
+function ensureCadDocument(doc: CADDocument): CADDocument {
+  if (doc.layers && doc.layers.length > 0 && doc.activeLayerId != null) return doc
+  const layers = buildDefaultLayers()
+  const defaultLayer = layers.find(l => l.name === '0') ?? layers[0]
+  return {
+    ...doc,
+    layers,
+    activeLayerId: defaultLayer?.id,
+  }
+}
+
+/** Resolve the active layer, falling back to layer '0' then the first layer. */
+function resolveActiveLayer(doc: CADDocument): CADLayer | null {
+  if (!doc.activeLayerId) {
+    const d0 = doc.layers.find(l => l.name === '0')
+    return d0 ?? (doc.layers[0] ?? null)
+  }
+  return doc.layers.find(l => l.id === doc.activeLayerId) ?? resolveFallbackLayer(doc)
+}
+
+function resolveFallbackLayer(doc: CADDocument): CADLayer | null {
+  return doc.layers.find(l => l.name === '0') ?? doc.layers[0] ?? null
+}
+
+/** Return geometry (beacons, boundaries, annotations) that belongs to
+ * visible layers only, for snapping and rendering. */
+function visibleGeometry(doc: CADDocument): {
+  beacons: CADDocument['beacons']
+  boundaries: CADDocument['boundaries']
+  annotations: CADDocument['annotations']
+} {
+  const visibleIds = new Set(doc.layers.filter(l => l.visible).map(l => l.id))
+  return {
+    beacons: doc.beacons.filter(b => visibleIds.has(b.layerId ?? 'layer-0')),
+    boundaries: doc.boundaries.filter(b => visibleIds.has(b.layerId ?? 'layer-0')),
+    annotations: doc.annotations.filter(a => visibleIds.has(a.layerId ?? 'layer-0')),
+  }
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
@@ -304,8 +372,10 @@ export default function CADEditor({
   }, [])
 
   // Document state with undo/redo history
-  const [doc, setDoc] = useState<CADDocument>(() => ({ ...initialDocument }))
-  const [history, setHistory] = useState<CADDocument[]>([initialDocument])
+  const [doc, setDoc] = useState<CADDocument>(() =>
+    ensureCadDocument({ ...initialDocument })
+  )
+  const [history, setHistory] = useState<CADDocument[]>([ensureCadDocument({ ...initialDocument })])
   const [historyIdx, setHistoryIdx] = useState(0)
   const lastDraftRef = useRef(doc)
 
@@ -326,6 +396,7 @@ export default function CADEditor({
     'monument', 'grid', 'tangent', 'extension', 'coordinate',
   ])
   const [snapTypes, setSnapTypes] = useState<ReadonlySet<SnapType>>(defaultSnapTypes)
+  const [newLayerName, setNewLayerName] = useState('')
   const [propertiesOpen, setPropertiesOpen] = useState(false)
   const [toolsCollapsed,setToolsCollapsed]=useState(false)
   const propertiesId = React.useId()
@@ -487,6 +558,7 @@ export default function CADEditor({
     // Fall back to a pixel tolerance (16 px at unit scale) when uncalibrated.
     const fallbackTolPx = 16 / Math.max(camera.scale ?? 1, 0.01)
 
+    const visible = visibleGeometry(doc)
     const res = snapToGeometry({
       types: snapTypes,
       toleranceM: snapToleranceM > 0 ? snapToleranceM : null,
@@ -494,14 +566,14 @@ export default function CADEditor({
       metersPerPixel: doc.metersPerPixel ?? null,
       gridSizeM: null,
       gridSizePx: 50,
-      beacons: doc.beacons,
-      boundaries: doc.boundaries,
-      annotations: doc.annotations,
+      beacons: visible.beacons,
+      boundaries: visible.boundaries,
+      annotations: visible.annotations,
       cursorX: svgX,
       cursorY: svgY,
     })
 
-    const beacon = res.targetId ? doc.beacons.find(b => b.id === res.targetId) ?? null : null
+    const beacon = res.targetId ? visible.beacons.find(b => b.id === res.targetId) ?? null : null
     return {
       x: res.x,
       y: res.y,
@@ -532,6 +604,7 @@ export default function CADEditor({
     const projectCoordinates = getProjectCoordinates(currentDoc, x, y)
     const easting = eastingVal ?? projectCoordinates?.easting
     const northing = northingVal ?? projectCoordinates?.northing
+    const activeLayer = resolveActiveLayer(currentDoc)
 
     const newBeacon: CADBeacon = {
       id: `b-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -542,6 +615,7 @@ export default function CADEditor({
       northing,
       symbol: symbol || 'concrete_beacon',
       locked: false,
+      layerId: activeLayer?.id,
     }
 
     const nextDoc: CADDocument = {
@@ -555,6 +629,7 @@ export default function CADEditor({
   const connectBoundary = useCallback((fromBeacon: CADBeacon, toBeacon: CADBeacon) => {
     if (fromBeacon.id === toBeacon.id) return
     const currentDoc = docRef.current
+    const activeLayer = resolveActiveLayer(currentDoc)
 
     const measurement=measureCadCanvasSegment(fromBeacon,toBeacon,currentDoc.metersPerPixel)
 
@@ -564,6 +639,7 @@ export default function CADEditor({
       toId: toBeacon.id,
       ...measurement,
       type: 'standard',
+      layerId: activeLayer?.id,
     }
 
     const nextDoc: CADDocument = {
@@ -706,8 +782,9 @@ export default function CADEditor({
         ? { x: eastOrRight / current.metersPerPixel, y: -northOrDown / current.metersPerPixel }
         : { x: eastOrRight, y: northOrDown }
       const copy = copyCadDraftShape(source, offset, crypto.randomUUID())
+      const activeLayer = resolveActiveLayer(current)
       if (current.annotations.length >= 20_000) throw new RangeError('The drawing has reached its draft geometry limit.')
-      pushHistory({ ...current, annotations: [...current.annotations, copy] })
+      pushHistory({ ...current, annotations: [...current.annotations, { ...copy, layerId: activeLayer?.id }] })
       setSelected({ type: 'annotation', id: copy.id })
       setCoordinateError('')
       setCmdLog('Command: COPY > Added an offset draft copy.')
@@ -978,8 +1055,9 @@ export default function CADEditor({
       try {
         const current = docRef.current
         if (current.annotations.length >= 20_000) throw new RangeError('The drawing has reached its draft geometry limit.')
+        const activeLayer = resolveActiveLayer(current)
         const shape = makeCadDraftShape(draftType, activeLineStart, end, draftLineStyle, crypto.randomUUID())
-        pushHistory({ ...current, annotations: [...current.annotations, shape] })
+        pushHistory({ ...current, annotations: [...current.annotations, { ...shape, layerId: activeLayer?.id }] })
         setActiveLineStart(null)
         setTool('select')
         setSelected({ type: 'annotation', id: shape.id })
@@ -1030,12 +1108,14 @@ export default function CADEditor({
         if (startBeacon && currentB.id !== startBeacon.id) {
           const measurement=measureCadCanvasSegment(startBeacon,currentB,updatedDoc.metersPerPixel)
 
+          const activeLayer = resolveActiveLayer(updatedDoc)
           const newBoundary: CADBoundary = {
             id: `bdy-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             fromId: startBeacon.id,
             toId: currentB.id,
             ...measurement,
             type: 'standard',
+            layerId: activeLayer?.id,
           }
 
           const finalDoc: CADDocument = {
@@ -1067,6 +1147,7 @@ export default function CADEditor({
 
     // 3. Annotate Text Tool Click
     if (tool === 'annotate-text') {
+      const activeLayer = resolveActiveLayer(doc)
       const newAnn: CADAnnotation = {
         id: `ann-${Date.now()}`,
         type: 'text',
@@ -1075,6 +1156,7 @@ export default function CADEditor({
         text: 'New Note',
         fontSize: 10,
         color: '#111827',
+        layerId: activeLayer?.id,
       }
       pushHistory({ ...doc, annotations: [...doc.annotations, newAnn] })
       setTool('select')
@@ -1288,8 +1370,9 @@ export default function CADEditor({
         if (typeof reader.result !== 'string') throw new Error('The file could not be read as text.')
         const parsed = parseCadDocument(JSON.parse(reader.result) as unknown)
         if (!parsed) throw new Error('The document has invalid fields or point references.')
-        pushHistory(parsed)
-        onOpenDocument?.(parsed)
+        const normalized = ensureCadDocument(parsed)
+        pushHistory(normalized)
+        onOpenDocument?.(normalized)
         setCoordinateError('')
         setSelected(null); setActiveLineStart(null); setMeasureStart(null); setMeasureResult(null)
         setCalibrationPoints([]); setCalibrationDialogOpen(false)
@@ -1313,10 +1396,13 @@ export default function CADEditor({
     beacons:doc.beacons,boundaries:doc.boundaries,
   }),[doc.width,doc.height,doc.metersPerPixel,doc.originEasting,doc.originNorthing,doc.coordinateReferenceSystem,doc.beacons,doc.boundaries])
   const topology=useCadTopology(geometryInput)
+  const visibleLayerIds = useMemo(() => new Set(doc.layers.filter(l => l.visible).map(l => l.id)), [doc.layers])
   const visibleBoundaries=useMemo(()=>{
     const measurements=new Map(topology.result?.measurements.map(edge=>[edge.id,edge])??[])
-    return doc.boundaries.map(edge=>({...edge,...(measurements.get(edge.id)??{bearing:'—',bearingDeg:undefined,distance:topology.loading?'Checking…':'Unchecked',distanceM:undefined})}))
-  },[doc.boundaries,topology.result,topology.loading])
+    return doc.boundaries
+      .filter(edge => visibleLayerIds.has(edge.layerId ?? 'layer-0'))
+      .map(edge=>({...edge,...(measurements.get(edge.id)??{bearing:'—',bearingDeg:undefined,distance:topology.loading?'Checking…':'Unchecked',distanceM:undefined})}))
+  },[doc.boundaries, visibleLayerIds, topology.result,topology.loading])
 
   const beaconsById = useMemo(() => new Map(doc.beacons.map(beacon => [beacon.id, beacon])), [doc.beacons])
   const selectedBeacon = selected?.type === 'beacon' ? doc.beacons.find(b => b.id === selected.id) : null
@@ -1726,7 +1812,7 @@ export default function CADEditor({
             ))}
 
             {/* ── Beacons (Control & Boundary Points) ── */}
-            {doc.beacons.map(b => {
+            {doc.beacons.filter(b => visibleLayerIds.has(b.layerId ?? 'layer-0')).map(b => {
               const isSelected = selected?.type === 'beacon' && selected.id === b.id
               const isSnapTarget = snappedBeacon?.id === b.id
 
@@ -1781,7 +1867,7 @@ export default function CADEditor({
             })}
 
             {/* ── Text Annotations ── */}
-            {doc.annotations.map(a => {
+            {doc.annotations.filter(a => visibleLayerIds.has(a.layerId ?? 'layer-0')).map(a => {
               const isSelected = selected?.type === 'annotation' && selected.id === a.id
               return (
                 <g
@@ -1953,6 +2039,141 @@ export default function CADEditor({
             setCalibrationPoints([]); setTool('select')
             setCmdLog('Command: REFERENCE > Declared grid applied; supplied coordinates preserved.')
           }} />
+
+          {/* ── Layer Management Panel ── */}
+          <div className="p-2.5 rounded-lg bg-gray-950 border border-gray-800 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-gray-300 text-[10px] uppercase tracking-wider">Layers</span>
+              <button
+                onClick={() => {
+                  const name = newLayerName.trim()
+                  const next = addLayer(doc, name)
+                  if (next) {
+                    setDoc(next)
+                    pushHistory(next)
+                    setNewLayerName('')
+                    setCmdLog('Command: LAYER > Added new layer.')
+                  } else {
+                    setCoordinateError('Could not add layer — name may be blank, duplicate, or invalid.')
+                  }
+                }}
+                className="inline-flex min-h-9 min-w-9 items-center justify-center rounded text-[10px] text-gray-400 hover:text-white border border-gray-700 hover:border-gray-500 px-1.5"
+                title="Add layer"
+              >
+                <Plus className="w-3 h-3" />
+              </button>
+            </div>
+            <input
+              value={newLayerName}
+              onChange={e => setNewLayerName(e.target.value)}
+              placeholder="New layer name…"
+              className="w-full min-h-9 text-[10px] bg-gray-900 border border-gray-800 rounded px-2 py-1 text-gray-200 focus:border-cyan-500 focus:outline-none"
+            />
+            <div className="space-y-0.5">
+              {sortLayers(doc.layers).map(layer => {
+                const active = doc.activeLayerId === layer.id
+                return (
+                  <div key={layer.id} className="group flex items-center gap-1.5 rounded border border-transparent hover:border-gray-600/50 bg-transparent transition-colors">
+                    {/* Visibility */}
+                    <button
+                      onClick={() => {
+                        const next = toggleLayerVisibility(doc, layer.id)
+                        setDoc(next)
+                        pushHistory(next)
+                      }}
+                      aria-label={layer.visible ? 'Show layer' : 'Hide layer'}
+                      className={`inline-flex min-h-8 min-w-8 items-center justify-center rounded text-[9px] ${
+                        layer.visible ? 'text-cyan-400 hover:text-cyan-300' : 'text-gray-600 hover:text-gray-400'
+                      }`}
+                    >
+                      {layer.visible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                    </button>
+                    {/* Lock */}
+                    <button
+                      onClick={() => {
+                        const next = toggleLayerLocked(doc, layer.id)
+                        setDoc(next)
+                        pushHistory(next)
+                      }}
+                      aria-label={layer.locked ? 'Unlock layer' : 'Lock layer'}
+                      className={`inline-flex min-h-8 min-w-8 items-center justify-center rounded text-[9px] ${
+                        layer.locked ? 'text-amber-400 hover:text-amber-300' : 'text-gray-600 hover:text-gray-400'
+                      }`}
+                    >
+                      {layer.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                    </button>
+                    {/* Layer row */}
+                    <button
+                      onClick={() => {
+                        if (layer.id !== doc.activeLayerId) {
+                          const next = setActiveLayer(doc, layer.id)
+                          setDoc(next)
+                          pushHistory(next)
+                          setCmdLog(`Command: LAYER > Active layer set to "${layer.name}".`)
+                        }
+                      }}
+                      aria-label={layer.name}
+                      aria-pressed={active}
+                      className={`flex-1 min-w-0 flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] text-left transition-colors ${
+                        active
+                          ? 'bg-cyan-500/20 border border-cyan-500/40 text-cyan-300'
+                          : 'text-gray-300 hover:bg-gray-800/50 hover:text-gray-100'
+                      } ${layer.system ? 'font-mono' : ''}`}
+                    >
+                      <span className="w-3 h-3 rounded border border-current/60" style={{ backgroundColor: layer.color }} />
+                      <span className="truncate">{layer.name}</span>
+                      <span className="ml-auto text-[9px] font-mono text-gray-500">{layer.lineType}</span>
+                      {active && <span className="ml-1 text-[9px] font-bold text-cyan-400">ACTIVE</span>}
+                    </button>
+                    {/* Move up / down */}
+                    <div className="flex gap-0.5">
+                      <button
+                        onClick={() => {
+                          const next = moveLayer(doc, layer.id, -1)
+                          setDoc(next)
+                          pushHistory(next)
+                        }}
+                        disabled={layer.order <= 0 || layer.system}
+                        aria-label="Move layer up"
+                        className="inline-flex min-h-7 min-w-7 items-center justify-center rounded text-[9px] text-gray-500 hover:text-gray-300 disabled:opacity-30 disabled:cursor-not-allowed"
+                      >
+                        <span className="w-2 h-2">▲</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          const next = moveLayer(doc, layer.id, 1)
+                          setDoc(next)
+                          pushHistory(next)
+                        }}
+                        disabled={layer.order >= doc.layers.length - 1 || layer.system}
+                        aria-label="Move layer down"
+                        className="inline-flex min-h-7 min-w-7 items-center justify-center rounded text-[9px] text-gray-500 hover:text-gray-300 disabled:opacity-30 disabled:cursor-not-allowed"
+                      >
+                        <span className="w-2 h-2">▼</span>
+                      </button>
+                      {(!layer.system && doc.layers.length > 1) && (
+                        <button
+                          onClick={() => {
+                            const next = deleteLayer(doc, layer.id)
+                            if (next) {
+                              setDoc(next)
+                              pushHistory(next)
+                              setCmdLog(`Command: LAYER > Deleted layer "${layer.name}".`)
+                            }
+                          }}
+                          aria-label="Delete layer"
+                          className="inline-flex min-h-7 min-w-7 items-center justify-center rounded text-red-500/60 hover:text-red-400 hover:bg-red-500/10"
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+              {doc.layers.length === 0 && <div className="text-[9px] text-gray-500 italic">No layers</div>}
+            </div>
+          </div>
           {draftToolShape(tool) && <CadLineStyleControl value={draftLineStyle} onChange={setDraftLineStyle} />}
           {doc.backgroundImage && (
             <div className="p-2.5 rounded-lg bg-gray-950 border border-gray-800 space-y-2">

@@ -87,6 +87,21 @@ Added: 2026-12-20
 | T-505 | Run type check / build / tests | done | `tsc --noEmit` clean; 174 tests pass across 16 cad suites |
 | T-506 | Commit all work | done | `8125039b` — 4 files, snapping engine + tests + CADEditor integration |
 
+## Phase 1 — CAD layer management
+
+Added: 2026-12-20
+
+| ID | Task | Status | Evidence |
+| --- | --- | --- | --- |
+| T-511 | Layer data model + default system layers (0, BEACONS, BOUNDARIES, ANNOTATIONS, REFERENCE, QC) | done | `src/lib/cad/cadLayers.ts` — CADLayer, CADLayerType, line weights/types, validation, sorting, default layers, Kenya cadastral template |
+| T-512 | Layer association on geometry (beacons, boundaries, annotations) | done | `layerId` on CADBeacon/CADBoundary/CADAnnotation; `layers` + `activeLayerId` on CADDocument |
+| T-513 | Layer management handlers (add/delete/toggle visibility/toggle lock/set color/move order/set active) | done | Generic functions in cadLayers.ts; delete repoints geometry to layer 0; refuses system/last layer |
+| T-514 | Layer panel UI in properties sidebar (visibility, lock, active, color, line type, order, add/delete) | done | CADEditor.tsx layer panel; geometry filtered to visible layers; snapping scoped to visible layers |
+| T-515 | Wire layers into document creation (page.tsx default doc, projectCadDocument.ts) | done | Both document creators now include buildDefaultLayers() + activeLayerId |
+| T-516 | Unit tests for layer model and handlers | done | `src/lib/cad/__tests__/cadLayers.test.ts` — 26 tests, all passing |
+| T-517 | Run type check / build / tests | done | `tsc --noEmit` clean; 200 tests pass across 17 cad suites |
+| T-518 | Commit all work | pending | Stage only task files per KI-02 |
+
 ## Blocked or externally gated
 
 | ID | Task | Blocker |

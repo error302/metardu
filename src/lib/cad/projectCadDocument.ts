@@ -1,6 +1,7 @@
 import type { CADDocument } from '@/components/cad-editor/CADEditor'
 import { assertProjectedCrs } from '@/lib/spatial/projectCrs'
 import { parseCadGridCoordinate } from './cadDocumentValidation'
+import { buildDefaultLayers } from './cadLayers'
 
 export interface ProjectCadStation {
   pointName?: unknown
@@ -187,6 +188,8 @@ export function buildProjectCadDocument(
       ...(originNorthing !== undefined ? { originNorthing } : {}),
       ...(!referenceIssue && projectCrs ? { coordinateReferenceSystem: projectCrs } : {}),
       backgroundImage: null,
+      layers: buildDefaultLayers(),
+      activeLayerId: buildDefaultLayers()[0]?.id,
     },
     omittedStationCount: stations.length - usable.length,
     ...(referenceIssue ? { referenceIssue } : {}),
