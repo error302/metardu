@@ -151,3 +151,22 @@ Added: 2026-12-20
 | T-301 | Docker runtime inventory (`npm run docker:verify`) | Shell Docker access failed (`Docker ps failed`); operator must check Docker access |
 | T-302 | Production promotion and live smoke test | Depends on T-101, T-102, T-103, T-104 and promotion gate |
 | T-303 | Legal/regulatory form acceptance | Requires licensed-surveyor and authority confirmation; out of scope for software claims |
+
+## Phase 3 — Field-to-finish automation
+
+Added: 2026-12-20
+
+| ID | Task | Status | Evidence |
+| --- | --- | --- | --- |
+| T-701 | Field-to-finish engine unit tests | done | `src/lib/engine/__tests__/fieldToFinish.test.ts` — 13 tests passing |
+| T-702 | Enhanced engine: start/end feature commands (FB/FE markers) | done | Extended `src/lib/engine/fieldToFinish.ts` |
+| T-703 | Enhanced engine: curve commands and curve fitting | done | Extended `src/lib/engine/fieldToFinish.ts` |
+| T-704 | Enhanced engine: breakline support for terrain modeling | done | Extended `src/lib/engine/fieldToFinish.ts` |
+| T-705 | Enhanced engine: offset features from reference lines | done | Extended `src/lib/engine/fieldToFinish.ts` |
+| T-706 | Enhanced engine: uncertain connections flagged for review | done | `uncertainConnections` + `preview` in result |
+| T-707 | Column-mapping import UI for arbitrary CSV/TXT | done | `src/components/cadastral/ColumnMappingImport.tsx` — new component |
+| T-708 | Field-code library management UI (create/import/export/reuse) | pending | Next task |
+| T-709 | Drafting preview UI (preview geometry before committing) | done | Integrated into ColumnMappingImport.tsx preview step |
+| T-710 | KML/GPX/GeoPackage import support | pending | Next task |
+| T-711 | Run type check / build / tests | done | `tsc --noEmit` clean; 20 tests passing |
+| T-712 | Commit all work | pending | Stage only task files per KI-02 |
