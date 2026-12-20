@@ -145,6 +145,6 @@ caller-supplied review data, not legal title. Access connectivity is geometric c
   to `Loading...`.
 - Message key sets for en/ar/de/fr are identical, so switching languages no longer falls back to
   English only for loading labels. Many pages still contain hardcoded English UI strings
-  outside the loading labels; that broader i18n gap is not closed by this cycle.
+  outside the loading labels; that broader i18n gap is not closed by this cycle. The list of the remaining strings is recorded in `KNOWN_ISSUES.md`.
 - Checks: `npx tsc --noEmit -p tsconfig.json --incremental false` exit 0; jest
   `SkeletonHandoff.test.tsx` and `motion-primitives.test.tsx` 12 tests passed.

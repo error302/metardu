@@ -78,6 +78,71 @@ authenticated-route performance measurement exists yet.
 - All remaining exact `Loading...` / `Loading…` status labels now use the translated
   `common.loading` string via the new `src/lib/i18n/loadingText.ts` helper.
 
+## Remaining hardcoded English UI strings (not wired to translations)
+
+60 unique JSX text strings remain outside the shared loading labels. They need t() wiring in the files listed in CURRENT_STATE_AUDIT.md.
+
+- A larger screen makes it easier to review bearings, distances, area and the draft plan before export.
+- Add Row
+- Audit trail
+- Back to Documentation
+- Back to METADU
+- Back to documentation
+- Boundary Monuments
+- Business administration
+- CPD Certificates
+- CSV Import Guide
+- CadastraAI Validator
+- Checking account…
+- Compatible Instruments
+- Connection unavailable
+- Elevation (m)
+- Enterprise Products
+- FIELD DATA / COORDINATE IMPORT
+- Field Projects (Local)
+- Field tools
+- FieldGuard AI
+- Frequently Asked Questions
+- GNSS Receiver
+- Generating Your First Survey Plan — Step by Step
+- Help & Support
+- Invalid reset link
+- Kenya CORS Network
+- Kenyan boundary law, survey assistance, dispute resolution, and AI plan compliance tools
+- Level Book — Arithmetic Check Explained
+- Listing image
+- Loading GeoPDF importer…
+- Loading Survey Assistant...
+- Loading account…
+- Loading set-out…
+- Loading surveyor directory…
+- Loading workflow...
+- Loading your cadastral workflow…
+- Local HMAC Demonstration
+- METARDU API Reference
+- METARDU Documentation
+- METARDU Field
+- METADU account
+- METADU on your device
+- Map failed to load
+- No saved views
+- Page not found
+- Privacy policy
+- Project Name
+- Record the actual calibration date and result using Log calibration. Changing the interval does not rewrite an existing record's due date.
+- Sample parcel 01
+- Secure payment via M-Pesa or PayPal.
+- Something went wrong
+- Survey Guide
+- Survey Name
+- Surveying Manuals
+- Track your METARDU usage
+- View Plans
+- View Source
+- Walk Perimeter
+- Welcome back
+- Your projects.
+
 ## Open decisions
 
 - Where persistent cadastral workflows belong in the existing project model (Phase 3).
