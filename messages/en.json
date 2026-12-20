@@ -19,7 +19,10 @@
     "notifications": "Notifications",
     "profile": "Profile",
     "account": "Account",
-    "pricing": "Pricing"
+    "pricing": "Pricing",
+    "back": "Back",
+    "newProject": "New project",
+    "accountSettings": "Account Settings"
   },
   "auth": {
     "login": "Sign In",
@@ -53,6 +56,9 @@
     "fail": "Fail",
     "saving": "Saving...",
     "new": "New",
+    "tryAgain": "Try again",
+    "pageLoadFailed": "There was a problem loading this page. This is usually a temporary issue.",
+    "reload": "Reload page",
     "exportPdf": "Export PDF",
     "exportCsv": "Export CSV",
     "exportJson": "Export JSON",

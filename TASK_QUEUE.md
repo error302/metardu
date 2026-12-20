@@ -1,0 +1,73 @@
+# Task Queue
+
+Last updated: 2026-12-20
+
+Status values: `done` (source verified), `in_progress`, `pending`, `blocked`.
+Evidence is recorded in `CURRENT_STATE_AUDIT.md` or the referenced files.
+
+## Done in this cycle
+
+| ID | Task | Status | Evidence |
+| --- | --- | --- | --- |
+| T-001 | Audit checkout, live site, existing cadastral/export architecture and preserve dirty work | done | `CURRENT_STATE_AUDIT.md` |
+| T-002 | Add missing reconciliation detectors: overlap, sliver gap, missing number, degenerate ring | done | `topologyDetectors.ts`, tests, 11 cadastral suites passing |
+| T-003 | Add geometric access connectivity inspection | done | `accessConnectivity.ts`, tests |
+| T-004 | Add append-only issue review decisions with blocking waiver guard | done | `issueReview.ts`, tests |
+| T-005 | Build end-to-end subdivision workflow module and exports | done | `subdivisionWorkflow.ts`, `subdivisionWorkflow.test.ts` |
+| T-006 | Add interactive synthetic subdivision workspace under `/cadastral-workflow` | done (source) | `SubdivisionReviewDemo.tsx`, `SubdivisionReviewDemo.test.tsx` |
+| T-007 | Create eight persistent root tracking documents | done | this and sibling root documents |
+| T-008 | Run focused tests, type checks and focused ESLint | done | 135 tests passed; app/test type checks passed; focused ESLint clean |
+| T-009 | Fit the workspace demo into the existing checklist UI and apply verified a11y fixes | done | Boundary schedule preview table, anchor link and header sentence on `/cadastral-workflow`, `aria-busy` exports, scoped table headers, road/frontage hint, landing photo-credit underline |
+| T-010 | Complete repository-wide lint | done | `npm run lint`: 3,764 files, 0 errors, 0 warnings, ratchet baselines held |
+| T-011 | Lighthouse/Core Web Vitals audit of live production | done (lab only) | Mobile Perf `/` 71, `/tools/area` 67, `/tools/topology-check` 44, `/map` 42, login 57; BP 77 site-wide (Cloudflare script); findings KI-23..KI-31; no CrUX field data |
+
+## Next - quality and audit gates
+
+| ID | Task | Priority | Status | Acceptance evidence |
+| --- | --- | --- | --- | --- |
+| T-101 | Browser walkthrough of `/cadastral-workflow` demo on desktop and mobile viewport (requires approved synthetic authenticated session; local preview redirects to `/login`) | P0 | pending | Screenshots/notes for default run, each injected defect, advisory waiver/reopen, annotation error, PDF/DXF/CSV download open/parse |
+| T-102 | Open exported PDF, DXF, LandXML and CSVs in a second application and compare lots, areas, CRS and labels | P0 | pending | Round-trip notes; any discrepancy either fixed or listed in `KNOWN_ISSUES.md` |
+| T-103 | Audit every website page for broken links, wrong claims, misleading buttons, inaccessible controls and layout errors | P0 | blocked | Subagent terminated with `Free usage limit reached`; re-run when provider capacity is available |
+| T-104 | Re-run Lighthouse after deploy to confirm KI-23..KI-31 fixes and measure the new demo route authenticated | P1 | pending | Repeat lab runs plus CrUX field data when available |
+| T-105 | Surveyor-style review of first milestone wording and workflow realism | P0 | blocked | Subagent terminated with `Free usage limit reached`; re-run when provider capacity is available |
+| T-106 | Review background repository-wide lint result and fix only issues caused by this task | P1 | pending | Lint output comparison and focused clean run |
+| T-107 | Check A3 PDF at actual print size; verify scale, legibility and that draft watermark/status is visible | P1 | pending | Printed or print-preview check notes |
+| T-108 | Review Cloudflare configuration for JS Detections/Bot Fight and Rocket Loader impact on Best Practices/TBT | P1 | pending | Operator changes or documented exception; re-run Lighthouse |
+| T-109 | Repeat `/tools/topology-check` mobile Lighthouse run to confirm CLS 0.302; fix shifting block if stable | P1 | pending | Repeat runs and reserved layout height |
+| T-110 | Address verified production accessibility/SEO defects: `/` photo-credit link underline, `/tools/area` table headers, `/map` indexing/canonical/bfcache decision | P2 | pending | Focused fixes with Lighthouse/accessibility evidence |
+| T-111 | Reduce client JS/CSS on `/tools/area`, `/tools/topology-check` and `/map` (lazy OpenLayers, code split, unused CSS) | P2 | pending | Measured bundle and Lighthouse before/after on candidate |
+
+## Next - engineering follow-up
+
+| ID | Task | Priority | Status | Acceptance evidence |
+| --- | --- | --- | --- | --- |
+| T-201 | Persist cadastral demo projects, imports, annotations and reviewer decisions in existing project storage | P1 | pending | Owned project survives reload; audit trail; isolation tests |
+| T-202 | Connect division/reconciliation UI to stored projects rather than synthetic-only component state | P1 | pending | Browser walkthrough with real stored synthetic project |
+| T-203 | Validate candidate build and production promotion on existing `metardu-app` stack with rollback tag | P1 | pending | `docker:verify`, candidate smoke evidence, backup/recovery gate |
+| T-204 | Extend subdivision to non-rectangular convex and vertex-traverse splits with tests | P2 | pending | Accuracy and topology tests; UI copy updated |
+| T-205 | Add independent DXF/LandXML round-trip checks to CI | P2 | pending | Automated parser-based verification |
+| T-206 | Define and execute field-accuracy test plan (`SURVEY_ACCURACY_TESTS.md` section C) | P2 | pending | Field dataset with known reference values and documented tolerances |
+
+## Loading screen + Arabic RTL internationalization fix
+
+Added: 2026-12-20
+
+| ID | Task | Status | Evidence |
+| --- | --- | --- | --- |
+| T-401 | Make LoadingState.tsx self-translate via useLanguage (consistent, translated loading screen) | done | `src/components/shared/LoadingState.tsx` now reads `t('common.loading')` as default message |
+| T-402 | Update all 7 route loading.tsx files to use consistent translated loading | done | `loading.tsx` for root, fieldbook, tools, process, map, dashboard, project/[id] all use FullPageLoading with no hardcoded English message |
+| T-403 | Add head script in root layout.tsx to set dir/lang before paint (prevent RTL flash/cut-off) | done | `src/app/layout.tsx` adds `#metardu-dir-lang` head script setting `document.documentElement.lang`/`dir` from saved preference before body parses |
+| T-404 | Add [dir="rtl"] CSS overrides in globals.css | done | `src/app/globals.css` RTL block mirrors loading brand, text alignment, and horizontal spacing utilities under `[dir="rtl"]` |
+| T-405 | Complete Arabic translations in messages/ar.json (fix Thai bug, translate English strings) | done | Fixed Thai-language bug in `voiceDictation.stopDictation`/`listening`; translated all remaining English strings in `tools.*` descriptions, `toolUI.*`, `fieldMode.*`, `instrument.*`, `photoCapture.processing`, `nav.back/newProject/accountSettings`, `common.tryAgain/pageLoadFailed/reload` |
+| T-406 | Translate hardcoded English in error.tsx and AppErrorBoundary.tsx | done | Both error boundaries now use `t()` for heading, body, buttons and links via new `common.tryAgain/pageLoadFailed/reload` keys |
+| T-407 | Translate hardcoded English in NavBar.tsx ("Back", "New project", "Account Settings") | done | `t('nav.back')`, `t('nav.newProject')`, `t('nav.accountSettings')` |
+| T-408 | Run type check / build / tests | done | `tsc --noEmit` clean; `next build` succeeded (with `--max-old-space-size=4096`); jest suites pass (135 tests across src/__tests__, fieldbook, cad-editor, admin) |
+| T-409 | Commit all work | pending | Stage only task files (per KI-02, preserve unrelated pre-existing modifications) |
+
+## Blocked or externally gated
+
+| ID | Task | Blocker |
+| --- | --- | --- |
+| T-301 | Docker runtime inventory (`npm run docker:verify`) | Shell Docker access failed (`Docker ps failed`); operator must check Docker access |
+| T-302 | Production promotion and live smoke test | Depends on T-101, T-102, T-103, T-104 and promotion gate |
+| T-303 | Legal/regulatory form acceptance | Requires licensed-surveyor and authority confirmation; out of scope for software claims |

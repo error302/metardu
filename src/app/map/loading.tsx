@@ -6,5 +6,5 @@ import { FullPageLoading } from '@/components/shared/LoadingState'
  * the app bar; the map itself fills the viewport once initialised.
  */
 export default function MapLoading() {
-  return <FullPageLoading message="Loading map" />
+  return <FullPageLoading />
 }
