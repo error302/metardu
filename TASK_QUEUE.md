@@ -142,7 +142,7 @@ Added: 2026-12-20
 | T-609 | Unit tests for QA/QC dashboard (rendering, issues, stats, empty state) | done | `src/components/cadastral/__tests__/ReconciliationDashboard.test.tsx` — 8 tests passing |
 | T-610 | Route page for cadastral reconciliation QA/QC | done | `src/app/tools/cadastral-reconciliation/page.tsx` — new |
 | T-611 | Run type check / build / tests | done | `tsc --noEmit` clean; 241 tests pass across 20 CAD + cadastral suites |
-| T-612 | Commit all work | pending | Stage only task files per KI-02 |
+| T-612 | Commit all work | done | `5c9650a4` — 4 files, QA/QC workspace + tests |
 
 ## Blocked or externally gated
 
