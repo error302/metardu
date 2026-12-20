@@ -26,7 +26,8 @@ import {
   Undo2, Redo2, Trash2, Plus, Minus, Lock, Unlock, X,
   MapPin, PenTool, Image as ImageIcon, Ruler,
   Maximize2, Eye, EyeOff, Check, FolderOpen,
-  Compass, Scaling
+  Compass, Scaling, RotateCw, Maximize, Scissors,
+  Link, Edit3, MoveDiagonal
 } from 'lucide-react'
 import { cadCanvasToProject, projectToCadCanvas } from '@/lib/cad/projectCadDocument'
 import { parseCadDocument, parseCadGridCoordinate } from '@/lib/cad/cadDocumentValidation'
@@ -57,6 +58,13 @@ import {
   DEFAULT_LAYER_TEMPLATE,
   type CADLayerTemplate,
 } from '@/lib/cad/cadLayers'
+import {
+  rotatePoint, mirrorPoint, scalePoint,
+  moveSelection, rotateSelection, mirrorSelection, scaleSelection,
+  splitBoundary, joinBoundaries, trimBoundary, extendBoundary,
+  filletCorner, moveBeacon,
+  type CadEditSelection,
+} from '@/lib/cad/cadGeometryEditing'
 import { useCadCamera } from './useCadCamera'
 import { CadCopyControls, CadDraftShape, CadLineStyleControl, CadRasterRotation } from './CadDraftControls'
 import { cadDraftBoundsPoints, copyCadDraftShape, makeCadDraftShape, type CadLineStyle } from '@/lib/cad/cadDraftGeometry'
@@ -400,6 +408,30 @@ export default function CADEditor({
   const [propertiesOpen, setPropertiesOpen] = useState(false)
   const [toolsCollapsed,setToolsCollapsed]=useState(false)
   const propertiesId = React.useId()
+
+  // Geometry editing operation inputs (all empty string = not active)
+  const [editMoveDx, setEditMoveDx] = useState('')
+  const [editMoveDy, setEditMoveDy] = useState('')
+  const [editRotateAngle, setEditRotateAngle] = useState('')
+  const [editRotateCx, setEditRotateCx] = useState('')
+  const [editRotateCy, setEditRotateCy] = useState('')
+  const [editMirrorAx, setEditMirrorAx] = useState('')
+  const [editMirrorAy, setEditMirrorAy] = useState('')
+  const [editMirrorBx, setEditMirrorBx] = useState('')
+  const [editMirrorBy, setEditMirrorBy] = useState('')
+  const [editScaleCx, setEditScaleCx] = useState('')
+  const [editScaleCy, setEditScaleCy] = useState('')
+  const [editScaleSx, setEditScaleSx] = useState('')
+  const [editScaleSy, setEditScaleSy] = useState('')
+  const [editTrimX, setEditTrimX] = useState('')
+  const [editTrimY, setEditTrimY] = useState('')
+  const [editTrimKeepFrom, setEditTrimKeepFrom] = useState(true)
+  const [editSplitX, setEditSplitX] = useState('')
+  const [editSplitY, setEditSplitY] = useState('')
+  const [editExtendTarget, setEditExtendTarget] = useState('')
+  const [editExtendFrom, setEditExtendFrom] = useState(true)
+  const [editFilletRadius, setEditFilletRadius] = useState('')
+  const [editFilletTarget, setEditFilletTarget] = useState('')
   // A phone in landscape has very little vertical room: start with the
   // drawing controls collapsed so the canvas and command bar stay usable.
   // The full toolbar remains one tap away through "Show drawing tools".
@@ -944,6 +976,244 @@ export default function CADEditor({
       window.removeEventListener('keyup', handleKeyUp)
     }
   }, [deleteSelected, undo, redo, activeLineStart])
+
+  // ─── Geometry editing handlers ───────────────────────────────────────────
+
+  function parseNum(s: string): number | null {
+    const v = parseFloat(s)
+    return Number.isFinite(v) ? v : null
+  }
+
+  function selectedBeaconIds(): string[] {
+    const sel = selected
+    if (!sel || sel.type !== 'beacon') return []
+    return [sel.id]
+  }
+
+  function selectedBoundaryIds(): string[] {
+    const sel = selected
+    if (!sel || sel.type !== 'boundary') return []
+    return [sel.id]
+  }
+
+  /** Move selected beacon(s) by entered delta. */
+  const handleEditMove = useCallback(() => {
+    const dx = parseNum(editMoveDx)
+    const dy = parseNum(editMoveDy)
+    if (dx === null || dy === null) {
+      setCoordinateError('Enter valid numeric move deltas.')
+      return
+    }
+    const beaconIds = selectedBeaconIds()
+    if (beaconIds.length === 0) {
+      setCoordinateError('Select a beacon to move.')
+      return
+    }
+    const res = moveSelection(doc, { beaconIds: new Set(beaconIds), boundaryIds: new Set(), annotationIds: new Set() }, dx, dy)
+    setDoc(res.doc)
+    pushHistory(res.doc)
+    setEditMoveDx('')
+    setEditMoveDy('')
+    setCmdLog(`Command: MOVE > ${res.message}`)
+  }, [doc, editMoveDx, editMoveDy, pushHistory, setDoc, selected, setCoordinateError, setCmdLog])
+
+  /** Rotate selected beacon(s) about entered centre by angle. */
+  const handleEditRotate = useCallback(() => {
+    const angle = parseNum(editRotateAngle)
+    const cx = parseNum(editRotateCx)
+    const cy = parseNum(editRotateCy)
+    if (angle === null || cx === null || cy === null) {
+      setCoordinateError('Enter valid numeric rotation angle and centre.')
+      return
+    }
+    const beaconIds = selectedBeaconIds()
+    if (beaconIds.length === 0) {
+      setCoordinateError('Select a beacon to rotate.')
+      return
+    }
+    const res = rotateSelection(doc, { beaconIds: new Set(beaconIds), boundaryIds: new Set(), annotationIds: new Set() }, cx, cy, angle)
+    setDoc(res.doc)
+    pushHistory(res.doc)
+    setEditRotateAngle('')
+    setEditRotateCx('')
+    setEditRotateCy('')
+    setCmdLog(`Command: ROTATE > ${res.message}`)
+  }, [doc, editRotateAngle, editRotateCx, editRotateCy, pushHistory, setDoc, selected, setCoordinateError, setCmdLog])
+
+  /** Mirror selected beacon(s) across entered axis. */
+  const handleEditMirror = useCallback(() => {
+    const ax = parseNum(editMirrorAx)
+    const ay = parseNum(editMirrorAy)
+    const bx = parseNum(editMirrorBx)
+    const by = parseNum(editMirrorBy)
+    if (ax === null || ay === null || bx === null || by === null) {
+      setCoordinateError('Enter valid numeric mirror axis endpoints.')
+      return
+    }
+    const beaconIds = selectedBeaconIds()
+    if (beaconIds.length === 0) {
+      setCoordinateError('Select a beacon to mirror.')
+      return
+    }
+    const res = mirrorSelection(doc, { beaconIds: new Set(beaconIds), boundaryIds: new Set(), annotationIds: new Set() }, ax, ay, bx, by)
+    setDoc(res.doc)
+    pushHistory(res.doc)
+    setEditMirrorAx('')
+    setEditMirrorAy('')
+    setEditMirrorBx('')
+    setEditMirrorBy('')
+    setCmdLog(`Command: MIRROR > ${res.message}`)
+  }, [doc, editMirrorAx, editMirrorAy, editMirrorBx, editMirrorBy, pushHistory, setDoc, selected, setCoordinateError, setCmdLog])
+
+  /** Scale selected beacon(s) about entered centre by factors. */
+  const handleEditScale = useCallback(() => {
+    const cx = parseNum(editScaleCx)
+    const cy = parseNum(editScaleCy)
+    const sx = parseNum(editScaleSx)
+    const sy = parseNum(editScaleSy)
+    if (cx === null || cy === null || sx === null || sy === null) {
+      setCoordinateError('Enter valid numeric scale centre and factors.')
+      return
+    }
+    const beaconIds = selectedBeaconIds()
+    if (beaconIds.length === 0) {
+      setCoordinateError('Select a beacon to scale.')
+      return
+    }
+    const res = scaleSelection(doc, { beaconIds: new Set(beaconIds), boundaryIds: new Set(), annotationIds: new Set() }, cx, cy, sx, sy)
+    setDoc(res.doc)
+    pushHistory(res.doc)
+    setEditScaleCx('')
+    setEditScaleCy('')
+    setEditScaleSx('')
+    setEditScaleSy('')
+    setCmdLog(`Command: SCALE > ${res.message}`)
+  }, [doc, editScaleCx, editScaleCy, editScaleSx, editScaleSy, pushHistory, setDoc, selected, setCoordinateError, setCmdLog])
+
+  /** Split selected boundary at entered point. */
+  const handleEditSplit = useCallback(() => {
+    const x = parseNum(editSplitX)
+    const y = parseNum(editSplitY)
+    if (x === null || y === null) {
+      setCoordinateError('Enter valid numeric split point.')
+      return
+    }
+    const boundaryIds = selectedBoundaryIds()
+    if (boundaryIds.length === 0) {
+      setCoordinateError('Select a boundary to split.')
+      return
+    }
+    const res = splitBoundary(doc, boundaryIds[0], x, y)
+    if (!res) {
+      setCoordinateError('Split point is not on the selected boundary segment.')
+      return
+    }
+    setDoc(res.doc)
+    pushHistory(res.doc)
+    setEditSplitX('')
+    setEditSplitY('')
+    setCmdLog(`Command: SPLIT > ${res.message}`)
+  }, [doc, editSplitX, editSplitY, pushHistory, setDoc, selected, setCoordinateError, setCmdLog])
+
+  /** Join selected boundary with target boundary. */
+  const handleEditJoin = useCallback(() => {
+    const boundaryIds = selectedBoundaryIds()
+    if (boundaryIds.length === 0) {
+      setCoordinateError('Select a boundary to join.')
+      return
+    }
+    const target = editExtendTarget.trim()
+    if (!target) {
+      setCoordinateError('Enter the target boundary ID to join with.')
+      return
+    }
+    const res = joinBoundaries(doc, boundaryIds[0], target)
+    if (!res) {
+      setCoordinateError('Boundaries are not adjacent and collinear, or share a layer.')
+      return
+    }
+    setDoc(res.doc)
+    pushHistory(res.doc)
+    setEditExtendTarget('')
+    setCmdLog(`Command: JOIN > ${res.message}`)
+  }, [doc, editExtendTarget, pushHistory, setDoc, selected, setCoordinateError, setCmdLog])
+
+  /** Trim selected boundary at entered point. */
+  const handleEditTrim = useCallback(() => {
+    const x = parseNum(editTrimX)
+    const y = parseNum(editTrimY)
+    if (x === null || y === null) {
+      setCoordinateError('Enter valid numeric trim point.')
+      return
+    }
+    const boundaryIds = selectedBoundaryIds()
+    if (boundaryIds.length === 0) {
+      setCoordinateError('Select a boundary to trim.')
+      return
+    }
+    const res = trimBoundary(doc, boundaryIds[0], x, y, editTrimKeepFrom)
+    if (!res) {
+      setCoordinateError('Trim point is not on the selected boundary segment.')
+      return
+    }
+    setDoc(res.doc)
+    pushHistory(res.doc)
+    setEditTrimX('')
+    setEditTrimY('')
+    setCmdLog(`Command: TRIM > ${res.message}`)
+  }, [doc, editTrimX, editTrimY, editTrimKeepFrom, pushHistory, setDoc, selected, setCoordinateError, setCmdLog])
+
+  /** Extend selected boundary to meet target boundary. */
+  const handleEditExtend = useCallback(() => {
+    const boundaryIds = selectedBoundaryIds()
+    if (boundaryIds.length === 0) {
+      setCoordinateError('Select a boundary to extend.')
+      return
+    }
+    const target = editExtendTarget.trim()
+    if (!target) {
+      setCoordinateError('Enter the target boundary ID to extend to.')
+      return
+    }
+    const res = extendBoundary(doc, boundaryIds[0], editExtendFrom, target)
+    if (!res) {
+      setCoordinateError('Boundaries are parallel or do not intersect.')
+      return
+    }
+    setDoc(res.doc)
+    pushHistory(res.doc)
+    setEditExtendTarget('')
+    setCmdLog(`Command: EXTEND > ${res.message}`)
+  }, [doc, editExtendTarget, editExtendFrom, pushHistory, setDoc, selected, setCoordinateError, setCmdLog])
+
+  /** Fillet corner between selected boundary and target boundary. */
+  const handleEditFillet = useCallback(() => {
+    const radius = parseNum(editFilletRadius)
+    if (radius === null || radius <= 0) {
+      setCoordinateError('Enter a positive fillet radius.')
+      return
+    }
+    const boundaryIds = selectedBoundaryIds()
+    if (boundaryIds.length === 0) {
+      setCoordinateError('Select a boundary to fillet.')
+      return
+    }
+    const target = editFilletTarget.trim()
+    if (!target) {
+      setCoordinateError('Enter the adjacent boundary ID to fillet with.')
+      return
+    }
+    const res = filletCorner(doc, boundaryIds[0], target, radius)
+    if (!res) {
+      setCoordinateError('Boundaries are not adjacent, or radius is too large.')
+      return
+    }
+    setDoc(res.doc)
+    pushHistory(res.doc)
+    setEditFilletRadius('')
+    setEditFilletTarget('')
+    setCmdLog(`Command: FILLET > ${res.message}`)
+  }, [doc, editFilletRadius, editFilletTarget, pushHistory, setDoc, selected, setCoordinateError, setCmdLog])
 
   // ─── Canvas Mouse Handling ───────────────────────────────────────────────
 
@@ -2335,6 +2605,160 @@ export default function CADEditor({
               <Button size="sm" variant="destructive" onClick={deleteSelected} className="min-h-11 w-full text-xs">
                 Delete Beacon
               </Button>
+
+              {/* ── Beacon Geometry Editing ── */}
+              <div className="p-2 bg-gray-900 rounded border border-gray-800 space-y-2">
+                <span className="font-semibold text-gray-300 text-[10px] uppercase tracking-wider block mb-1">Edit Operations</span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Move ΔE</label>
+                    <Input
+                      value={editMoveDx}
+                      onChange={e => setEditMoveDx(e.target.value)}
+                      placeholder="+10"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Move ΔN</label>
+                    <Input
+                      value={editMoveDy}
+                      onChange={e => setEditMoveDy(e.target.value)}
+                      placeholder="+10"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <button
+                    onClick={handleEditMove}
+                    className="col-span-2 min-h-8 text-[10px] bg-cyan-600 text-white rounded py-0.5 hover:bg-cyan-500 font-mono"
+                  >
+                    Move Beacon
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Rotate Angle (°)</label>
+                    <Input
+                      value={editRotateAngle}
+                      onChange={e => setEditRotateAngle(e.target.value)}
+                      placeholder="45"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Centre E</label>
+                    <Input
+                      value={editRotateCx}
+                      onChange={e => setEditRotateCx(e.target.value)}
+                      placeholder="0"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Centre N</label>
+                    <Input
+                      value={editRotateCy}
+                      onChange={e => setEditRotateCy(e.target.value)}
+                      placeholder="0"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <button
+                    onClick={handleEditRotate}
+                    className="col-span-2 min-h-8 text-[10px] bg-cyan-600 text-white rounded py-0.5 hover:bg-cyan-500 font-mono"
+                  >
+                    Rotate Beacon
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Mirror Axis E1</label>
+                    <Input
+                      value={editMirrorAx}
+                      onChange={e => setEditMirrorAx(e.target.value)}
+                      placeholder="0"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Mirror Axis N1</label>
+                    <Input
+                      value={editMirrorAy}
+                      onChange={e => setEditMirrorAy(e.target.value)}
+                      placeholder="0"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Mirror Axis E2</label>
+                    <Input
+                      value={editMirrorBx}
+                      onChange={e => setEditMirrorBx(e.target.value)}
+                      placeholder="100"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Mirror Axis N2</label>
+                    <Input
+                      value={editMirrorBy}
+                      onChange={e => setEditMirrorBy(e.target.value)}
+                      placeholder="100"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <button
+                    onClick={handleEditMirror}
+                    className="col-span-2 min-h-8 text-[10px] bg-cyan-600 text-white rounded py-0.5 hover:bg-cyan-500 font-mono"
+                  >
+                    Mirror Beacon
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Scale Centre E</label>
+                    <Input
+                      value={editScaleCx}
+                      onChange={e => setEditScaleCx(e.target.value)}
+                      placeholder="0"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Scale Centre N</label>
+                    <Input
+                      value={editScaleCy}
+                      onChange={e => setEditScaleCy(e.target.value)}
+                      placeholder="0"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Scale Factor E</label>
+                    <Input
+                      value={editScaleSx}
+                      onChange={e => setEditScaleSx(e.target.value)}
+                      placeholder="2"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Scale Factor N</label>
+                    <Input
+                      value={editScaleSy}
+                      onChange={e => setEditScaleSy(e.target.value)}
+                      placeholder="2"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <button
+                    onClick={handleEditScale}
+                    className="col-span-2 min-h-8 text-[10px] bg-cyan-600 text-white rounded py-0.5 hover:bg-cyan-500 font-mono"
+                  >
+                    Scale Beacon
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 
@@ -2372,6 +2796,138 @@ export default function CADEditor({
               <Button size="sm" variant="destructive" onClick={deleteSelected} className="min-h-11 w-full text-xs">
                 Delete Boundary
               </Button>
+
+              {/* ── Boundary Geometry Editing ── */}
+              <div className="p-2 bg-gray-900 rounded border border-gray-800 space-y-2">
+                <span className="font-semibold text-gray-300 text-[10px] uppercase tracking-wider block mb-1">Edit Operations</span>
+
+                {/* Split */}
+                <div className="space-y-1">
+                  <label className="text-[9px] text-gray-500 uppercase block">Split at Point</label>
+                  <div className="grid grid-cols-2 gap-1">
+                    <Input
+                      value={editSplitX}
+                      onChange={e => setEditSplitX(e.target.value)}
+                      placeholder="E"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                    <Input
+                      value={editSplitY}
+                      onChange={e => setEditSplitY(e.target.value)}
+                      placeholder="N"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <button
+                    onClick={handleEditSplit}
+                    className="min-h-8 text-[10px] bg-cyan-600 text-white rounded py-0.5 hover:bg-cyan-500 font-mono"
+                  >
+                    Split
+                  </button>
+                </div>
+
+                {/* Trim */}
+                <div className="space-y-1">
+                  <label className="text-[9px] text-gray-500 uppercase block">Trim at Point</label>
+                  <div className="grid grid-cols-2 gap-1">
+                    <Input
+                      value={editTrimX}
+                      onChange={e => setEditTrimX(e.target.value)}
+                      placeholder="E"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                    <Input
+                      value={editTrimY}
+                      onChange={e => setEditTrimY(e.target.value)}
+                      placeholder="N"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="checkbox"
+                      checked={editTrimKeepFrom}
+                      onChange={e => setEditTrimKeepFrom(e.target.checked)}
+                      className="w-3 h-3 rounded border-gray-600 bg-gray-900"
+                    />
+                    <label className="text-[9px] text-gray-400">Keep from-end</label>
+                  </div>
+                  <button
+                    onClick={handleEditTrim}
+                    className="min-h-8 text-[10px] bg-cyan-600 text-white rounded py-0.5 hover:bg-cyan-500 font-mono"
+                  >
+                    Trim
+                  </button>
+                </div>
+
+                {/* Extend */}
+                <div className="space-y-1">
+                  <label className="text-[9px] text-gray-500 uppercase block">Extend to Boundary</label>
+                  <Input
+                    value={editExtendTarget}
+                    onChange={e => setEditExtendTarget(e.target.value)}
+                    placeholder="Boundary ID"
+                    className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                  />
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="checkbox"
+                      checked={editExtendFrom}
+                      onChange={e => setEditExtendFrom(e.target.checked)}
+                      className="w-3 h-3 rounded border-gray-600 bg-gray-900"
+                    />
+                    <label className="text-[9px] text-gray-400">Extend from-end</label>
+                  </div>
+                  <button
+                    onClick={handleEditExtend}
+                    className="min-h-8 text-[10px] bg-cyan-600 text-white rounded py-0.5 hover:bg-cyan-500 font-mono"
+                  >
+                    Extend
+                  </button>
+                </div>
+
+                {/* Join */}
+                <div className="space-y-1">
+                  <label className="text-[9px] text-gray-500 uppercase block">Join with Boundary</label>
+                  <Input
+                    value={editExtendTarget}
+                    onChange={e => setEditExtendTarget(e.target.value)}
+                    placeholder="Boundary ID"
+                    className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                  />
+                  <button
+                    onClick={handleEditJoin}
+                    className="min-h-8 text-[10px] bg-cyan-600 text-white rounded py-0.5 hover:bg-cyan-500 font-mono"
+                  >
+                    Join
+                  </button>
+                </div>
+
+                {/* Fillet */}
+                <div className="space-y-1">
+                  <label className="text-[9px] text-gray-500 uppercase block">Fillet Corner</label>
+                  <div className="grid grid-cols-2 gap-1">
+                    <Input
+                      value={editFilletRadius}
+                      onChange={e => setEditFilletRadius(e.target.value)}
+                      placeholder="Radius"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                    <Input
+                      value={editFilletTarget}
+                      onChange={e => setEditFilletTarget(e.target.value)}
+                      placeholder="Boundary ID"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <button
+                    onClick={handleEditFillet}
+                    className="min-h-8 text-[10px] bg-cyan-600 text-white rounded py-0.5 hover:bg-cyan-500 font-mono"
+                  >
+                    Fillet
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 
