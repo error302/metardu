@@ -118,12 +118,31 @@ Added: 2026-12-20
 
 All Phase 1 items done:
 - Precision drawing (pre-existing)
-- Geometry editing (done)
+- Geometry editing (done — T-521 to T-525)
 - Snapping (done — T-501 to T-506)
 - Layer management (done — T-511 to T-518)
 - Coordinate system integrity (pre-existing)
 - Undo and redo (pre-existing)
 - Reliable persistence (pre-existing)
+
+## Phase 2 — Cadastral intelligence
+
+Added: 2026-12-20
+
+| ID | Task | Status | Evidence |
+| --- | --- | --- | --- |
+| T-601 | Reconciliation detectors library (exact/near duplicate polygons, duplicate parcel numbers, near-duplicate identifiers, duplicate points, degenerate rings, missing parcel numbers, interior overlaps, sliver gaps) | done | `src/lib/cadastral/reconciliation/` — pre-existing, 129 tests passing |
+| T-602 | Scan orchestrator (`runCadastralReconciliation`) composing all detectors | done | `src/lib/cadastral/reconciliation/scan.ts` — pre-existing |
+| T-603 | Access connectivity analysis (geometric contact vs legal access distinction) | done | `src/lib/cadastral/reconciliation/accessConnectivity.ts` — pre-existing |
+| T-604 | Issue review (append-only reviewer decisions, blocking waiver guard) | done | `src/lib/cadastral/reconciliation/issueReview.ts` — pre-existing |
+| T-605 | Subdivision workflow (end-to-end cadastral review draft) | done | `src/lib/cadastral/subdivisionWorkflow.ts` — pre-existing |
+| T-606 | Interactive QA/QC workspace UI — dashboard stats, issue table, filtering | done | `src/components/cadastral/ReconciliationDashboard.tsx` — new |
+| T-607 | Issue detail panel with spatial location, metrics, suggested resolution | done | `IssueDetailPanel` in ReconciliationDashboard.tsx — new |
+| T-608 | Append-only issue review (review/waive/reopen) via applyIssueReviews | done | `IssueDetailPanel` review dialog — new |
+| T-609 | Unit tests for QA/QC dashboard (rendering, issues, stats, empty state) | done | `src/components/cadastral/__tests__/ReconciliationDashboard.test.tsx` — 8 tests passing |
+| T-610 | Route page for cadastral reconciliation QA/QC | done | `src/app/tools/cadastral-reconciliation/page.tsx` — new |
+| T-611 | Run type check / build / tests | done | `tsc --noEmit` clean; 241 tests pass across 20 CAD + cadastral suites |
+| T-612 | Commit all work | pending | Stage only task files per KI-02 |
 
 ## Blocked or externally gated
 
