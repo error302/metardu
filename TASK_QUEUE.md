@@ -62,7 +62,30 @@ Added: 2026-12-20
 | T-406 | Translate hardcoded English in error.tsx and AppErrorBoundary.tsx | done | Both error boundaries now use `t()` for heading, body, buttons and links via new `common.tryAgain/pageLoadFailed/reload` keys |
 | T-407 | Translate hardcoded English in NavBar.tsx ("Back", "New project", "Account Settings") | done | `t('nav.back')`, `t('nav.newProject')`, `t('nav.accountSettings')` |
 | T-408 | Run type check / build / tests | done | `tsc --noEmit` clean; `next build` succeeded (with `--max-old-space-size=4096`); jest suites pass (135 tests across src/__tests__, fieldbook, cad-editor, admin) |
-| T-409 | Commit all work | done | `9cb48486` on feature/collect-merge-2026-12-08, 18 task files staged (unrelated pre-existing modifications left unstaged per KI-02) |
+| T-409 | Commit all work | done | `9cb48486` (18 task files) + `e9f91858` (de/fr translations); unrelated pre-existing modifications left unstaged per KI-02 |
+
+## i18n completion (all four languages)
+
+Added: 2026-12-20
+
+| ID | Task | Status | Evidence |
+| --- | --- | --- | --- |
+| T-410 | Complete German translations (nav.*, common.*) | done | `messages/de.json` now 476/476 strings, 0 missing |
+| T-411 | Complete French translations (nav.*, common.*) | done | `messages/fr.json` now 476/476 strings, 0 missing |
+| T-412 | Verify all four languages have 0 missing strings | done | en: 476/476, ar: 476/476, de: 476/476, fr: 476/476; missing-string script run |
+
+## Phase 1 — CAD snapping engine
+
+Added: 2026-12-20
+
+| ID | Task | Status | Evidence |
+| --- | --- | --- | --- |
+| T-501 | Replace beacon-only pixel snapping with multi-type snapping engine | done | `src/lib/cad/cadSnapping.ts` — endpoint, midpoint, intersection, perpendicular, nearest, monument, grid, tangent, extension, coordinate |
+| T-502 | Metre-based configurable tolerance (not screen pixels) when calibrated | done | `toleranceM` resolved via `metersPerPixel`; pixel fallback when uncalibrated; per AGENTS.md screen pixels never treated as survey units |
+| T-503 | Integrate snapping into CADEditor with snap-type config + tolerance state | done | `CADEditor.tsx` uses `snapToGeometry`; `snapTypes` + `snapToleranceM` state (default 0.5 m) |
+| T-504 | Unit tests for all snap types, tolerance modes, edge cases | done | `src/lib/cad/__tests__/cadSnapping.test.ts` — 23 tests, all passing |
+| T-505 | Run type check / build / tests | done | `tsc --noEmit` clean; 174 tests pass across 16 cad suites |
+| T-506 | Commit all work | pending | Stage only task files per KI-02 |
 
 ## Blocked or externally gated
 

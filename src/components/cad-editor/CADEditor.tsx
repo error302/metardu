@@ -40,6 +40,7 @@ import { useCadTopology } from '@/lib/cad/useCadTopology'
 import type { CadTopologyInput } from '@/lib/cad/cadTopologyProtocol'
 import { CadMeasurementsPanel } from './CadMeasurementsPanel'
 import { cadViewport, fitCadGeometry } from '@/lib/cad/cadViewport'
+import { snapToGeometry, type SnapOptions, type SnapType, hasSnap } from '@/lib/cad/cadSnapping'
 import { useCadCamera } from './useCadCamera'
 import { CadCopyControls, CadDraftShape, CadLineStyleControl, CadRasterRotation } from './CadDraftControls'
 import { cadDraftBoundsPoints, copyCadDraftShape, makeCadDraftShape, type CadLineStyle } from '@/lib/cad/cadDraftGeometry'
@@ -319,6 +320,12 @@ export default function CADEditor({
   const [selected, setSelected] = useState<SelectedItem>(null)
   const [orthoSnap, setOrthoSnap] = useState(false)
   const [snappingEnabled, setSnappingEnabled] = useState(true)
+  const [snapToleranceM, setSnapToleranceM] = useState(0.5) // 0.5 m default tolerance
+  const defaultSnapTypes: ReadonlySet<SnapType> = new Set([
+    'endpoint', 'midpoint', 'intersection', 'perpendicular', 'nearest',
+    'monument', 'grid', 'tangent', 'extension', 'coordinate',
+  ])
+  const [snapTypes, setSnapTypes] = useState<ReadonlySet<SnapType>>(defaultSnapTypes)
   const [propertiesOpen, setPropertiesOpen] = useState(false)
   const [toolsCollapsed,setToolsCollapsed]=useState(false)
   const propertiesId = React.useId()
@@ -464,25 +471,45 @@ export default function CADEditor({
   }, [history, historyIdx])
 
   // ─── Snapping detection ──────────────────────────────────────────────────
-  const getSnapCoords = useCallback((svgX: number, svgY: number): { x: number; y: number; beacon: CADBeacon | null } => {
-    if (!snappingEnabled || doc.beacons.length === 0) return { x: svgX, y: svgY, beacon: null }
-    const SNAP_RADIUS = 16 / camera.scale
-    let nearest: CADBeacon | null = null
-    let minDist = SNAP_RADIUS
-
-    for (const b of doc.beacons) {
-      const d = Math.hypot(b.x - svgX, b.y - svgY)
-      if (d < minDist) {
-        minDist = d
-        nearest = b
-      }
+  const getSnapCoords = useCallback((svgX: number, svgY: number): {
+    x: number
+    y: number
+    beacon: CADBeacon | null
+    type: SnapType | null
+    distancePx: number
+  } => {
+    if (!snappingEnabled) {
+      return { x: svgX, y: svgY, beacon: null, type: null, distancePx: Infinity }
     }
 
-    if (nearest) {
-      return { x: nearest.x, y: nearest.y, beacon: nearest }
+    // Tolerance: prefer metre-based tolerance when calibrated so snap
+    // behaviour is consistent in real-world survey units at any zoom.
+    // Fall back to a pixel tolerance (16 px at unit scale) when uncalibrated.
+    const fallbackTolPx = 16 / Math.max(camera.scale ?? 1, 0.01)
+
+    const res = snapToGeometry({
+      types: snapTypes,
+      toleranceM: snapToleranceM > 0 ? snapToleranceM : null,
+      tolerancePx: fallbackTolPx,
+      metersPerPixel: doc.metersPerPixel ?? null,
+      gridSizeM: null,
+      gridSizePx: 50,
+      beacons: doc.beacons,
+      boundaries: doc.boundaries,
+      annotations: doc.annotations,
+      cursorX: svgX,
+      cursorY: svgY,
+    })
+
+    const beacon = res.targetId ? doc.beacons.find(b => b.id === res.targetId) ?? null : null
+    return {
+      x: res.x,
+      y: res.y,
+      beacon,
+      type: res.type,
+      distancePx: res.distancePx,
     }
-    return { x: svgX, y: svgY, beacon: null }
-  }, [doc.beacons, snappingEnabled, camera.scale])
+  }, [doc.beacons, doc.boundaries, doc.annotations, doc.metersPerPixel, snappingEnabled, camera.scale, snapTypes, snapToleranceM])
 
   // Convert client mouse coordinates to SVG diagram space
   const clientToSvgCoords = useCallback((clientX: number, clientY: number): { x: number; y: number } => {
