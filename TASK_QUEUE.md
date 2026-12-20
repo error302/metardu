@@ -102,6 +102,29 @@ Added: 2026-12-20
 | T-517 | Run type check / build / tests | done | `tsc --noEmit` clean; 200 tests pass across 17 cad suites |
 | T-518 | Commit all work | done | `a0d6bd5b` — 6 files, layer management system + tests |
 
+## Phase 1 — CAD geometry editing (complete)
+
+Added: 2026-12-20
+
+| ID | Task | Status | Evidence |
+| --- | --- | --- | --- |
+| T-521 | Geometry editing library (move, rotate, mirror, scale, trim, extend, split, join, fillet) | done | `src/lib/cad/cadGeometryEditing.ts` — pure immutable operations, metre-based measurements |
+| T-522 | Geometry editing unit tests | done | `src/lib/cad/__tests__/cadGeometryEditing.test.ts` — 27 tests, all passing |
+| T-523 | Geometry editing UI integration in CADEditor | done | Beacon panel (move/rotate/mirror/scale) + boundary panel (split/trim/extend/join/fillet) in properties sidebar |
+| T-524 | Run type check / build / tests | done | `tsc --noEmit` clean; 227 tests pass across 18 CAD suites |
+| T-525 | Commit all work | done | `d80c0814` — CADEditor.tsx geometry editing UI integration |
+
+## Phase 1 complete
+
+All Phase 1 items done:
+- Precision drawing (pre-existing)
+- Geometry editing (done)
+- Snapping (done — T-501 to T-506)
+- Layer management (done — T-511 to T-518)
+- Coordinate system integrity (pre-existing)
+- Undo and redo (pre-existing)
+- Reliable persistence (pre-existing)
+
 ## Blocked or externally gated
 
 | ID | Task | Blocker |
