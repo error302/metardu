@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { ChevronRight, Compass, LandPlot, NotebookPen, Ruler } from 'lucide-react'
 import { tr } from '@/lib/i18n/runtime'
 
-export const metadata: Metadata = { title: 'Field tools | METARDU' }
+export const metadata: Metadata = { title: tr('ui.fieldTools') + ' | METARDU' }
 
 const tools = [
   { href: '/tools/distance', label: 'Distance and bearing', detail: 'Calculate a grid distance and bearing from two coordinates.', icon: Compass },

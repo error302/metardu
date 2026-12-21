@@ -270,7 +270,7 @@ export default async function AuditLogsPage({ searchParams }: Props) {
             })}
           </ol>
 
-          <nav className="mt-4 flex items-center justify-between gap-2" aria-label="Audit trail pages">
+          <nav className="mt-4 flex items-center justify-between gap-2" aria-label={tr('ui.auditTrailPages')}>
             {filters.page > 1 ? (
               <Link href={auditHref({ ...filters, page: filters.page - 1 })} className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-[var(--border-color)] px-3 text-sm text-[var(--text-secondary)]">
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Newer

@@ -33,7 +33,7 @@ const sections = [
     ]
   },
   {
-    title: 'CSV Import Guide',
+    title: tr('ui.csvImportGuide'),
     items: [
       { href: '/docs/csv-import', label: 'Supported Formats' },
       { href: '/docs/csv-import#samples', label: 'Sample Files' },

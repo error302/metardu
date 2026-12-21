@@ -29,7 +29,7 @@ const PRICING = [
     tier: 'Team',
     description: 'For surveying firms',
     period: '/month',
-    features: ['Everything in Pro', `${requirePlan('team').includedSeats} included seats`, 'Shared project workspace', 'Role-based access', tr('ui.auditTrail')],
+    features: [tr('ui.everythingInPro'), `${requirePlan('team').includedSeats} included seats`, tr('ui.sharedProjectWorkspace'), tr('ui.roleBasedAccess'), tr('ui.auditTrail')],
     cta: 'Start Team',
     href: '/checkout?plan=team',
     highlighted: false,

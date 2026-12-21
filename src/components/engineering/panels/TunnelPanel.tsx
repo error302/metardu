@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { ENGINEERING_QA } from '@/lib/engine/engineering';
+import { tr } from '@/lib/i18n/runtime'
 
 function computeBearing(from: { easting: number; northing: number }, to: { easting: number; northing: number }): number {
   const dE = to.easting - from.easting;
@@ -245,7 +246,7 @@ export function TunnelPanel() {
                   <thead>
                     <tr className="text-zinc-400 border-b border-zinc-700">
                       <th className="text-left py-2">Chainage (m)</th>
-                      <th className="text-left py-2">Design Elevation (m)</th>
+                      <th className="text-left py-2">{tr('ui.designElevation')}</th>
                       <th className="text-left py-2">Distance from Inlet (m)</th>
                     </tr>
                   </thead>

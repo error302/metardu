@@ -65,7 +65,7 @@ export default function RoadCompletionCertificatePanel({
   // ─── FIX #4: Validation ────────────────────────────────────────────────────────
   const validate = (): boolean => {
     const errors: string[] = []
-    if (!data.projectName.trim()) errors.push('Project Name is required')
+    if (!data.projectName.trim()) errors.push(tr('ui.projectName') + ' is required')
     if (!data.roadName.trim()) errors.push('Road Name is required')
     if (!data.county.trim()) errors.push('County is required')
     if (!data.roadClass.trim()) errors.push('Road class is required')

@@ -95,7 +95,7 @@ function OwnedCollector({ ownerId, projectId }: { ownerId: string; projectId: st
         if (!active) return
         try {
           const cached = cachedReference(referenceKey); setReference(cached)
-          setMessage(cached ? 'Connection unavailable. Review and confirm the cached reference before capturing; server checks still govern delivery.' : 'Project reference unavailable and no device copy exists. Reconnect to load the declaration.')
+          setMessage(cached ? tr('ui.connectionUnavailable') + '. Review and confirm the cached reference before capturing; server checks still govern delivery.' : 'Project reference unavailable and no device copy exists. Reconnect to load the declaration.')
         } catch (error) { setMessage(error instanceof Error ? error.message : 'Reference unavailable.') }
       }
     }

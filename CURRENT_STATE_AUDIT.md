@@ -145,10 +145,14 @@ caller-supplied review data, not legal title. Access connectivity is geometric c
   to `Loading...`.
 - Added a top-level `ui` object with the 60 remaining JSX text strings to
   `messages/en.json`, `messages/ar.json`, `messages/de.json` and `messages/fr.json`
-  (same 60 keys in all four). Affected `.tsx` files now call `tr('ui.<key>')` from
+  (same keys in all four). Affected `.tsx` files now call `tr('ui.<key>')` from
   `src/lib/i18n/runtime.ts`; `setCurrentLanguage`/`tr` live in `src/lib/i18n/runtime.ts`,
   and `LanguageContext` seeds the override. The loading screen shows the METADU logo only
-  (`showWordmark={false}`).
+  (`showWordmark={false}`). A follow-up pass added 9 more `ui` keys
+  (auditTrailPages, baseElevation, meanElevation, crestElevation, designElevation,
+  scanForGnssReceivers, everythingInPro, sharedProjectWorkspace, roleBasedAccess) and
+  wired the remaining clear-cut `.tsx` labels, table headers, aria-labels and metadata
+  titles.
 - Data labels, metadata titles and aria-labels still contain hardcoded English. The remaining
   fragments are listed in `KNOWN_ISSUES.md`.
 - Checks: `npx tsc --noEmit -p tsconfig.json --incremental false` exit 0; jest

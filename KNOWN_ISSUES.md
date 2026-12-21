@@ -80,16 +80,17 @@ authenticated-route performance measurement exists yet.
 
 ## Hardcoded English UI fragments outside the ui.* wiring
 
-The 60 JSX text strings are wired now. Each message file has a top-level `ui` object with the
-same 60 keys; affected files call `tr('ui.<key>')` from `src/lib/i18n/runtime.ts`.
-The loading screen shows the METADU logo only (no wordmark).
+The 60 JSX text strings are wired, and a follow-up pass wired the remaining clear-cut
+`.tsx` labels, table headers, aria-labels and metadata titles. Each message file has a
+top-level `ui` object (69 keys now); affected files call `tr('ui.<key>')` from
+`src/lib/i18n/runtime.ts`. The loading screen shows the METADU logo only (no wordmark).
 
 A small set of data labels, metadata titles, aria-labels and comment text still contain
-hardcoded English, for example: `elevation: 'Elevation (m)'`,
-`title: 'Help & Support - METARDU'`, `aria-label="Audit trail pages"`,
-`'Project Name is required'`, `'FieldGuard AI - Data Cleaner'`,
-`'Base Elevation (m)'`, `'Scan for GNSS Receivers'`, the PricingSection feature strings and
-NavBar's `'Field tools'`. These are not part of the 60 wired strings.
+hardcoded English, for example: comment lines in `src/app/audit-logs/page.tsx`,
+`src/app/map/MapErrorBoundary.tsx` and `src/components/shared/AppErrorBoundary.tsx`,
+the `Base Elevation (m)`-style strings in `src/lib` report builders, and long mixed
+sentences such as the dashboard "Welcome back, {firstName}. ..." text. These are not part
+of the wired keys.
 
 ## Open decisions
 

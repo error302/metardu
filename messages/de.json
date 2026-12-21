@@ -579,6 +579,15 @@
     "viewSource": "Quelle anzeigen",
     "walkPerimeter": "Peripherie abwandeln",
     "welcomeBack": "Willkommen zurueck",
-    "yourProjects": "Deine Projekte."
+    "yourProjects": "Deine Projekte.",
+    "auditTrailPages": "Audit-Trail-Seiten",
+    "baseElevation": "Basishoehe (m)",
+    "meanElevation": "Mittelhoehe (m)",
+    "crestElevation": "Crest-Hoehe (m)",
+    "designElevation": "Entwurfs-Hoehe (m)",
+    "scanForGnssReceivers": "GNSS-Empfänger scannen",
+    "everythingInPro": "Alles im Pro",
+    "sharedProjectWorkspace": "Geteilte Projekt-Workspace",
+    "roleBasedAccess": "Rollenbasierte Zugriffe"
   }
 }

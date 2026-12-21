@@ -231,8 +231,8 @@ export function DamPanel({ projectId: _projectId, subtype: _subtype }: Engineeri
               />
             </div>
             <div>
-              <label className="text-sm text-zinc-400" htmlFor="crest-elevation-m">Crest Elevation (m)</label>
-              <input id="crest-elevation-m" aria-label="Crest Elevation (m)"
+              <label className="text-sm text-zinc-400" htmlFor="crest-elevation-m">{tr('ui.crestElevation')}</label>
+              <input id="crest-elevation-m" aria-label={tr('ui.crestElevation')}
                 type="number"
                 value={crestElevation}
                 onChange={(e) => setCrestElevation(parseFloat(e.target.value) || 0)}

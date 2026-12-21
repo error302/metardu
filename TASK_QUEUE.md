@@ -21,7 +21,7 @@ Evidence is recorded in `CURRENT_STATE_AUDIT.md` or the referenced files.
 | T-010 | Complete repository-wide lint | done | `npm run lint`: 3,764 files, 0 errors, 0 warnings, ratchet baselines held |
 | T-011 | Lighthouse/Core Web Vitals audit of live production | done (lab only) | Mobile Perf `/` 71, `/tools/area` 67, `/tools/topology-check` 44, `/map` 42, login 57; BP 77 site-wide (Cloudflare script); findings KI-23..KI-31; no CrUX field data |
 | T-012 | Loading status labels follow the active language; incorrect RTL CSS overrides removed | done | `src/lib/i18n/loadingText.ts`, 13 files unified to `loadingText()`, `tsc --noEmit` exit 0, jest SkeletonHandoff + motion-primitives 12 passed |
-| T-013 | Wire remaining hardcoded English JSX strings to `t('ui.*')` keys | done | `ui` object with 60 keys in `messages/en.json`, `messages/ar.json`, `messages/de.json`, `messages/fr.json`; affected `.tsx` files call `tr('ui.<key>')`; `tsc --noEmit` exit 0; focused jest suites passed |
+| T-013 | Wire remaining hardcoded English JSX strings to `t('ui.*')` keys | done | `ui` object with 69 keys in `messages/en.json`, `messages/ar.json`, `messages/de.json`, `messages/fr.json`; affected `.tsx` files call `tr('ui.<key>')`; `tsc --noEmit` exit 0; focused jest suites passed |
 
 ## Next - quality and audit gates
 

@@ -391,7 +391,7 @@ export function GNSSConnectionPanel({
                 ) : (
                   <>
                     <BluetoothSearching className="w-5 h-5" />
-                    Scan for GNSS Receivers
+                    {tr('ui.scanForGnssReceivers')}
                   </>
                 )}
               </button>

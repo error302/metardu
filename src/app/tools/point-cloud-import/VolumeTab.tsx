@@ -22,6 +22,7 @@ import {
   type VolumeResult,
 } from '@/lib/compute/pointCloudVolume'
 import { Layers, TrendingDown, TrendingUp, ArrowDownToLine, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { tr } from '@/lib/i18n/runtime'
 
 interface VolumeTabProps {
   /** Points from the imported point cloud */
@@ -109,7 +110,7 @@ export function VolumeTab({ points }: VolumeTabProps) {
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="block text-xs text-[var(--text-muted)] mb-1" htmlFor="base-elevation-m">
-            Base Elevation (m)
+            {tr('ui.baseElevation')}
           </label>
           <input id="base-elevation-m"
             type="number"

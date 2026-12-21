@@ -579,6 +579,15 @@
     "viewSource": "Voir la source",
     "walkPerimeter": "Parcourir le perimetre",
     "welcomeBack": "Bon retour",
-    "yourProjects": "Vos projets."
+    "yourProjects": "Vos projets.",
+    "auditTrailPages": "Pages du suivi d'audit",
+    "baseElevation": "Altitude de base (m)",
+    "meanElevation": "Altitude moyenne (m)",
+    "crestElevation": "Altitude du sommet (m)",
+    "designElevation": "Altitude de conception (m)",
+    "scanForGnssReceivers": "Rechercher des recepteurs GNSS",
+    "everythingInPro": "Tout dans Pro",
+    "sharedProjectWorkspace": "Espace de travail partage",
+    "roleBasedAccess": "Acces base sur les roles"
   }
 }
