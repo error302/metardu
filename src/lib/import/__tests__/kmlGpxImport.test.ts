@@ -102,15 +102,17 @@ describe('KML import', () => {
     const polygon = report.features.find((f) => f.geometry.type === 'Polygon')
     expect(polygon).toBeDefined()
     expect(polygon?.properties.name).toBe('Building 1')
-    expect(polygon?.geometry.coordinates.length).toBeGreaterThanOrEqual(1)
-    expect(polygon?.geometry.coordinates[0].length).toBeGreaterThanOrEqual(4)
+    const polygonRings = polygon?.geometry.type === 'Polygon' ? polygon.geometry.coordinates : []
+    expect(polygonRings.length).toBeGreaterThanOrEqual(1)
+    expect(polygonRings[0].length).toBeGreaterThanOrEqual(4)
   })
 
   it('imports linestring features', () => {
     const line = report.features.find((f) => f.geometry.type === 'LineString')
     expect(line).toBeDefined()
     expect(line?.properties.name).toBe('Fence Line')
-    expect(line?.geometry.coordinates.length).toBe(3)
+    const lineCoords = line?.geometry.type === 'LineString' ? line.geometry.coordinates : []
+    expect(lineCoords.length).toBe(3)
   })
 })
 

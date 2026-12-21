@@ -199,3 +199,19 @@ Remaining limits (not fixed in this pass):
 - Before the lazy locale chunk loads, client components start in English (server pages use the cookie). After the chunk loads, `useTr()` and `useLanguage()` switch the page together.
 - No browser visual check of Arabic RTL layout was done after this pass. Check `/`, `/login`, `/dashboard`, `/notifications` and one tool page in Arabic on desktop and mobile.
 - `next build` completed with exit 0 on retry (compile, type check and route table passed). The first attempt hit a worker exit 0xC0000142 in this environment. `tsc --noEmit` passes.
+
+## Field-to-finish pass (2026-12-21)
+
+Done in source:
+
+- Added `/tools/field-to-finish` page wiring `FieldCodeLibraryManager` and `ColumnMappingImport`, with a `Field Layout` registry entry (`BETA`) in `src/lib/tools/registry.ts`. Also registered the existing `/tools/cadastral-reconciliation` route in the registry, fixing `registry.test.ts`.
+- Fixed `FieldCodeLibraryManager`: saved libraries are loaded before seeding the default, callbacks use refs, New Code opens the add form and Add Code adds the code, inline edit no longer opens the add form, and import/export JSON is typed and validated.
+- `ColumnMappingImport` derives its preview with `useMemo`, handles quoted CSV fields, uses the supplied code table/library name, and downloads real DXF via `fieldToFinishDXF`.
+- Added tests: `FieldCodeLibraryManager.test.tsx` (4), `ColumnMappingImport.test.tsx` (3), `field-to-finish/page.test.tsx` (1), `geopackageImport.test.ts` (3); fixed KML/GPX test type narrowing and `ReconciliationDashboard.test.tsx` jest-dom typings.
+
+Remaining limits (not fixed in this pass):
+
+- GeoPackage support is validation only: `importGeoPackage` checks the SQLite header and `gpkg_contents` marker, then returns an explicit "not yet implemented" error. A full browser reader needs a SQLite/WASM dependency such as `sql.js`, which was not added.
+- KML/GPX adapters parse files and have module tests, but the field-to-finish upload UI accepts CSV/TXT only; KML/GPX are not yet wired into that UI or the linework engine.
+- Field-code libraries persist in browser `localStorage` only (`metardu_field_code_libraries`, `metardu_active_field_code_library`), not in project or account storage.
+- The new page and components were checked with jsdom component tests and typecheck only; no browser visual check, real file download check, or Arabic locale check was run for this route. Full `tsconfig.tests.json` still reports 20 pre-existing errors in unrelated CAD/report fixtures; changed files are clean.

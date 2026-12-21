@@ -5,8 +5,8 @@
  *
  * Allows surveyors to create, import, export, and reuse field-code libraries.
  * Codes are stored in localStorage per library. The default Kenya cadastral
- * code table (KENYA_FIELD_CODE_TABLE) is always available as a read-only
- * reference; user-created libraries are editable.
+ * code table (KENYA_FIELD_CODE_TABLE) is seeded on first use and can be edited
+ * or replaced like any other saved library.
  *
  * Every code defines:
  *   - code:        short field mnemonic (e.g. BLD, FNC, RD)
@@ -21,21 +21,30 @@
  *   - connectMode: sequential | none
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/components/ui/table'
 import { Toaster } from '@/components/ui/sonner'
-import { Plus, Upload, Download, Save, Edit2, Trash2, Copy, X } from 'lucide-react'
+import { Plus, Upload, Download, Edit2, Trash2, Copy, X } from 'lucide-react'
 import { FieldCodeDefinition, KENYA_FIELD_CODE_TABLE } from '@/lib/engine/fieldToFinish'
 
 const LIBRARY_STORAGE_KEY = 'metardu_field_code_libraries'
 const ACTIVE_LIBRARY_KEY = 'metardu_active_field_code_library'
 
 const DEFAULT_LIBRARY_NAME = 'Kenya Cadastral (Default)'
+const DEFAULT_NEW_CODE: Partial<FieldCodeDefinition> = {
+  lineType: 'Continuous',
+  colorIndex: 7,
+  symbol: 'none',
+  symbolSize: 0,
+  closeable: false,
+  category: 'infrastructure',
+  connectMode: 'sequential',
+}
 const DEFAULT_CATEGORY_OPTIONS = [
   'monument',
   'boundary',
@@ -81,9 +90,37 @@ interface FieldCodeLibraryManagerProps {
   onCodesChange?: (codes: FieldCodeDefinition[]) => void
 }
 
-/** Deep-clone a code definition so edits are never applied until saved. */
-function cloneCode(code: FieldCodeDefinition): FieldCodeDefinition {
-  return { ...code }
+/** Read an unknown value as a plain object. */
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+}
+
+/** Parse an imported library payload, returning null when codes are missing. */
+function parseLibraryPayload(raw: unknown): { name?: string; description?: string; codes: FieldCodeDefinition[] } | null {
+  const obj = asRecord(raw)
+  if (!obj || !Array.isArray(obj.codes)) return null
+  const codes: FieldCodeDefinition[] = obj.codes.map(entry => {
+    const rec = asRecord(entry) ?? {}
+    return {
+      code: String(rec.code ?? '').toUpperCase(),
+      label: String(rec.label ?? ''),
+      layer: String(rec.layer ?? ''),
+      lineType: (typeof rec.lineType === 'string' ? rec.lineType : 'Continuous') as FieldCodeDefinition['lineType'],
+      colorIndex: Number(rec.colorIndex) || 7,
+      symbol: (typeof rec.symbol === 'string' ? rec.symbol : 'none') as FieldCodeDefinition['symbol'],
+      symbolSize: Number(rec.symbolSize) || 0,
+      closeable: Boolean(rec.closeable),
+      category: (typeof rec.category === 'string' ? rec.category : 'infrastructure') as FieldCodeDefinition['category'],
+      connectMode: (typeof rec.connectMode === 'string' ? rec.connectMode : 'sequential') as FieldCodeDefinition['connectMode'],
+    }
+  })
+  return {
+    name: typeof obj.name === 'string' ? obj.name : undefined,
+    description: typeof obj.description === 'string' ? obj.description : undefined,
+    codes,
+  }
 }
 
 /** Generate a stable library ID from a name. */
@@ -99,7 +136,7 @@ export function FieldCodeLibraryManager({
   const [libraries, setLibraries] = useState<FieldCodeLibrary[]>([])
   const [activeLibraryId, setActiveLibraryId] = useState<string | null>(null)
   const [editingCodeId, setEditingCodeId] = useState<string | null>(null)
-  const [newCode, setNewCode] = useState<Partial<FieldCodeDefinition>>({})
+  const [newCode, setNewCode] = useState<Partial<FieldCodeDefinition>>(DEFAULT_NEW_CODE)
   const [showNewCodeForm, setShowNewCodeForm] = useState(false)
   const [importExportOpen, setImportExportOpen] = useState(false)
   const [importJson, setImportJson] = useState('')
@@ -108,42 +145,32 @@ export function FieldCodeLibraryManager({
 
   // ── Load libraries from localStorage ──────────────────────────────
   useEffect(() => {
+    const defaultLibrary: FieldCodeLibrary = {
+      id: libraryIdFromName(DEFAULT_LIBRARY_NAME),
+      name: DEFAULT_LIBRARY_NAME,
+      description: 'Default Kenya cadastral field-code table',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      codes: KENYA_FIELD_CODE_TABLE.map(c => ({ ...c })),
+    }
+    let loaded: FieldCodeLibrary[] = []
     try {
       const stored = localStorage.getItem(LIBRARY_STORAGE_KEY)
       if (stored) {
         const parsed = JSON.parse(stored) as FieldCodeLibrary[]
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setLibraries(parsed)
-        }
+        if (Array.isArray(parsed) && parsed.length > 0) loaded = parsed
       }
     } catch {
-      // Ignore storage errors
+      // Ignore storage errors and seed the default library.
     }
-
-    // Seed with the default library if none exist
-    if (libraries.length === 0) {
-      const defaultLibrary: FieldCodeLibrary = {
-        id: libraryIdFromName(DEFAULT_LIBRARY_NAME),
-        name: DEFAULT_LIBRARY_NAME,
-        description: 'Default Kenya cadastral field-code table (read-only)',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        codes: KENYA_FIELD_CODE_TABLE.map(c => ({ ...c })),
-      }
-      setLibraries([defaultLibrary])
-      try {
-        localStorage.setItem(LIBRARY_STORAGE_KEY, JSON.stringify([defaultLibrary]))
-      } catch {
-        // Ignore
-      }
-      setActiveLibraryId(defaultLibrary.id)
-    } else {
-      // Restore active library
-      const savedActive = localStorage.getItem(ACTIVE_LIBRARY_KEY)
-      const active = libraries.find(l => l.id === savedActive) || libraries[0]
-      setActiveLibraryId(active?.id ?? null)
-    }
-  }, [])
+    const nextLibraries = loaded.length > 0 ? loaded : [defaultLibrary]
+    setLibraries(nextLibraries)
+    setActiveLibraryId(
+      initialLibraryId && nextLibraries.some(l => l.id === initialLibraryId)
+        ? initialLibraryId
+        : nextLibraries[0].id
+    )
+  }, [initialLibraryId])
 
   // ── Persist libraries whenever they change ────────────────────────
   useEffect(() => {
@@ -162,32 +189,24 @@ export function FieldCodeLibraryManager({
     [libraries, activeLibraryId]
   )
 
+  const onLibraryChangeRef = useRef(onLibraryChange)
+  const onCodesChangeRef = useRef(onCodesChange)
+  useEffect(() => {
+    onLibraryChangeRef.current = onLibraryChange
+    onCodesChangeRef.current = onCodesChange
+  }, [onLibraryChange, onCodesChange])
+
   useEffect(() => {
     if (activeLibrary) {
-      setActiveLibraryId(activeLibrary.id)
       try {
         localStorage.setItem(ACTIVE_LIBRARY_KEY, activeLibrary.id)
       } catch {
         // Ignore
       }
-      onLibraryChange?.(activeLibrary)
-      onCodesChange?.(activeLibrary.codes)
+      onLibraryChangeRef.current?.(activeLibrary)
+      onCodesChangeRef.current?.(activeLibrary.codes)
     }
-  }, [activeLibrary, onLibraryChange, onCodesChange])
-
-  // ── Helper: create a new empty code ───────────────────────────────
-  const emptyCode: FieldCodeDefinition = {
-    code: '',
-    label: '',
-    layer: '',
-    lineType: 'Continuous',
-    colorIndex: 7,
-    symbol: 'none',
-    symbolSize: 0,
-    closeable: false,
-    category: 'infrastructure',
-    connectMode: 'sequential',
-  }
+  }, [activeLibrary])
 
   // ── Actions ───────────────────────────────────────────────────────
 
@@ -221,7 +240,7 @@ export function FieldCodeLibraryManager({
         const defaultLibrary: FieldCodeLibrary = {
           id: libraryIdFromName(DEFAULT_LIBRARY_NAME),
           name: DEFAULT_LIBRARY_NAME,
-          description: 'Default Kenya cadastral field-code table (read-only)',
+          description: 'Default Kenya cadastral field-code table',
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
           codes: KENYA_FIELD_CODE_TABLE.map(c => ({ ...c })),
@@ -237,21 +256,23 @@ export function FieldCodeLibraryManager({
 
   const handleAddCode = () => {
     if (!activeLibrary) return
-    // Validate
-    if (!newCode.code || !newCode.label || !newCode.layer) {
+    const codeValue = newCode.code?.trim().toUpperCase() ?? ''
+    const label = newCode.label?.trim() ?? ''
+    const layer = newCode.layer?.trim() ?? ''
+    if (!codeValue || !label || !layer) {
       setImportMessage({ text: 'Code, label, and layer are required.', type: 'error' })
       setImportExportOpen(true)
       return
     }
-    if (activeLibrary.codes.some(c => c.code.toUpperCase() === newCode.code!.toUpperCase())) {
-      setImportMessage({ text: `Code "${newCode.code}" already exists in this library.`, type: 'error' })
+    if (activeLibrary.codes.some(c => c.code.toUpperCase() === codeValue)) {
+      setImportMessage({ text: `Code "${codeValue}" already exists in this library.`, type: 'error' })
       setImportExportOpen(true)
       return
     }
     const code: FieldCodeDefinition = {
-      code: newCode.code.toUpperCase(),
-      label: newCode.label,
-      layer: newCode.layer,
+      code: codeValue,
+      label,
+      layer,
       lineType: newCode.lineType ?? 'Continuous',
       colorIndex: newCode.colorIndex ?? 7,
       symbol: newCode.symbol ?? 'none',
@@ -262,13 +283,12 @@ export function FieldCodeLibraryManager({
     }
     setLibraries(prev =>
       prev.map(l =>
-        l.id === activeLibrary!.id
+        l.id === activeLibrary.id
           ? { ...l, codes: [...l.codes, code], updatedAt: new Date().toISOString() }
           : l
       )
     )
-    setNewCode({})
-    setShowNewCodeForm(false)
+    setNewCode(DEFAULT_NEW_CODE)
     setShowNewCodeForm(false)
   }
 
@@ -278,20 +298,24 @@ export function FieldCodeLibraryManager({
     if (!code) return
     setEditingCodeId(codeId)
     setNewCode({ ...code })
-    setShowNewCodeForm(true)
+    setShowNewCodeForm(false)
+    setImportExportOpen(false)
   }
 
   const handleSaveCode = () => {
     if (!activeLibrary || !editingCodeId) return
-    if (!newCode.code || !newCode.label || !newCode.layer) {
+    const codeValue = newCode.code?.trim().toUpperCase() ?? ''
+    const label = newCode.label?.trim() ?? ''
+    const layer = newCode.layer?.trim() ?? ''
+    if (!codeValue || !label || !layer) {
       setImportMessage({ text: 'Code, label, and layer are required.', type: 'error' })
       setImportExportOpen(true)
       return
     }
     const updatedCode: FieldCodeDefinition = {
-      code: newCode.code.toUpperCase(),
-      label: newCode.label,
-      layer: newCode.layer,
+      code: codeValue,
+      label,
+      layer,
       lineType: newCode.lineType ?? 'Continuous',
       colorIndex: newCode.colorIndex ?? 7,
       symbol: newCode.symbol ?? 'none',
@@ -302,7 +326,7 @@ export function FieldCodeLibraryManager({
     }
     setLibraries(prev =>
       prev.map(l => {
-        if (l.id !== activeLibrary!.id) return l
+        if (l.id !== activeLibrary.id) return l
         const idx = l.codes.findIndex(c => c.code === editingCodeId)
         if (idx < 0) return l
         const nextCodes = [...l.codes]
@@ -311,7 +335,7 @@ export function FieldCodeLibraryManager({
       })
     )
     setEditingCodeId(null)
-    setNewCode({})
+    setNewCode(DEFAULT_NEW_CODE)
     setShowNewCodeForm(false)
   }
 
@@ -320,7 +344,7 @@ export function FieldCodeLibraryManager({
     if (!window.confirm(`Delete code "${codeId}"?`)) return
     setLibraries(prev =>
       prev.map(l =>
-        l.id === activeLibrary!.id
+        l.id === activeLibrary?.id
           ? {
               ...l,
               codes: l.codes.filter(c => c.code !== codeId),
@@ -333,7 +357,7 @@ export function FieldCodeLibraryManager({
 
   const handleCancelEdit = () => {
     setEditingCodeId(null)
-    setNewCode({})
+    setNewCode(DEFAULT_NEW_CODE)
     setShowNewCodeForm(false)
   }
 
@@ -370,59 +394,26 @@ export function FieldCodeLibraryManager({
     const reader = new FileReader()
     reader.onload = ev => {
       try {
-        const text = ev.target?.result as string
-        const parsed = JSON.parse(text)
-        if (!parsed.codes || !Array.isArray(parsed.codes)) {
+        const text = typeof ev.target?.result === 'string' ? ev.target.result : ''
+        const imported = parseLibraryPayload(JSON.parse(text) as unknown)
+        if (!imported) {
           setImportMessage({ text: 'Invalid library file: missing codes array.', type: 'error' })
           setImportExportOpen(true)
+          e.target.value = ''
           return
         }
-        const codes: FieldCodeDefinition[] = parsed.codes.map((c: unknown) => ({
-          ...(c as FieldCodeDefinition),
-          code: String(c && typeof c === 'object' && 'code' in c ? (c as { code?: unknown }).code : '').toUpperCase(),
-          label: String(c && typeof c === 'object' && 'label' in c ? (c as { label?: unknown }).label : ''),
-          layer: String(c && typeof c === 'object' && 'layer' in c ? (c as { layer?: unknown }).layer : ''),
-          lineType:
-            c && typeof c === 'object' && 'lineType' in c
-              ? ((c as { lineType?: unknown }).lineType as FieldCodeDefinition['lineType'])
-              : 'Continuous',
-          colorIndex:
-            c && typeof c === 'object' && 'colorIndex' in c
-              ? Number((c as { colorIndex?: unknown }).colorIndex) || 7
-              : 7,
-          symbol:
-            c && typeof c === 'object' && 'symbol' in c
-              ? ((c as { symbol?: unknown }).symbol as FieldCodeDefinition['symbol'])
-              : 'none',
-          symbolSize:
-            c && typeof c === 'object' && 'symbolSize' in c
-              ? Number((c as { symbolSize?: unknown }).symbolSize) || 0
-              : 0,
-          closeable:
-            c && typeof c === 'object' && 'closeable' in c
-              ? Boolean((c as { closeable?: unknown }).closeable)
-              : false,
-          category:
-            c && typeof c === 'object' && 'category' in c
-              ? ((c as { category?: unknown }).category as FieldCodeDefinition['category'])
-              : 'infrastructure',
-          connectMode:
-            c && typeof c === 'object' && 'connectMode' in c
-              ? ((c as { connectMode?: unknown }).connectMode as FieldCodeDefinition['connectMode'])
-              : 'sequential',
-        }))
-        const libName = parsed.name || file.name.replace(/\.json$/i, '')
+        const libName = imported.name || file.name.replace(/\.json$/i, '')
         const lib: FieldCodeLibrary = {
           id: libraryIdFromName(libName),
           name: libName,
-          description: parsed.description || '',
+          description: imported.description || '',
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
-          codes,
+          codes: imported.codes,
         }
         setLibraries(prev => [...prev.filter(l => l.id !== lib.id), lib])
         setActiveLibraryId(lib.id)
-        setImportMessage({ text: `Library "${lib.name}" imported with ${codes.length} codes.`, type: 'success' })
+        setImportMessage({ text: `Library "${lib.name}" imported with ${imported.codes.length} codes.`, type: 'success' })
         setImportExportOpen(true)
         e.target.value = ''
       } catch {
@@ -436,58 +427,24 @@ export function FieldCodeLibraryManager({
 
   const handlePasteImportJson = () => {
     try {
-      const parsed = JSON.parse(importJson)
-      if (!parsed.codes || !Array.isArray(parsed.codes)) {
+      const imported = parseLibraryPayload(JSON.parse(importJson) as unknown)
+      if (!imported) {
         setImportMessage({ text: 'Invalid JSON: missing codes array.', type: 'error' })
         return
       }
-      const codes: FieldCodeDefinition[] = parsed.codes.map((c: unknown) => ({
-        ...(c as FieldCodeDefinition),
-        code: String(c && typeof c === 'object' && 'code' in c ? (c as { code?: unknown }).code : '').toUpperCase(),
-        label: String(c && typeof c === 'object' && 'label' in c ? (c as { label?: unknown }).label : ''),
-        layer: String(c && typeof c === 'object' && 'layer' in c ? (c as { layer?: unknown }).layer : ''),
-        lineType:
-          c && typeof c === 'object' && 'lineType' in c
-            ? ((c as { lineType?: unknown }).lineType as FieldCodeDefinition['lineType'])
-            : 'Continuous',
-        colorIndex:
-          c && typeof c === 'object' && 'colorIndex' in c
-            ? Number((c as { colorIndex?: unknown }).colorIndex) || 7
-            : 7,
-        symbol:
-          c && typeof c === 'object' && 'symbol' in c
-            ? ((c as { symbol?: unknown }).symbol as FieldCodeDefinition['symbol'])
-            : 'none',
-        symbolSize:
-          c && typeof c === 'object' && 'symbolSize' in c
-            ? Number((c as { symbolSize?: unknown }).symbolSize) || 0
-            : 0,
-        closeable:
-          c && typeof c === 'object' && 'closeable' in c
-            ? Boolean((c as { closeable?: unknown }).closeable)
-            : false,
-          category:
-            c && typeof c === 'object' && 'category' in c
-              ? ((c as { category?: unknown }).category as FieldCodeDefinition['category'])
-              : 'infrastructure',
-          connectMode:
-            c && typeof c === 'object' && 'connectMode' in c
-              ? ((c as { connectMode?: unknown }).connectMode as FieldCodeDefinition['connectMode'])
-              : 'sequential',
-      }))
-      const libName = parsed.name || 'Pasted Library'
+      const libName = imported.name || 'Pasted Library'
       const lib: FieldCodeLibrary = {
         id: libraryIdFromName(libName),
         name: libName,
-        description: parsed.description || '',
+        description: imported.description || '',
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
-        codes,
+        codes: imported.codes,
       }
       setLibraries(prev => [...prev.filter(l => l.id !== lib.id), lib])
       setActiveLibraryId(lib.id)
       setImportJson('')
-      setImportMessage({ text: `Library "${lib.name}" imported with ${codes.length} codes.`, type: 'success' })
+      setImportMessage({ text: `Library "${lib.name}" imported with ${imported.codes.length} codes.`, type: 'success' })
       setImportExportOpen(true)
     } catch {
       setImportMessage({ text: 'Failed to import: invalid JSON.', type: 'error' })
@@ -517,7 +474,7 @@ export function FieldCodeLibraryManager({
                 const updated: FieldCodeDefinition = { ...code, lineType: v as FieldCodeDefinition['lineType'] }
                 setLibraries(prev =>
                   prev.map(l =>
-                    l.id === activeLibrary!.id
+                    l.id === activeLibrary?.id
                       ? {
                           ...l,
                           codes: l.codes.map(c =>
@@ -550,7 +507,7 @@ export function FieldCodeLibraryManager({
                 const updated: FieldCodeDefinition = { ...code, symbol: v as FieldCodeDefinition['symbol'] }
                 setLibraries(prev =>
                   prev.map(l =>
-                    l.id === activeLibrary!.id
+                    l.id === activeLibrary?.id
                       ? {
                           ...l,
                           codes: l.codes.map(c =>
@@ -652,6 +609,18 @@ export function FieldCodeLibraryManager({
           <Button onClick={handleCreateLibrary} size="sm">
             <Plus className="w-3 h-3 mr-1" />
             New Library
+          </Button>
+          <Button
+            onClick={() => {
+              setEditingCodeId(null)
+              setNewCode(DEFAULT_NEW_CODE)
+              setShowNewCodeForm(true)
+            }}
+            size="sm"
+            variant="outline"
+          >
+            <Plus className="w-3 h-3 mr-1" />
+            New Code
           </Button>
           <Button onClick={() => setImportExportOpen(!importExportOpen)} size="sm" variant="outline">
             {importExportOpen ? 'Close' : 'Import / Export'}
@@ -832,8 +801,8 @@ export function FieldCodeLibraryManager({
               </div>
               <div className="col-span-2">
                 <div className="flex gap-2">
-                  <Button size="sm" onClick={handleSaveCode} className="bg-[var(--survey)] text-[var(--shadcn-primary-foreground)]">
-                    Save Code
+                  <Button size="sm" onClick={handleAddCode} className="bg-[var(--survey)] text-[var(--shadcn-primary-foreground)]">
+                    Add Code
                   </Button>
                   <Button size="sm" variant="outline" onClick={handleCancelEdit}>
                     Cancel
