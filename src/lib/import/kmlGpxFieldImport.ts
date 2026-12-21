@@ -1,12 +1,14 @@
 /**
- * Convert KML/GPX geometry import reports into coded field points for the
- * field-to-finish engine.
+ * Convert KML/GPX/GeoPackage geometry import reports into coded field points
+ * for the field-to-finish engine.
  *
- * The KML/GPX adapters keep WGS 84 longitude/latitude unchanged. For linework
- * generation this module projects every vertex to Arc 1960 / UTM Zone 37S
- * (EPSG:21037) using the existing GNSS datum transformer, so lengths and areas
- * are in metres. The source features and properties remain available on the
- * import report for review.
+ * KML/GPX adapters keep WGS 84 longitude/latitude unchanged. GeoPackage
+ * features keep the SRS declared by the file (EPSG:4326 or EPSG:21037).
+ * For linework generation this module either projects EPSG:4326 longitude/
+ * latitude to Arc 1960 / UTM Zone 37S (EPSG:21037) with the existing GNSS
+ * datum transformer, or uses EPSG:21037 easting/northing directly, so lengths
+ * and areas are in metres. Other GeoPackage SRS values are rejected with an
+ * explicit error instead of being treated as metres silently.
  */
 
 import { DatumTransformer } from '@/lib/gnss/datumTransformer'
@@ -14,7 +16,7 @@ import type { CodedFieldPoint, FieldCodeDefinition } from '@/lib/engine/fieldToF
 import type { GeometryImportReport, ImportedFeature } from './geometryImport'
 
 export interface KmlGpxFieldImport {
-  sourceFormat: 'kml' | 'gpx'
+  sourceFormat: GeometryImportReport['sourceFormat']
   points: CodedFieldPoint[]
   featureCount: number
   warnings: string[]
@@ -22,18 +24,29 @@ export interface KmlGpxFieldImport {
   coordinateNote: string
 }
 
-const COORDINATE_NOTE =
-  'KML/GPX coordinates are WGS 84 longitude/latitude. Vertices are projected to Arc 1960 / UTM Zone 37S (EPSG:21037) so linework lengths and areas are in metres.'
+type CoordinateMode = 'wgs84' | 'utm37s'
 
-function projectPosition(position: number[]): { easting: number; northing: number } | null {
+const KML_GPX_COORDINATE_NOTE =
+  'KML/GPX coordinates are WGS 84 longitude/latitude. Vertices are projected to Arc 1960 / UTM Zone 37S (EPSG:21037) so linework lengths and areas are in metres.'
+const GEOPACKAGE_WGS84_COORDINATE_NOTE =
+  'GeoPackage coordinates use EPSG:4326 (WGS 84 longitude/latitude). Vertices are projected to Arc 1960 / UTM Zone 37S (EPSG:21037) so linework lengths and areas are in metres.'
+const GEOPACKAGE_UTM37S_COORDINATE_NOTE =
+  'GeoPackage coordinates use EPSG:21037 (Arc 1960 / UTM Zone 37S). Easting/northing values are used directly in metres.'
+
+function projectPosition(
+  position: number[],
+  mode: CoordinateMode
+): { easting: number; northing: number } | null {
   if (!Array.isArray(position) || position.length < 2) return null
-  const lon = position[0]
-  const lat = position[1]
-  if (typeof lon !== 'number' || typeof lat !== 'number' || !Number.isFinite(lon) || !Number.isFinite(lat)) {
+  const x = position[0]
+  const y = position[1]
+  if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) {
     return null
   }
+  if (mode === 'utm37s') return { easting: x, northing: y }
   try {
-    const projected = new DatumTransformer().wgs84ToUTM37S(lat, lon)
+    // Adapter coordinates are [longitude, latitude]; transformer takes (lat, lon).
+    const projected = new DatumTransformer().wgs84ToUTM37S(y, x)
     if (!Number.isFinite(projected.easting) || !Number.isFinite(projected.northing)) return null
     return { easting: projected.easting, northing: projected.northing }
   } catch {
@@ -101,11 +114,12 @@ function emitPositions(
   elevation: number | undefined,
   points: CodedFieldPoint[],
   warnings: string[],
-  featureLabel: string
+  featureLabel: string,
+  coordinateMode: CoordinateMode
 ): number {
   let skipped = 0
   positions.forEach((position, index) => {
-    const projected = projectPosition(position)
+    const projected = projectPosition(position, coordinateMode)
     if (!projected) {
       skipped += 1
       return
@@ -125,17 +139,45 @@ function emitPositions(
 }
 
 /**
- * Convert every valid feature in a KML/GPX import report into coded points.
- * Line and polygon features keep separate sequence suffixes so the engine
- * does not join separate source features into one polyline.
+ * Convert every valid feature in a KML/GPX/GeoPackage import report into coded
+ * points. Line and polygon features keep separate sequence suffixes so the
+ * engine does not join separate source features into one polyline.
  */
 export function geometryReportToFieldPoints(
   report: GeometryImportReport,
   codeTable: FieldCodeDefinition[]
 ): KmlGpxFieldImport {
   const warnings = [...report.warnings]
+  const errors = [...report.errors]
   const points: CodedFieldPoint[] = []
   let fallbackCount = 0
+
+  let coordinateMode: CoordinateMode = 'wgs84'
+  let coordinateNote = KML_GPX_COORDINATE_NOTE
+
+  if (report.sourceFormat === 'geopackage') {
+    const srsId = typeof report.metadata.srsId === 'number' ? report.metadata.srsId : null
+    if (report.features.length > 0 && srsId !== 4326 && srsId !== 21037) {
+      errors.push(
+        `GeoPackage SRS srs_id=${srsId === null ? 'unknown' : String(srsId)} is not supported. `
+        + 'Only EPSG:4326 (WGS 84) and EPSG:21037 (Arc 1960 / UTM Zone 37S) are supported.'
+      )
+      return {
+        sourceFormat: report.sourceFormat,
+        points: [],
+        featureCount: report.features.length,
+        warnings,
+        errors,
+        coordinateNote: 'GeoPackage coordinates were not converted because the SRS is not supported.',
+      }
+    }
+    if (srsId === 21037) {
+      coordinateMode = 'utm37s'
+      coordinateNote = GEOPACKAGE_UTM37S_COORDINATE_NOTE
+    } else if (srsId === 4326) {
+      coordinateNote = GEOPACKAGE_WGS84_COORDINATE_NOTE
+    }
+  }
 
   report.features.forEach((feature, featureIndex) => {
     const resolved = resolveFeatureCode(feature, codeTable)
@@ -150,7 +192,7 @@ export function geometryReportToFieldPoints(
     const geometry = feature.geometry
 
     if (geometry.type === 'Point') {
-      emitPositions([geometry.coordinates], name, resolved.code, elevation, points, warnings, `Feature "${name}"`)
+      emitPositions([geometry.coordinates], name, resolved.code, elevation, points, warnings, `Feature "${name}"`, coordinateMode)
       return
     }
 
@@ -160,7 +202,7 @@ export function geometryReportToFieldPoints(
         return
       }
       const code = `${resolved.code}_${featureIndex + 1}`
-      emitPositions(geometry.coordinates, name, code, elevation, points, warnings, `Feature "${name}"`)
+      emitPositions(geometry.coordinates, name, code, elevation, points, warnings, `Feature "${name}"`, coordinateMode)
       return
     }
 
@@ -181,7 +223,7 @@ export function geometryReportToFieldPoints(
         warnings.push(`Feature "${name}" has inner rings; only the outer ring was imported.`)
       }
       const code = `${resolved.code}_${featureIndex + 1}`
-      emitPositions(vertices, name, code, elevation, points, warnings, `Feature "${name}"`)
+      emitPositions(vertices, name, code, elevation, points, warnings, `Feature "${name}"`, coordinateMode)
     }
   })
 
@@ -192,11 +234,11 @@ export function geometryReportToFieldPoints(
   }
 
   return {
-    sourceFormat: report.sourceFormat === 'gpx' ? 'gpx' : 'kml',
+    sourceFormat: report.sourceFormat,
     points,
     featureCount: report.features.length,
     warnings,
-    errors: [...report.errors],
-    coordinateNote: COORDINATE_NOTE,
+    errors,
+    coordinateNote,
   }
 }

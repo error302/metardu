@@ -2,7 +2,15 @@
 import '@testing-library/jest-dom'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ColumnMappingImport } from '@/components/cadastral/ColumnMappingImport'
+import { importGeoPackage } from '@/lib/import/geopackageImport'
+import type { GeometryImportReport } from '@/lib/import/geometryImport'
 import type { FieldCodeDefinition } from '@/lib/engine/fieldToFinish'
+
+jest.mock('@/lib/import/geopackageImport', () => ({
+  importGeoPackage: jest.fn(),
+}))
+
+const mockImportGeoPackage = jest.mocked(importGeoPackage)
 
 const CSV = [
   'Point,Easting,Northing,Code',
@@ -14,7 +22,7 @@ const CSV = [
 ].join('\n')
 
 async function uploadFile(content = CSV, name = 'observations.csv', type = 'text/csv') {
-  const input = screen.getByLabelText('Choose a CSV, TXT, KML or GPX file')
+  const input = screen.getByLabelText('Choose a CSV, TXT, KML, GPX or GeoPackage file')
   const file = new File([content], name, { type })
   fireEvent.change(input, { target: { files: [file] } })
 }
@@ -168,5 +176,42 @@ describe('ColumnMappingImport', () => {
     await waitFor(() => expect(screen.getByText('Import errors:')).toBeInTheDocument())
     expect(screen.getByRole('alert')).toHaveTextContent(/KML is not valid XML|Not a KML document/i)
     expect(screen.queryByText('3. Preview & Import')).not.toBeInTheDocument()
+  })
+
+  it('loads a GeoPackage file through the feature reader and generates linework', async () => {
+    const report: GeometryImportReport = {
+      sourceFormat: 'geopackage',
+      features: [
+        {
+          id: 'features-1',
+          sourceIndex: 0,
+          geometry: {
+            type: 'Polygon',
+            coordinates: [[[36.82, -1.28], [36.83, -1.28], [36.83, -1.29], [36.82, -1.29], [36.82, -1.28]]],
+          },
+          properties: { name: 'Building 1', code: null },
+        },
+      ],
+      errors: [],
+      warnings: [],
+      skipped: [],
+      truncated: false,
+      metadata: { srsId: 4326, byteLength: 1024 },
+    }
+    mockImportGeoPackage.mockResolvedValue(report)
+
+    render(<ColumnMappingImport />)
+    await uploadFile('fake-gpkg-bytes', 'survey.gpkg', 'application/geopackage+sqlite3')
+
+    await waitFor(() => expect(screen.getByText('1 source features')).toBeInTheDocument())
+    expect(mockImportGeoPackage).toHaveBeenCalledTimes(1)
+    expect(mockImportGeoPackage.mock.calls[0][0]).toBeInstanceOf(Uint8Array)
+    expect(screen.getByText(/EPSG:4326/i)).toBeInTheDocument()
+    expect(screen.getByText(/Building 1 #1/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Generate Linework Preview/i }))
+    await screen.findByText('4. Generated Linework')
+    expect(screen.getByText('PARCEL_BDY')).toBeInTheDocument()
+    expect(screen.getByText('Source Features')).toBeInTheDocument()
   })
 })

@@ -31,12 +31,13 @@ import {
 import { useTr } from '@/lib/i18n/client'
 import { importKml } from '@/lib/import/kmlImport'
 import { importGpx } from '@/lib/import/gpxImport'
+import { importGeoPackage } from '@/lib/import/geopackageImport'
 import { geometryReportToFieldPoints } from '@/lib/import/kmlGpxFieldImport'
-import type { GeometryImportReport } from '@/lib/import/geometryImport'
+import { emptyGeometryImportReport, type GeometryImportReport } from '@/lib/import/geometryImport'
 
 type ColumnMappingValue = 'pointName' | 'easting' | 'northing' | 'elevation' | 'code' | 'ignore'
 type ColumnMapping = Record<string, ColumnMappingValue>
-type ImportMode = 'delimited' | 'kml' | 'gpx'
+type ImportMode = 'delimited' | 'kml' | 'gpx' | 'geopackage'
 
 interface ImportResult {
   points: CodedFieldPoint[]
@@ -118,8 +119,10 @@ export function ColumnMappingImport({
   const [columnHeaders, setColumnHeaders] = useState<string[]>([])
   const [columnMapping, setColumnMapping] = useState<ColumnMapping>({})
   const [result, setResult] = useState<ImportResult | null>(null)
+  const [readingGeoPackage, setReadingGeoPackage] = useState(false)
 
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const readTokenRef = useRef(0)
 
   const geometryImport = useMemo(
     () => (geometryReport ? geometryReportToFieldPoints(geometryReport, codeTable) : null),
@@ -181,18 +184,22 @@ export function ColumnMappingImport({
     const f = event.target.files?.[0]
     if (!f) return
     const extension = f.name.toLowerCase().split('.').pop() ?? ''
+    const readToken = readTokenRef.current + 1
+    readTokenRef.current = readToken
     setFile(f)
     setResult(null)
     setRawContent('')
     setGeometryReport(null)
     setColumnHeaders([])
     setColumnMapping({})
+    setReadingGeoPackage(false)
 
     if (extension === 'kml' || extension === 'gpx') {
       const mode: ImportMode = extension
       setImportMode(mode)
       const reader = new FileReader()
       reader.onload = (e) => {
+        if (readToken !== readTokenRef.current) return
         const text = String(e.target?.result ?? '')
         setRawContent(text)
         setGeometryReport(mode === 'kml' ? importKml(text) : importGpx(text))
@@ -201,9 +208,42 @@ export function ColumnMappingImport({
       return
     }
 
+    if (extension === 'gpkg') {
+      setImportMode('geopackage')
+      setReadingGeoPackage(true)
+      const reader = new FileReader()
+      reader.onload = (e) => {
+        const buffer = e.target?.result
+        const bytes = buffer instanceof ArrayBuffer ? new Uint8Array(buffer) : new Uint8Array(0)
+        void importGeoPackage(bytes).then(report => {
+          if (readToken !== readTokenRef.current) return
+          setGeometryReport(report)
+          setReadingGeoPackage(false)
+        }).catch((error: unknown) => {
+          if (readToken !== readTokenRef.current) return
+          const failed = emptyGeometryImportReport('geopackage')
+          failed.errors.push(
+            `Failed to read GeoPackage: ${error instanceof Error ? error.message : 'unknown error'}.`
+          )
+          setGeometryReport(failed)
+          setReadingGeoPackage(false)
+        })
+      }
+      reader.onerror = () => {
+        if (readToken !== readTokenRef.current) return
+        const failed = emptyGeometryImportReport('geopackage')
+        failed.errors.push('Failed to read the GeoPackage file from disk.')
+        setGeometryReport(failed)
+        setReadingGeoPackage(false)
+      }
+      reader.readAsArrayBuffer(f)
+      return
+    }
+
     setImportMode('delimited')
     const reader = new FileReader()
     reader.onload = (e) => {
+      if (readToken !== readTokenRef.current) return
       const text = String(e.target?.result ?? '')
       setRawContent(text)
       const firstLine = text.replace(/\r\n/g, '\n').trim().split('\n')[0] ?? ''
@@ -235,6 +275,7 @@ export function ColumnMappingImport({
   }
 
   const handleReset = () => {
+    readTokenRef.current += 1
     setFile(null)
     setImportMode('delimited')
     setRawContent('')
@@ -242,6 +283,7 @@ export function ColumnMappingImport({
     setColumnHeaders([])
     setColumnMapping({})
     setResult(null)
+    setReadingGeoPackage(false)
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
@@ -284,17 +326,17 @@ export function ColumnMappingImport({
             <h2 className="text-lg font-semibold text-[var(--text-primary)]">1. Select File</h2>
           </div>
           <p className="text-sm text-[var(--text-muted)] mb-4">
-            Supported formats: CSV, TXT, PNEZD, PENZD, XYZ, KML, GPX. CSV/TXT need a header row.
-            KML/GPX features are converted to coded points for linework preview.
+            Supported formats: CSV, TXT, PNEZD, PENZD, XYZ, KML, GPX, GeoPackage (GPKG). CSV/TXT need a header row.
+            KML/GPX/GeoPackage features are converted to coded points for linework preview.
             Active code library: <span className="font-medium text-[var(--text-primary)]">{libraryName ?? 'Kenya Cadastral (Default)'}</span> ({codeTable.length} codes).
           </p>
           <div className="border border-dashed border-[var(--border-color)] rounded-lg p-8 text-center hover:bg-[var(--bg-tertiary)] transition-colors">
             <input
               ref={fileInputRef}
               type="file"
-              accept=".csv,.txt,.kml,.gpx"
+              accept=".csv,.txt,.kml,.gpx,.gpkg"
               className="hidden"
-              aria-label="Choose a CSV, TXT, KML or GPX file"
+              aria-label="Choose a CSV, TXT, KML, GPX or GeoPackage file"
               onChange={handleFileSelect}
             />
             <button
@@ -303,7 +345,7 @@ export function ColumnMappingImport({
               className="flex flex-col items-center justify-center gap-2 px-6 py-4"
             >
               <Upload className="w-8 h-8 text-[var(--text-muted)]" />
-              <span className="text-sm text-[var(--text-primary)]">Choose a CSV, TXT, KML or GPX file</span>
+              <span className="text-sm text-[var(--text-primary)]">Choose a CSV, TXT, KML, GPX or GPKG file</span>
               <span className="text-xs text-[var(--text-muted)]">or select a file from your device</span>
             </button>
           </div>
@@ -314,6 +356,9 @@ export function ColumnMappingImport({
               <span className="text-[var(--text-muted)]">({(file.size / 1024).toFixed(1)} KB)</span>
               <Button size="sm" variant="outline" onClick={handleReset}>Clear</Button>
             </div>
+          )}
+          {readingGeoPackage && (
+            <p className="mt-3 text-xs text-[var(--text-muted)]" role="status">Reading GeoPackage…</p>
           )}
           {isGeometryMode && geometryImport && (
             <div className="mt-4 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4 text-xs space-y-2">
@@ -430,7 +475,7 @@ export function ColumnMappingImport({
             </div>
             <p className="text-sm text-[var(--text-muted)] mb-4">
               {isGeometryMode
-                ? 'Preview points converted from the KML/GPX features, then generate linework. Features without a matching library code use the default code and are reported above.'
+                ? 'Preview points converted from the KML/GPX/GeoPackage features, then generate linework. Features without a matching library code use the default code and are reported above.'
                 : 'Preview mapped points and generate linework. Uncertain connections are flagged for review and are never connected silently.'}
             </p>
 
