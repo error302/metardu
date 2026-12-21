@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation'
 import { CheckCircle2, Eye, EyeOff, XCircle } from 'lucide-react'
 import { safeRedirectPath } from '@/lib/auth/safeRedirect'
 import { authFetch } from '@/lib/auth/client'
+import { tr } from '@/lib/i18n/runtime'
 
 function getPasswordStrength(password: string): { label: string; color: string; width: string } {
   if (password.length < 8) return { label: 'Weak', color: 'bg-red-500', width: 'w-1/3' }
@@ -86,7 +87,7 @@ function ResetPasswordContent() {
       <div className="min-h-screen bg-[var(--bg-primary)] flex items-center justify-center p-8">
         <div className="max-w-md w-full text-center">
           <XCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
-          <h2 className="text-2xl font-bold text-[var(--text-primary)] mb-2">Invalid reset link</h2>
+          <h2 className="text-2xl font-bold text-[var(--text-primary)] mb-2">{tr('ui.invalidResetLink')}</h2>
           <p className="text-[var(--text-secondary)] mb-6">This link is invalid or has expired.</p>
           <a href={recoveryUrl} className="text-[var(--accent)] hover:underline">Request a new reset link</a>
         </div>

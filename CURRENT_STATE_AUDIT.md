@@ -143,8 +143,13 @@ caller-supplied review data, not legal title. Access connectivity is geometric c
   `src/components/ui/interactions/SkeletonHandoff.tsx` and `src/components/ui/motion-primitives.tsx`.
 - Updated `src/components/ui/interactions/SkeletonHandoff.test.tsx` default-label expectation
   to `Loading...`.
-- Message key sets for en/ar/de/fr are identical, so switching languages no longer falls back to
-  English only for loading labels. Many pages still contain hardcoded English UI strings
-  outside the loading labels; that broader i18n gap is not closed by this cycle. The list of the remaining strings is recorded in `KNOWN_ISSUES.md`.
+- Added a top-level `ui` object with the 60 remaining JSX text strings to
+  `messages/en.json`, `messages/ar.json`, `messages/de.json` and `messages/fr.json`
+  (same 60 keys in all four). Affected `.tsx` files now call `tr('ui.<key>')` from
+  `src/lib/i18n/runtime.ts`; `setCurrentLanguage`/`tr` live in `src/lib/i18n/runtime.ts`,
+  and `LanguageContext` seeds the override. The loading screen shows the METADU logo only
+  (`showWordmark={false}`).
+- Data labels, metadata titles and aria-labels still contain hardcoded English. The remaining
+  fragments are listed in `KNOWN_ISSUES.md`.
 - Checks: `npx tsc --noEmit -p tsconfig.json --incremental false` exit 0; jest
   `SkeletonHandoff.test.tsx` and `motion-primitives.test.tsx` 12 tests passed.

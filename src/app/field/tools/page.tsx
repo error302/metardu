@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { ChevronRight, Compass, LandPlot, NotebookPen, Ruler } from 'lucide-react'
+import { tr } from '@/lib/i18n/runtime'
 
 export const metadata: Metadata = { title: 'Field tools | METARDU' }
 
@@ -14,7 +15,7 @@ const tools = [
 export default function FieldToolsPage() {
   return (
     <section className="mx-auto max-w-xl px-4 py-6 sm:px-6">
-      <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">Field tools</h1>
+      <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">{tr('ui.fieldTools')}</h1>
       <p className="mt-1 text-sm text-[var(--text-secondary)]">Quick checks for use on site.</p>
       <ul className="mt-5 divide-y divide-[var(--border-color)] rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)]">
         {tools.map(({ href, label, detail, icon: Icon }) => (

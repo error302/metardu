@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { getSupportedCRS, CoordSystem } from '@/lib/geo/transform';
+import { tr } from '@/lib/i18n/runtime'
 
 interface Point { id: string; x: string; y: string; z: string; }
 
@@ -88,7 +89,7 @@ export default function CoordinateTransformer({ projectId }: { projectId?: strin
       </div>
 
       <div className="flex gap-2">
-        <button onClick={addRow} className="px-3 py-1.5 text-sm bg-gray-100 rounded hover:bg-gray-200">+ Add Row</button>
+        <button onClick={addRow} className="px-3 py-1.5 text-sm bg-gray-100 rounded hover:bg-gray-200">+ {tr('ui.addRow')}</button>
         <button onClick={handleTransform} disabled={loading}
           className="px-4 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50">
           {loading ? 'Transforming…' : 'Transform'}

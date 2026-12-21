@@ -4,6 +4,7 @@ import { loadingText } from '@/lib/i18n/loadingText'
 import { useState, useEffect, useCallback } from 'react'
 import { MapPin, Plus, Search, AlertCircle } from 'lucide-react'
 import { searchBoundaryMonuments, type BoundaryMonument, formatMonumentCoordinate, formatMonumentAccuracy, formatTreatyCitation, getVerificationStatusColor, getConditionColor } from '@/lib/survey/boundaryMonuments'
+import { tr } from '@/lib/i18n/runtime'
 
 export default function BoundaryMonumentsPage() {
   const [monuments, setMonuments] = useState<BoundaryMonument[]>([])
@@ -27,7 +28,7 @@ export default function BoundaryMonumentsPage() {
     <div className="min-h-screen p-6 max-w-6xl mx-auto">
       <div className="flex justify-between items-center mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">Boundary Monuments</h1>
+          <h1 className="text-2xl font-bold text-[var(--text-primary)]">{tr('ui.boundaryMonuments')}</h1>
           <p className="text-sm text-[var(--text-muted)]">International/bilateral boundary markers with treaty citations and epoch-aware coordinates</p>
         </div>
         <button onClick={() => setShowAdd(!showAdd)} className="flex items-center gap-1.5 px-3 py-2 bg-[var(--accent)] text-black text-xs font-semibold rounded-lg hover:bg-[var(--accent-dim)]">

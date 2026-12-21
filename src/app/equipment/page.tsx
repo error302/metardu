@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { BRANDS, INTERVALS, getEquipmentTypes, type EquipmentDetails, type EquipmentWithStatus } from '@/lib/integrations/equipment'
 import { createEquipmentApi, fetchAllEquipment, fetchCalibrationLogs, logCalibrationApi, updateEquipmentApi, type CalibrationEntry } from '@/lib/integrations/equipmentApi'
 import { calendarDay, type CalibrationStatus } from '@/lib/equipment/calibration'
+import { tr } from '@/lib/i18n/runtime'
 
 const labels: Record<CalibrationStatus, string> = { ok: 'Schedule current', due_soon: 'Due soon', overdue: 'Overdue', not_recorded: 'Not recorded', invalid: 'Review dates', failed: 'Failed calibration', review_required: 'Review result' }
 const statusStyle = (status: CalibrationStatus) => status === 'failed' || status === 'overdue' ? 'border-red-700 text-red-200 bg-red-950/30' : status === 'ok' ? 'border-emerald-700 text-emerald-200 bg-emerald-950/30' : 'border-amber-700 text-amber-100 bg-amber-950/30'
@@ -54,7 +55,7 @@ function DetailsForm({ initial, busy, save, cancel }: { initial?: EquipmentWithS
       <div className="sm:col-span-2"><Field label="Location or office">{id => <input id={id} maxLength={200} value={form.location} onChange={e => setForm({ ...form, location: e.target.value })} className="input w-full" />}</Field></div>
       <div className="sm:col-span-2"><Field label="Notes">{id => <textarea id={id} maxLength={5000} rows={3} value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} className="input w-full" />}</Field></div>
     </fieldset>
-    <p className="text-sm text-[var(--text-secondary)]">Record the actual calibration date and result using Log calibration. Changing the interval does not rewrite an existing record's due date.</p>
+    <p className="text-sm text-[var(--text-secondary)]">{tr('ui.recordCalibration')}</p>
     <div className="flex flex-wrap justify-end gap-3"><button type="button" onClick={cancel} disabled={busy} className="btn btn-secondary">Cancel</button><button type="submit" disabled={busy} className="btn btn-primary">{busy ? 'Saving…' : initial ? 'Save instrument' : 'Register instrument'}</button></div>
   </form>
 }
@@ -127,7 +128,7 @@ export default function EquipmentPage() {
     try { await operation(); await client.invalidateQueries({ queryKey: ['equipment', ownerId] }); await client.invalidateQueries({ queryKey: ['calibrationLogs', ownerId] }); setModal(null) }
     finally { setBusy(false) }
   }
-  if (sessionStatus === 'loading') return <main className="mx-auto max-w-5xl p-6"><p role="status">Checking account…</p></main>
+  if (sessionStatus === 'loading') return <main className="mx-auto max-w-5xl p-6"><p role="status">{tr('ui.checkingAccount')}</p></main>
   if (!ownerId) return <main className="mx-auto max-w-5xl space-y-4 p-6"><h1 className="text-2xl font-semibold">Instrument register</h1><p>Sign in to view your instrument and calibration records.</p><Link href="/login?next=%2Fequipment" className="btn btn-primary">Sign in</Link></main>
   const visible = items.filter(item => filter === 'all' || item.status === filter)
   const dialogOpen = modal?.ownerId === ownerId && (modal.kind === 'add' || Boolean(active))

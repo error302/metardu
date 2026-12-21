@@ -6,6 +6,7 @@ import { checkSurveyPlan, type PlanCheckInput, type PlanCheckResult } from '@/li
 import {
   AlertCircle, CheckCircle2, AlertTriangle, Shield,
 } from 'lucide-react'
+import { tr } from '@/lib/i18n/runtime'
 
 interface ImportedPoint {
   name: string
@@ -100,7 +101,7 @@ export default function AIPlanCheckerPage() {
       <div className="bg-[var(--bg-card)] border border-[var(--border-color)] rounded-xl p-6 mb-6">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
           <div>
-            <label className="block text-xs text-[var(--text-muted)] mb-1.5" htmlFor="project-name">Project Name</label>
+            <label className="block text-xs text-[var(--text-muted)] mb-1.5" htmlFor="project-name">{tr('ui.projectName')}</label>
             <input id="project-name"
               type="text"
               value={projectName}

@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { getPlanPrice } from '@/lib/subscription/catalog'
+import { tr } from '@/lib/i18n/runtime'
 
 type UpgradeType = 'projects' | 'dxf' | 'share' | 'team'
 
@@ -34,7 +35,7 @@ export default function UpgradePrompt({ type }: { type: UpgradeType }) {
           href="/pricing"
           className="bg-amber-500 text-black px-6 py-2 rounded font-bold hover:bg-amber-400"
         >
-          View Plans
+{tr('ui.viewPlans')}
         </Link>
         <span className="text-[var(--text-secondary)] text-sm self-center">
           Pro is KES {getPlanPrice('pro', 'KES').toLocaleString('en-KE')}/month

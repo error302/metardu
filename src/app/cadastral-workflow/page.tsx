@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { SubdivisionReviewDemo } from '@/components/cadastral/SubdivisionReviewDemo'
+import { tr } from '@/lib/i18n/runtime'
 
 /**
  * Cadastral Workflow Hub
@@ -189,7 +190,7 @@ export default function CadastralWorkflowPage() {
   if (!mounted) {
     return (
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-10 py-6 md:py-10" role="status" aria-busy="true">
-        <p className="text-sm text-[var(--text-secondary)] mb-6">Loading your cadastral workflow…</p>
+        <p className="text-sm text-[var(--text-secondary)] mb-6">{tr('ui.loadingYourCadastralWorkflow')}</p>
         <div className="border border-[var(--border-color)] bg-[var(--bg-card)]" aria-hidden="true">
           {STEPS.map(step => (
             <div key={step.id} className="p-5 md:p-6 border-b border-[var(--border-color)] last:border-b-0 motion-safe:animate-pulse">

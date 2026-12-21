@@ -13,6 +13,7 @@ import {
   Download, Shield, CheckCircle2, Cpu, FileBox, Radio,
   Mountain, Ship, Terminal, FileCheck, ArrowRight, GitBranch,
 } from 'lucide-react'
+import { tr } from '@/lib/i18n/runtime'
 
 const FEATURES = [
   {
@@ -89,7 +90,7 @@ export default function IndustrialPage() {
               className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-8 py-3 text-lg font-medium text-slate-200 transition-colors hover:bg-slate-700"
             >
               <GitBranch className="h-5 w-5" />
-              View Source
+{tr('ui.viewSource')}
             </a>
           </div>
         </div>

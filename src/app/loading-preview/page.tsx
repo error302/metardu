@@ -15,6 +15,7 @@ import {
 } from '@/components/ascii/types'
 import { ArrowLeft, Sparkles, Sliders, RotateCcw } from 'lucide-react'
 import GeomaticsIcon from '@/components/icons/GeomaticsIcon'
+import { tr } from '@/lib/i18n/runtime'
 
 const ALL_RENDER_MODES: RenderMode[] = [
   'stars',
@@ -71,7 +72,7 @@ export default function LoadingPreviewStudio() {
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/60 border border-white/15 text-xs font-medium text-gray-300 hover:text-white backdrop-blur-xl transition-all"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            Back to METARDU
+            {tr('ui.backToMetadU')}
           </Link>
           <span className="px-3 py-1 rounded-full bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] border border-[color-mix(in_srgb,var(--accent)_40%,transparent)] text-[11px] font-mono text-[var(--accent)]">
             21st.dev Engine Studio

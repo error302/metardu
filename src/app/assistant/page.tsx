@@ -3,12 +3,13 @@
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { Wifi, AlertTriangle } from 'lucide-react'
+import { tr } from '@/lib/i18n/runtime'
 
 const SurveyAssistant = dynamic(() => import('@/components/ai/SurveyAssistant'), {
   ssr: false,
   loading: () => (
     <div className="flex items-center justify-center h-96">
-      <div className="text-sm text-[var(--text-muted)] animate-pulse">Loading Survey Assistant...</div>
+      <div className="text-sm text-[var(--text-muted)] animate-pulse">{tr('ui.loadingSurveyAssistant')}</div>
     </div>
   ),
 })

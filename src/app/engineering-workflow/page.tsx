@@ -24,6 +24,7 @@ import { PageHeader } from '@/components/shared/PageHeader'
 import { ProjectPicker } from '@/components/field/ProjectPicker'
 import { RollingNumber } from '@/components/ui/motion-primitives'
 import { resolveDeclaredStageReference, type StageReference } from '@/lib/workspaces/stageReference'
+import { tr } from '@/lib/i18n/runtime'
 
 interface PipelineStep {
   id: string
@@ -91,7 +92,7 @@ const buttonClass = 'inline-flex min-h-11 items-center justify-center rounded-md
 
 export default function RoadDesignWorkflowPage() {
   const { data: session, status } = useSession()
-  if (status === 'loading') return <p role="status" className="p-6">Checking account…</p>
+  if (status === 'loading') return <p role="status" className="p-6">{tr('ui.checkingAccount')}</p>
   const userId = session?.user?.id
   if (status !== 'authenticated' || !userId) return <div className="mx-auto max-w-5xl px-4 py-8">
     <PageHeader title="Road design workflow" subtitle="Review this project's design steps and handover." />

@@ -16,6 +16,7 @@ import { createProjectSchema } from '@/lib/validation/projectCreation'
 import { siteReconnaissanceDrawing } from '@/lib/validation/mapDrawing'
 import { markOnboardingStepComplete } from '@/components/shared/OnboardingChecklist'
 import { trackProjectCreated } from '@/lib/analytics/events'
+import { tr } from '@/lib/i18n/runtime'
 
 const recentClientsSchema = z.object({ data: z.array(z.object({ client_name: z.string().nullable().optional() })).max(50) })
 
@@ -314,7 +315,7 @@ export default function NewProjectPage() {
 
           {/* Project Name */}
           <div>
-            <label htmlFor="project-name" className={labelClass}>Project Name <span className="text-[var(--accent)]">*</span></label>
+            <label htmlFor="project-name" className={labelClass}>{tr('ui.projectName')} <span className="text-[var(--accent)]">*</span></label>
             <input id="project-name" type="text" value={name} onChange={e => setName(e.target.value)}
               className={inputClass} required
               placeholder={projectType === 'scheme' ? 'e.g., Mwavumbo Ward Cadastral Subdivision' : 'e.g., Karen Estate Boundary Survey'} />

@@ -7,6 +7,7 @@ import {
   ChevronDown, ChevronRight, MessageSquare, Mail,
   Compass, ShieldCheck,
 } from 'lucide-react'
+import { tr } from '@/lib/i18n/runtime'
 
 interface FAQItem {
   question: string
@@ -131,7 +132,7 @@ export default function HelpPage() {
         <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] mb-4">
           <BookOpen className="w-7 h-7 text-[var(--accent)]" />
         </div>
-        <h1 className="text-3xl font-bold text-[var(--text-primary)]">Help & Support</h1>
+        <h1 className="text-3xl font-bold text-[var(--text-primary)]">{tr('ui.helpAndSupport')}</h1>
         <p className="text-sm text-[var(--text-muted)] mt-2">
           Find answers, learn workflows, and get the most out of METARDU
         </p>

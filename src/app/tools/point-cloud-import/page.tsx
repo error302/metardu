@@ -24,6 +24,7 @@ import { parseLidar } from '@/lib/importers/parsers/las';
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { VolumeTab } from './VolumeTab';
 import { autoClassifyPoint } from '@/lib/topo/featureCodeAutomation';
+import { tr } from '@/lib/i18n/runtime'
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
@@ -962,7 +963,7 @@ export default function PointCloudImportPage() {
                       <th>Name</th>
                       <th>Easting (m)</th>
                       <th>Northing (m)</th>
-                      <th>Elevation (m)</th>
+                      <th>{tr('ui.elevationM')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1191,7 +1192,7 @@ export default function PointCloudImportPage() {
                       Northing (m){sortIndicator('northing')}
                     </th>
                     <th className="cursor-pointer" onClick={() => handleSort('elevation')}>
-                      Elevation (m){sortIndicator('elevation')}
+                      {tr('ui.elevationM')}{sortIndicator('elevation')}
                     </th>
                   </tr>
                 </thead>

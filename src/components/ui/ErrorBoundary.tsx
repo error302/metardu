@@ -2,6 +2,7 @@
 
 import { Component, ErrorInfo, ReactNode } from 'react'
 import { logger } from '@/lib/logger'
+import { tr } from '@/lib/i18n/runtime'
 
 interface ErrorBoundaryProps {
   children: ReactNode
@@ -96,7 +97,7 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
           </div>
 
           <h2 className="text-xl font-bold text-[var(--text-primary)] mb-2 font-['Barlow_Condensed']">
-            {this.props.title || 'Something went wrong'}
+            {this.props.title || tr('ui.somethingWentWrong')}
           </h2>
 
           {this.state.error && (

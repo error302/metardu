@@ -7,6 +7,7 @@ import ValidationReport from '@/components/cadastra/ValidationReport'
 import { validateBoundary } from '@/lib/compute/cadastraValidator'
 import type { BoundaryPolygon, ValidationResult } from '@/types/cadastra'
 import { logger } from '@/lib/logger'
+import { tr } from '@/lib/i18n/runtime'
 
 export default function CadastraValidatorPage() {
   const [loading, setLoading] = useState(false)
@@ -35,7 +36,7 @@ export default function CadastraValidatorPage() {
   
   return (
     <div className="container mx-auto py-8">
-      <h1 className="text-3xl font-bold mb-8">CadastraAI Validator</h1>
+      <h1 className="text-3xl font-bold mb-8">{tr('ui.cadastraAIValidator')}</h1>
       
       <div className="space-y-6">
         <BoundaryUploader onUpload={handleValidate} loading={loading} />

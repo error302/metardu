@@ -6,6 +6,7 @@ import {
   getCPDRequirements,
   type CPDRequirement,
 } from '@/lib/marketplace/cpdCertificates'
+import { tr } from '@/lib/i18n/runtime'
 
 /**
  * /cpd — Continuing Professional Development tracking.
@@ -164,7 +165,7 @@ export default function CPDPage() {
   return (
     <div className="min-h-screen bg-[var(--bg-primary)]">
       <div className="max-w-6xl mx-auto px-4 py-8">
-        <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-2">CPD Certificates</h1>
+        <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-2">{tr('ui.cpdCertificates')}</h1>
         <p className="text-[var(--text-muted)] mb-8">Continuing Professional Development tracking and certificates</p>
 
         <div className="bg-blue-50/50 border border-blue-100 rounded-lg p-3 mb-6 flex items-start gap-3 text-sm">

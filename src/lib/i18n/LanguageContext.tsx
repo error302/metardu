@@ -2,6 +2,7 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react'
 import { createTranslator, defaultLanguage, isLanguage } from './shared'
 import { ensureLanguage } from './messages'
+import { setCurrentLanguage } from './runtime'
 import type { Language } from './messages'
 
 interface LanguageContextType {
@@ -39,6 +40,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
     const initial = (saved ?? detected ?? defaultLanguage) as Language
 
+    setCurrentLanguage(initial)
     // Non-English locales are code-split: fetch the translations first, then
     // commit. Until then createTranslator falls back to English, so the UI
     // renders correct English text instead of raw keys.
@@ -54,6 +56,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const setLanguage = (lang: Language) => {
+    setCurrentLanguage(lang)
     // Load the locale chunk before committing so the picker never shows keys
     ensureLanguage(lang).finally(() => {
       setLanguageState(lang)

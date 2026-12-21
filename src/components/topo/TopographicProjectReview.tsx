@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { PageHeader } from '@/components/shared/PageHeader'
 import { ProjectPicker } from '@/components/field/ProjectPicker'
 import { resolveDeclaredStageReference, type StageReference } from '@/lib/workspaces/stageReference'
+import { tr } from '@/lib/i18n/runtime'
 
 interface ReviewStep { id: string; title: string; description: string; href: string; icon: LucideIcon; optional?: boolean }
 const contextSchema = z.object({ data: z.object({ referenceSystem: z.unknown().optional(), referenceHash: z.string().regex(/^[a-f0-9]{64}$/) }) })
@@ -25,7 +26,7 @@ function projectHref(step: ReviewStep, projectId: string) {
 
 export default function TopographicProjectReview({ steps }: { steps: ReviewStep[] }) {
   const { data: session, status } = useSession()
-  if (status === 'loading') return <p role="status" className="p-6">Checking account…</p>
+  if (status === 'loading') return <p role="status" className="p-6">{tr('ui.checkingAccount')}</p>
   const userId = session?.user?.id
   if (status !== 'authenticated' || !userId) return <div className="mx-auto max-w-5xl px-4 py-8">
     <PageHeader title="Topographic workflow" subtitle="Review project sources, terrain and deliverables." />

@@ -32,7 +32,7 @@ export function LoadingState({
   return (
     <div className="metardu-loading-screen" aria-busy="true">
       <div className={`metardu-loading-brand ${brandDir}`} role="status" aria-live="polite" aria-label={statusText}>
-        <MetarduLogo size={64} showWordmark color="var(--text-primary)" />
+        <MetarduLogo size={64} showWordmark={false} color="var(--text-primary)" />
       </div>
       <span className="sr-only">{statusText}</span>
       {value !== null && (

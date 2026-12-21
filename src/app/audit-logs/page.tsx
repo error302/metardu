@@ -19,6 +19,7 @@ import {
   parseAuditFilters,
   type AuditTone,
 } from '@/lib/audit/presentation'
+import { tr } from '@/lib/i18n/runtime'
 
 interface AuditLogRow {
   id: string
@@ -117,7 +118,7 @@ export default async function AuditLogsPage({ searchParams }: Props) {
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <Activity className="h-5 w-5 text-[var(--accent)]" aria-hidden="true" />
-            Audit trail
+{tr('ui.auditTrail')}
           </h1>
           <p className="mt-1 text-sm text-[var(--text-muted)]">
             {isAdmin

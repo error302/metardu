@@ -1,4 +1,5 @@
 import { CalibrationTracker } from '@/components/instruments/CalibrationTracker'
+import { tr } from '@/lib/i18n/runtime'
 
 export default function InstrumentsPage() {
   const instruments = [
@@ -58,7 +59,7 @@ export default function InstrumentsPage() {
   return (
     <div className="min-h-screen py-12">
       <div className="max-w-4xl mx-auto px-6">
-        <h1 className="text-4xl font-bold text-[var(--text-primary)] mb-2">Compatible Instruments</h1>
+        <h1 className="text-4xl font-bold text-[var(--text-primary)] mb-2">{tr('ui.compatibleInstruments')}</h1>
         <p className="text-[var(--text-secondary)] text-lg mb-8">
           METARDU imports data from all major total station brands and provides field equipment calibration verification.
         </p>

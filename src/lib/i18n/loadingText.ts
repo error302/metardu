@@ -3,7 +3,7 @@ import type { Language } from './messages'
 
 let cachedLanguage: Language | null = null
 
-function detectLanguage(): Language {
+export function detectLanguage(): Language {
   if (cachedLanguage) return cachedLanguage
   if (typeof window === 'undefined') {
     cachedLanguage = 'en'

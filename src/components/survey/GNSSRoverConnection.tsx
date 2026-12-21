@@ -2,6 +2,7 @@
 
 import { InstrumentConnectionPanel } from '@/components/InstrumentConnectionPanel'
 import { selectIsConnected, useInstrumentStore } from '@/stores/instrumentStore'
+import { tr } from '@/lib/i18n/runtime'
 
 export function GNSSRoverConnection() {
   const connected = useInstrumentStore(selectIsConnected)
@@ -17,7 +18,7 @@ export function GNSSRoverConnection() {
         <dl className="grid grid-cols-2 gap-3 rounded-lg border border-[var(--border-color)] p-4 text-sm">
           <div><dt>Latitude</dt><dd>{fix.latitude?.toFixed(8) ?? 'Unavailable'}</dd></div>
           <div><dt>Longitude</dt><dd>{fix.longitude?.toFixed(8) ?? 'Unavailable'}</dd></div>
-          <div><dt>Elevation (m)</dt><dd>{fix.elevation?.toFixed(3) ?? 'Unavailable'}</dd></div>
+          <div><dt>{tr('ui.elevationM')}</dt><dd>{fix.elevation?.toFixed(3) ?? 'Unavailable'}</dd></div>
           <div><dt>Satellites</dt><dd>{fix.satellites ?? 'Unavailable'}</dd></div>
           <div><dt>HDOP</dt><dd>{fix.hdop ?? 'Unavailable'}</dd></div>
           <div><dt>Reading time</dt><dd>{fix.timestamp.toLocaleTimeString()}</dd></div>

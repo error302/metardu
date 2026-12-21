@@ -12,10 +12,11 @@ import ReactFlow, {
   Edge
 } from 'reactflow'
 import 'reactflow/dist/style.css'
+import { tr } from '@/lib/i18n/runtime'
 
 const nodeTypes = [
   { type: 'fieldbook', label: 'Fieldbook', color: '#3b82f6' },
-  { type: 'fieldguard', label: 'FieldGuard AI', color: '#10b981' },
+  { type: 'fieldguard', label: tr('ui.fieldGuardAI'), color: '#10b981' },
   { type: 'cadastra', label: 'Cadastra Validator', color: '#8b5cf6' },
   { type: 'developPlan', label: 'Develop Plan', color: '#f59e0b' },
   { type: 'validate', label: 'Validate', color: '#ef4444' },

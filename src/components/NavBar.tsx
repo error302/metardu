@@ -15,6 +15,7 @@ import SubscriptionBadge from '@/components/SubscriptionBadge'
 import type { PlanId } from '@/lib/subscription/catalog'
 import { APP_DESKTOP_NAV, APP_SHELL_LINKS, PHONE_DOCK_LINKS, PHONE_MORE_LINKS, PUBLIC_SHELL_LINKS, isExplicitPublicRoute, isWebsiteRoute, isNavGroupActive, isNavItemActive, type PrimaryNavItem } from '@/lib/navigation-shell'
 import FieldModeToggle from '@/components/shared/FieldModeToggle'
+import { tr } from '@/lib/i18n/runtime'
 
 const LANDING_NAV_LINKS: PrimaryNavItem[] = [
   { href: '/#workflow', label: 'How it works' },
@@ -247,7 +248,7 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
   // Resolve dynamic sub-page titles using searchablePages definitions
   const pageTitle = useMemo(() => {
     if (pathname === '/offline') return 'Connection help'
-    if (pathname === '/field/tools') return 'Field tools'
+    if (pathname === '/field/tools') return tr('ui.fieldTools')
     if (pathname === '/field/setout') return 'Set out'
     if (pathname === '/project/new') return 'New project'
     const matchedPage = searchablePages.find(p => p.href === pathname)

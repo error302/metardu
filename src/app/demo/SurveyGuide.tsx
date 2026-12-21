@@ -6,6 +6,7 @@ import { ArrowDownToLine, ArrowLeft, ArrowRight, Check, FileText, RotateCcw } fr
 import type { NamedPoint2D } from '@/lib/engine/types'
 import { CLOSING_SHOT, CONTROL, CRS, MIN_PRECISION, metres, ratio, sampleObservations, sampleTraverse } from './survey'
 import styles from './survey.module.css'
+import { tr } from '@/lib/i18n/runtime'
 
 const steps = [
   { label: 'Set up', title: 'Establish survey control', detail: 'Start with the known station, confirm the coordinate system, and plan to close the traverse back on the same mark.' },
@@ -38,7 +39,7 @@ function Plan({ points, adjusted, selected }: { points: NamedPoint2D[]; adjusted
   return (
     <figure className={styles.plan}>
       <figcaption className={styles.planHeader}>
-        <div><span className={styles.eyebrow}>Sample parcel 01</span><strong>{datum}</strong></div>
+        <div><span className={styles.eyebrow}>{tr('ui.sampleParcel')}</span><strong>{datum}</strong></div>
         <span className={styles.planTag}>{adjusted ? 'Bowditch adjusted' : 'Field reference'}</span>
       </figcaption>
       <svg viewBox="0 0 410 338" role="img" aria-label={`${datum}. Stations MB1 through MB5 form a loop back to MB1.`} className={styles.plot}>

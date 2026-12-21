@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Upload, Loader2 } from 'lucide-react'
 import type { BoundaryPolygon } from '@/types/cadastra'
+import { tr } from '@/lib/i18n/runtime'
 
 interface BoundaryUploaderProps {
   onUpload: (boundary: BoundaryPolygon) => void
@@ -33,7 +34,7 @@ export default function BoundaryUploader({ onUpload, loading }: BoundaryUploader
   
   return (
     <div className="bg-white dark:bg-gray-800 rounded-lg p-6">
-      <h2 className="text-xl font-semibold mb-4">CadastraAI Validator</h2>
+      <h2 className="text-xl font-semibold mb-4">{tr('ui.cadastraAIValidator')}</h2>
       
       <div className="flex gap-4 mb-4">
         <button

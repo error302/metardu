@@ -7,6 +7,7 @@ import UTMZonePicker from '@/components/ui/UTMZonePicker'
 import ProjectReferenceSystemPanel from '@/components/project/ProjectReferenceSystemPanel'
 import { changedProjectSettings, type ProjectSettingsDraft } from '@/lib/validation/projectSettings'
 import { normalizeDatumSelection } from '@/lib/spatial/projectReferenceSystem'
+import { tr } from '@/lib/i18n/runtime'
 
 interface ProjectSettingsRow {
   id: string
@@ -200,7 +201,7 @@ function ProjectSettingsForm({ projectId }: { projectId: string }) {
 
         <fieldset disabled={saving} className="min-w-0 space-y-6">
           <div>
-            <label htmlFor="projectName" className="block text-sm text-[var(--text-primary)] mb-2">Project Name</label>
+            <label htmlFor="projectName" className="block text-sm text-[var(--text-primary)] mb-2">{tr('ui.projectName')}</label>
             <input id="projectName"
               type="text"
               value={name}

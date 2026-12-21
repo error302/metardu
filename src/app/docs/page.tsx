@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { tr } from '@/lib/i18n/runtime'
 
 const sections = [
   {
@@ -73,7 +74,7 @@ export default function DocsPage() {
       <div className="max-w-7xl mx-auto px-6">
         <div className="text-center mb-16">
           <h1 className="text-4xl md:text-5xl font-bold text-[var(--text-primary)] mb-4">
-            METARDU Documentation
+{tr('ui.metarduDocumentation')}
           </h1>
           <p className="text-[var(--text-secondary)] text-lg">
             Everything you need to know about METARDU

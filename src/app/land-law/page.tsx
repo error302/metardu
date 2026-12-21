@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Scale, Calculator, FileCheck, Gavel, Route, BookOpen, ArrowRight } from 'lucide-react'
 import dynamic from 'next/dynamic'
+import { tr } from '@/lib/i18n/runtime'
 
 const BoundaryLawSearch = dynamic(() => import('@/components/landlaw/BoundaryLawSearch'), { ssr: false })
 const AdversePossessionCalc = dynamic(() => import('@/components/landlaw/AdversePossessionCalc'), { ssr: false })
@@ -32,7 +33,7 @@ export default function LandLawPage() {
             <h1 className="text-3xl font-bold">Land Law &amp; Survey Assistance</h1>
           </div>
           <p className="text-amber-100 text-lg">
-            Kenyan boundary law, survey assistance, dispute resolution, and AI plan compliance tools
+{tr('ui.kenyanBoundaryLaw')}
           </p>
           <div className="flex gap-3 mt-4">
             <span className="px-3 py-1 bg-white/20 rounded-full text-sm">

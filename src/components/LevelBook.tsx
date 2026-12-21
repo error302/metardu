@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { computeLevelBook } from '@/lib/computations/traverseEngine'
 import { printLevelBookSheet, type LevelBookPrintInput } from '@/lib/print/levelBookPrint'
 import { PrintMetaPanel, defaultPrintMeta, type PrintMeta } from '@/components/shared/PrintMetaPanel'
+import { tr } from '@/lib/i18n/runtime'
 
 interface LevelBookProps {
   projectId?: string
@@ -201,7 +202,7 @@ export default function LevelBook({ projectId: _projectId }: LevelBookProps) {
 
           <button onClick={addRow}
             className="px-3 py-1.5 bg-[var(--bg-tertiary)] hover:bg-[var(--border-hover)] text-[var(--text-primary)] rounded text-xs">
-            + Add Row
+            + {tr('ui.addRow')}
           </button>
 
           <div className="flex justify-end">

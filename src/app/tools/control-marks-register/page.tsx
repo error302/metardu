@@ -6,6 +6,7 @@ import { PrintMetaPanel, defaultPrintMeta, type PrintMeta } from '@/components/s
 import { buildPrintDocument, openPrint } from '@/lib/print/buildPrintDocument'
 import { CONTROL_MARK_REGISTER_COLUMNS } from '@/lib/standards/rdm11'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { tr } from '@/lib/i18n/runtime'
 
 interface MarkRow {
   id: string
@@ -52,7 +53,7 @@ const FIELD_LABELS: Record<keyof MarkRow, string> = {
   order: 'Order',
   easting: 'Easting (m)',
   northing: 'Northing (m)',
-  elevation: 'Elevation (m)',
+  elevation: tr('ui.elevationM'),
   description: 'Description',
   condition: 'Condition',
   photoRef: 'Photo / Sketch Ref',

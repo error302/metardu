@@ -33,6 +33,7 @@ import {
 } from '@/lib/field/setoutQueue'
 import { evaluateSetoutCaptureEvidence } from '@/lib/field/setoutCapture'
 import { resolveSetoutToleranceProfile } from '@/lib/engineering/setoutToleranceProfile'
+import { tr } from '@/lib/i18n/runtime'
 
 type SetoutPoint = FieldSetoutPoint
 type Definition = FieldSetoutDefinition
@@ -469,7 +470,7 @@ function PointSetOutCollector() {
   }
 
   if (loading) {
-    return <div className="min-h-screen flex items-center justify-center text-sm text-[var(--text-muted)]">Loading set-out…</div>
+    return <div className="min-h-screen flex items-center justify-center text-sm text-[var(--text-muted)]">{tr('ui.loadingSetOut')}</div>
   }
 
   return (

@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { Clipboard } from 'lucide-react'
+import { tr } from '@/lib/i18n/runtime'
 
 export interface PrintMeta {
   projectName: string
@@ -40,7 +41,7 @@ interface PrintMetaPanelProps {
 }
 
 const FIELDS: { key: keyof PrintMeta; label: string; placeholder?: string; type?: string }[] = [
-  { key: 'projectName',   label: 'Project Name' },
+  { key: 'projectName',   label: tr('ui.projectName') },
   { key: 'clientName',    label: 'Client Name' },
   { key: 'surveyorName',  label: 'Surveyor Name' },
   { key: 'surveyorEmail', label: 'Surveyor Email', type: 'email' },

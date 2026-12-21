@@ -9,6 +9,7 @@ import { dmsToDecimal, bearingToString } from '@/lib/engine/angles'
 import { useCountry } from '@/lib/country'
 
 import type { TraverseLeg as EngineTraverseLeg } from '@/lib/engine/types'
+import { tr } from '@/lib/i18n/runtime'
 
 interface BlunderResult {
   legName: string
@@ -1087,7 +1088,7 @@ export default function TraverseModal({
                 onClick={addLeg}
                 className="mt-3 px-3 py-1 text-sm bg-[var(--bg-tertiary)] hover:bg-[var(--border-hover)] text-[var(--text-primary)] rounded"
               >
-                + Add Row
+                + {tr('ui.addRow')}
               </button>
             </div>
 

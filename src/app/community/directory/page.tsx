@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { Search, ChevronRight, MapPin } from 'lucide-react'
 import { PageHeader } from '@/components/shared/PageHeader'
+import { tr } from '@/lib/i18n/runtime'
 
 interface SurveyorProfile {
   id: string
@@ -20,7 +21,7 @@ interface SurveyorProfile {
 }
 
 export default function SurveyorDirectoryPage() {
-  return <Suspense fallback={<div role="status" className="p-8 text-sm text-[var(--text-muted)]">Loading surveyor directory…</div>}><SurveyorDirectory /></Suspense>
+  return <Suspense fallback={<div role="status" className="p-8 text-sm text-[var(--text-muted)]">{tr('ui.loadingSurveyorDirectory')}</div>}><SurveyorDirectory /></Suspense>
 }
 
 function SurveyorDirectory() {

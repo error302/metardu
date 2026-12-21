@@ -14,6 +14,7 @@ const CleanedExport = dynamic(() => import('./CleanedExport'), {
   loading: () => <div className="p-4 text-center text-gray-500 text-sm">Loading export options…</div>,
 })
 import type { RawSurveyPoint, CleanDataResponse } from '@/types/fieldguard'
+import { tr } from '@/lib/i18n/runtime'
 
 export default function DataCleaner({ projectId }: { projectId: string }) {
   const [rawPoints, setRawPoints] = useState<RawSurveyPoint[]>([])
@@ -58,7 +59,7 @@ export default function DataCleaner({ projectId }: { projectId: string }) {
   return (
     <div className="space-y-6">
       <div className="bg-white dark:bg-gray-800 rounded-lg p-6">
-        <h2 className="text-xl font-semibold mb-4">FieldGuard AI - Data Cleaner</h2>
+        <h2 className="text-xl font-semibold mb-4">{tr('ui.fieldGuardAI')} - Data Cleaner</h2>
         
         <div className="flex gap-4 mb-4">
           <select

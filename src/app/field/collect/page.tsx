@@ -23,6 +23,7 @@ import { FieldDataCollector } from '@/components/field/FieldDataCollector'
 import { ProjectPicker } from '@/components/field/ProjectPicker'
 import MobileObservationEntry from '@/components/fieldbook/MobileObservationEntry'
 import { collectionSurveyType, type CollectionSurveyType } from '@/lib/field/projectContext'
+import { tr } from '@/lib/i18n/runtime'
 
 /**
  * Leveling and traverse reading entry (formerly the separate /mobile/field
@@ -91,7 +92,7 @@ export default function FieldCollectPage() {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[var(--bg-primary)] px-6 text-center">
         <Loader2 className="h-6 w-6 animate-spin text-[var(--accent)]" aria-hidden="true" />
-        <p className="text-sm font-medium text-[var(--text-primary)]">METARDU Field</p>
+        <p className="text-sm font-medium text-[var(--text-primary)]">{tr('ui.metarduField')}</p>
         <p className="text-sm text-[var(--text-muted)]">Preparing your field session…</p>
       </div>
     )

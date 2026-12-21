@@ -11,6 +11,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { Crosshair, Plus, AlertTriangle, MapPin, RefreshCw, ExternalLink } from 'lucide-react'
 import Link from 'next/link'
+import { tr } from '@/lib/i18n/runtime'
 
 interface ControlPoint {
   id: string
@@ -215,7 +216,7 @@ export default function ControlStagePanel({ projectId, epsg }: Props) {
                     <th className="px-3 py-2">Code</th>
                     <th className="px-3 py-2 text-right">Easting (m)</th>
                     <th className="px-3 py-2 text-right">Northing (m)</th>
-                    <th className="px-3 py-2 text-right">Elevation (m)</th>
+                    <th className="px-3 py-2 text-right">{tr('ui.elevationM')}</th>
                     <th className="px-3 py-2">Status</th>
                   </tr>
                 </thead>
@@ -339,7 +340,7 @@ export default function ControlStagePanel({ projectId, epsg }: Props) {
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1">
-                    Elevation (m)
+{tr('ui.elevationM')}
                   </label>
                   <input
                     type="number"

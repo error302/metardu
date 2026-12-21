@@ -33,6 +33,7 @@ import {
   type ConnectionTransport,
 } from '@/stores/instrumentStore';
 import { Capacitor } from '@capacitor/core';
+import { tr } from '@/lib/i18n/runtime'
 
 // ─── Types ──────────────────────────────────────────────────────
 
@@ -353,7 +354,7 @@ export function GNSSConnectionPanel({
       <div className="flex items-center justify-between p-4 border-b border-gray-200 dark:border-gray-700">
         <div className="flex items-center gap-2">
           <Satellite className="w-5 h-5 text-blue-500" />
-          <h3 className="font-semibold text-gray-900 dark:text-gray-100">GNSS Receiver</h3>
+          <h3 className="font-semibold text-gray-900 dark:text-gray-100">{tr('ui.gnssReceiver')}</h3>
           {store.device && (
             <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300">
               {store.transport === 'capacitor-ble' ? 'BLE' : 'Web BT'}

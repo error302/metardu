@@ -7,6 +7,7 @@ import { createVerticalityCapture, type VerticalityCaptureSnapshot } from '@/lib
 import { deliverDevicePlumbReading, exportDevicePlumbCsv, listDevicePlumbReadings, plumbScope, retainDevicePlumbReading, type DevicePlumbReading } from '@/lib/field/verticalityQueue'
 import { assertProjectedCrs } from '@/lib/spatial/projectCrs'
 import { normalizeCaptureTime } from '@/lib/field/setoutCapture'
+import { tr } from '@/lib/i18n/runtime'
 
 const EMPTY = { label: '', level: '', baseE: '', baseN: '', baseRL: '', topE: '', topN: '', topRL: '', horizontalUncertainty: '', heightUncertainty: '', observedReference: '', capturedAt: '', instrument: '', notes: '', criteriaName: '', criteriaReference: '', criteriaVersion: '', criteriaApprover: '', maxOffset: '', minRatio: '', criteriaAcknowledged: '', crsConfirmed: '' }
 type Draft = typeof EMPTY
@@ -43,7 +44,7 @@ export default function ColumnPlumbCollector({ projectId }: { projectId: string 
   const session = useSession()
   const ownerId = session.data?.user.id
   if (!projectId) return <p className="p-4">Select a project from the field collector to record column plumb observations.</p>
-  if (session.status === 'loading') return <p role="status" className="p-4">Loading account…</p>
+  if (session.status === 'loading') return <p role="status" className="p-4">{tr('ui.loadingAccount')}</p>
   if (!ownerId || session.status !== 'authenticated') return <p className="p-4">Sign in to access this account’s device readings. <Link href={`/login?next=${encodeURIComponent(`/field/setout?projectId=${projectId}&mode=plumb`)}`}>Sign in</Link></p>
   return <OwnedCollector key={plumbScope(ownerId, projectId)} ownerId={ownerId} projectId={projectId} />
 }

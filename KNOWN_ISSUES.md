@@ -78,70 +78,18 @@ authenticated-route performance measurement exists yet.
 - All remaining exact `Loading...` / `Loading…` status labels now use the translated
   `common.loading` string via the new `src/lib/i18n/loadingText.ts` helper.
 
-## Remaining hardcoded English UI strings (not wired to translations)
+## Hardcoded English UI fragments outside the ui.* wiring
 
-60 unique JSX text strings remain outside the shared loading labels. They need t() wiring in the files listed in CURRENT_STATE_AUDIT.md.
+The 60 JSX text strings are wired now. Each message file has a top-level `ui` object with the
+same 60 keys; affected files call `tr('ui.<key>')` from `src/lib/i18n/runtime.ts`.
+The loading screen shows the METADU logo only (no wordmark).
 
-- A larger screen makes it easier to review bearings, distances, area and the draft plan before export.
-- Add Row
-- Audit trail
-- Back to Documentation
-- Back to METADU
-- Back to documentation
-- Boundary Monuments
-- Business administration
-- CPD Certificates
-- CSV Import Guide
-- CadastraAI Validator
-- Checking account…
-- Compatible Instruments
-- Connection unavailable
-- Elevation (m)
-- Enterprise Products
-- FIELD DATA / COORDINATE IMPORT
-- Field Projects (Local)
-- Field tools
-- FieldGuard AI
-- Frequently Asked Questions
-- GNSS Receiver
-- Generating Your First Survey Plan — Step by Step
-- Help & Support
-- Invalid reset link
-- Kenya CORS Network
-- Kenyan boundary law, survey assistance, dispute resolution, and AI plan compliance tools
-- Level Book — Arithmetic Check Explained
-- Listing image
-- Loading GeoPDF importer…
-- Loading Survey Assistant...
-- Loading account…
-- Loading set-out…
-- Loading surveyor directory…
-- Loading workflow...
-- Loading your cadastral workflow…
-- Local HMAC Demonstration
-- METARDU API Reference
-- METARDU Documentation
-- METARDU Field
-- METADU account
-- METADU on your device
-- Map failed to load
-- No saved views
-- Page not found
-- Privacy policy
-- Project Name
-- Record the actual calibration date and result using Log calibration. Changing the interval does not rewrite an existing record's due date.
-- Sample parcel 01
-- Secure payment via M-Pesa or PayPal.
-- Something went wrong
-- Survey Guide
-- Survey Name
-- Surveying Manuals
-- Track your METARDU usage
-- View Plans
-- View Source
-- Walk Perimeter
-- Welcome back
-- Your projects.
+A small set of data labels, metadata titles, aria-labels and comment text still contain
+hardcoded English, for example: `elevation: 'Elevation (m)'`,
+`title: 'Help & Support - METARDU'`, `aria-label="Audit trail pages"`,
+`'Project Name is required'`, `'FieldGuard AI - Data Cleaner'`,
+`'Base Elevation (m)'`, `'Scan for GNSS Receivers'`, the PricingSection feature strings and
+NavBar's `'Field tools'`. These are not part of the 60 wired strings.
 
 ## Open decisions
 

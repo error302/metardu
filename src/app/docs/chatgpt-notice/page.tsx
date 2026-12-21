@@ -1,11 +1,12 @@
 import Link from 'next/link'
 import {CHATGPT_NOTICE_CONTENT,chatgptNoticeStatus} from '@/lib/chatgpt/notice'
+import { tr } from '@/lib/i18n/runtime'
 export const dynamic='force-dynamic'
 export const metadata={title:'ChatGPT data-sharing notice | METARDU',description:'Optional ChatGPT connection, permissions, publication and notice period.'}
 export default function ChatGPTNoticePage(){
   const status=chatgptNoticeStatus()
   return <section className="mx-auto max-w-3xl px-6 py-16" data-chatgpt-notice-version={status.version}>
-    <Link href="/docs/privacy" className="inline-flex min-h-11 items-center text-[var(--accent)] underline">Privacy policy</Link>
+    <Link href="/docs/privacy" className="inline-flex min-h-11 items-center text-[var(--accent)] underline">{tr('ui.privacyPolicy')}</Link>
     <p className="mt-6 text-sm uppercase tracking-widest text-[var(--text-muted)]">Data-sharing notice</p>
     <h1 className="mt-4 text-3xl font-semibold sm:text-4xl">{CHATGPT_NOTICE_CONTENT.title}</h1>
     <div className="my-8 border-y border-[var(--border-color)] py-5" role="status">

@@ -9,6 +9,7 @@ import { computeChainageTable } from '@/lib/engine/chainage'
 import { generateLongitudinalProfileSvg } from '@/lib/reports/profileSvg'
 import { logger } from '@/lib/logger'
 import type { SurveyPoint } from '@/types/surveyPoint'
+import { tr } from '@/lib/i18n/runtime'
 
 interface Project {
   id: string;
@@ -603,7 +604,7 @@ function ProfileChart({ points }: { points: ChainagePoint[] }) {
         Chainage (m)
       </text>
       <text x={15} y={height / 2} fill="gray" fontSize={10} textAnchor="middle" transform={`rotate(-90, 15, ${height / 2})`}>
-        Elevation (m)
+{tr('ui.elevationM')}
       </text>
       
       <text x={width - padding} y={padding} fill="#D17B47" fontSize={10} fontWeight="bold">
@@ -653,7 +654,7 @@ function CrossSectionTable({ crossSections }: { crossSections: CrossSection[]; c
                 <tr className="border-b border-[var(--border-color)]">
                   <th className="text-left py-1 text-[var(--text-secondary)]">Position</th>
                   <th className="text-right py-1 text-[var(--text-secondary)]">Offset (m)</th>
-                  <th className="text-right py-1 text-[var(--text-secondary)]">Elevation (m)</th>
+                  <th className="text-right py-1 text-[var(--text-secondary)]">{tr('ui.elevationM')}</th>
                 </tr>
               </thead>
               <tbody>

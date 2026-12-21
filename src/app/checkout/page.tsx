@@ -20,6 +20,7 @@ import {
   type RegionalPaymentMethod,
 } from '@/lib/payments/regionalCheckout'
 import type { PaymentUnavailableReason } from '@/lib/payments/eligibility'
+import { tr } from '@/lib/i18n/runtime'
 
 type PaymentAvailability =
   | { status: 'loading' }
@@ -359,7 +360,7 @@ function CheckoutContent() {
           <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)] md:text-3xl">Checkout</h1>
           <p className="mt-1.5 flex items-center gap-1.5 text-sm text-[var(--text-secondary)]">
             <Lock className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
-            Secure payment via M-Pesa or PayPal.
+{tr('ui.securePayment')}
           </p>
         </header>
 

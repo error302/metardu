@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { AlertTriangle } from 'lucide-react'
 import { ENGINEERING_QA, type EngineeringSubtype } from '@/lib/engine/engineering';
+import { tr } from '@/lib/i18n/runtime'
 
 interface EngineeringPanelProps {
   projectId: string;
@@ -369,7 +370,7 @@ export function DamPanel({ projectId: _projectId, subtype: _subtype }: Engineeri
                         <th className="text-left py-2 pr-4">Station</th>
                         <th className="text-right py-2 pr-4">Easting</th>
                         <th className="text-right py-2 pr-4">Northing</th>
-                        <th className="text-right py-2">Elevation (m)</th>
+                        <th className="text-right py-2">{tr('ui.elevationM')}</th>
                       </tr>
                     </thead>
                     <tbody>

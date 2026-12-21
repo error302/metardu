@@ -8,6 +8,7 @@ import type { CurrencyCode } from '@/lib/subscription/catalog'
 import { z } from 'zod'
 import { apiGet, apiPost, ApiError } from '@/lib/api/client'
 import { resolveBillingMutationProvider } from '@/lib/payments/billingProvider'
+import { tr } from '@/lib/i18n/runtime'
 
 // ---------------------------------------------------------------------------
 // Schemas
@@ -187,7 +188,7 @@ export default function BillingPage() {
         <div className="flex items-center justify-between mb-8">
           <h1 className="text-3xl font-bold text-[var(--text-primary)]">Billing</h1>
           <Link href="/pricing" className="text-[var(--accent)] hover:underline text-sm">
-            View Plans
+{tr('ui.viewPlans')}
           </Link>
         </div>
 

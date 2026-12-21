@@ -9,6 +9,7 @@ import {
   type CommonPoint,
   type CalibrationResult,
 } from '@/lib/geo/transformationCalibration'
+import { tr } from '@/lib/i18n/runtime'
 
 /**
  * Local Transformation Calibration Panel
@@ -262,7 +263,7 @@ export function LocalCalibrationPanel() {
               />
             </div>
             <div>
-              <label className="text-xs text-zinc-500" htmlFor="project-name">Project Name</label>
+              <label className="text-xs text-zinc-500" htmlFor="project-name">{tr('ui.projectName')}</label>
               <input id="project-name"
                 type="text"
                 value={projectName}

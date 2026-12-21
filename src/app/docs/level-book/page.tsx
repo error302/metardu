@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { tr } from '@/lib/i18n/runtime'
 
 export default function LevelBookPage() {
   return (
@@ -8,7 +9,7 @@ export default function LevelBookPage() {
           ← Back to Knowledge Base
         </Link>
 
-        <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-2">Level Book — Arithmetic Check Explained</h1>
+        <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-2">{tr('ui.levelBook')}</h1>
         <p className="text-sm text-[var(--text-muted)] mb-8">
           Survey Act Cap 299 &middot; Ghilani & Wolf, Elementary Surveying 16th Ed.
         </p>

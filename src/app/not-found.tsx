@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import MetarduLogo from '@/components/MetarduLogo'
+import { tr } from '@/lib/i18n/runtime'
 
 export default function NotFound() {
   return (
@@ -18,7 +19,7 @@ export default function NotFound() {
         <h1 className="font-mono text-6xl font-bold text-[var(--accent)] mb-2">
           404
         </h1>
-        <h2 className="text-xl font-semibold text-[var(--text-primary)] mb-3">Page not found</h2>
+        <h2 className="text-xl font-semibold text-[var(--text-primary)] mb-3">{tr('ui.pageNotFound')}</h2>
         <p className="text-[var(--text-secondary)] mb-8 leading-relaxed">
           This page doesn&apos;t exist or has been moved. Check the URL or navigate back to a known page.
         </p>

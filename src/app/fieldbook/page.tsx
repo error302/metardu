@@ -56,6 +56,7 @@ import { summarizeBookQuality } from '@/lib/fieldbook/qualitySummary'
 import { useAutoSave } from '@/hooks/useAutoSave'
 import { useNotifications } from '@/hooks/useNotifications'
 import { crossCheckAdjustedTraverse } from '@/lib/engine/calculationCrossCheck'
+import { tr } from '@/lib/i18n/runtime'
 
 /** useIsMobile â€” SSR-safe media-query hook (lg breakpoint = 1024px). */
 function useIsMobile() {
@@ -1783,7 +1784,7 @@ export default function DigitalFieldBookPage() {
                 </div>
 
                 <div className="text-xs text-[var(--text-muted)]">
-                  Each setup groups observations from one instrument station. Use <span className="text-[var(--text-primary)] font-semibold">Add Row</span> to record more points.
+                  Each setup groups observations from one instrument station. Use <span className="text-[var(--text-primary)] font-semibold">{tr('ui.addRow')}</span> to record more points.
                 </div>
               </div>
 

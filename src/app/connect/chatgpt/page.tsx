@@ -4,6 +4,7 @@ import { db } from '@/lib/db'
 import { chatgptConfig } from '@/lib/chatgpt/config'
 import { GrantRevokeButton } from '@/components/chatgpt/GrantRevokeButton'
 import { chatgptNoticeStatus } from '@/lib/chatgpt/notice'
+import { tr } from '@/lib/i18n/runtime'
 export const dynamic = 'force-dynamic'
 export const metadata = { title: 'ChatGPT connection | METARDU', description: 'Manage your private METARDU survey tools connection for ChatGPT.' }
 
@@ -21,7 +22,7 @@ export default async function ChatGPTConnection() {
   }
   return <section className="mx-auto max-w-3xl px-6 py-20">
     <p className="text-sm font-mono uppercase tracking-widest text-[var(--accent)]">METARDU × ChatGPT</p>
-    <h1 className="mt-5 text-4xl font-semibold tracking-tight sm:text-5xl">Your projects.<br />A new way to explore them.</h1>
+    <h1 className="mt-5 text-4xl font-semibold tracking-tight sm:text-5xl">{tr('ui.yourProjects')}<br />A new way to explore them.</h1>
     <p className="mt-6 max-w-2xl text-lg leading-relaxed text-[var(--text-secondary)]">Find your survey projects and review their recorded details through a conversation. METARDU controls access; you choose whether to connect.</p>
     <div className="my-10 border-y border-[var(--border-color)] py-6">
       <h2 className="text-xl font-semibold">Private preview</h2>
@@ -41,6 +42,6 @@ export default async function ChatGPTConnection() {
       </div>)}
     </>}
     <p className="mt-10 text-sm text-[var(--text-secondary)]">Revoking access stops future requests. It does not remove information already returned to ChatGPT, which remains subject to your <a className="underline" href="https://help.openai.com/en/articles/7730893-data-controls-in-chatgpt" target="_blank" rel="noreferrer">ChatGPT data controls</a> and the <a className="underline" href="https://openai.com/policies/row-privacy-policy/" target="_blank" rel="noreferrer">OpenAI privacy policy</a>.</p>
-    <Link href="/" className="mt-8 inline-block underline">Back to METARDU</Link>
+    <Link href="/" className="mt-8 inline-block underline">{tr('ui.backToMetadU')}</Link>
   </section>
 }

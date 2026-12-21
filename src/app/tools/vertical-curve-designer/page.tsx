@@ -51,6 +51,7 @@ import {
   type VerticalAlignmentResult,
   type AlignmentCurve,
 } from '@/lib/survey/curves/verticalCurveDesigner';
+import { tr } from '@/lib/i18n/runtime'
 
 // ─── Defaults ────────────────────────────────────────────────────────────────
 
@@ -589,7 +590,7 @@ function ProfileDiagram({ alignment }: { alignment: VerticalAlignmentResult }) {
           fill="var(--text-secondary)"
           transform={`rotate(-90 15 ${HEIGHT / 2})`}
         >
-          Elevation (m)
+{tr('ui.elevationM')}
         </text>
 
         {/* Tangent lines (light) */}
@@ -805,7 +806,7 @@ function StationTable({
         <thead className="sticky top-0 bg-[var(--bg-card)]">
           <tr className="text-[var(--text-muted)] uppercase tracking-wide border-b border-[var(--border-color)]">
             <th className="text-right py-2 pr-3 font-medium">Chainage (m)</th>
-            <th className="text-right py-2 px-3 font-medium">Elevation (m)</th>
+            <th className="text-right py-2 px-3 font-medium">{tr('ui.elevationM')}</th>
             <th className="text-right py-2 px-3 font-medium">Grade %</th>
             <th className="text-right py-2 px-3 font-medium">Tangent offset (m)</th>
             <th className="text-left py-2 px-3 font-medium">Segment</th>

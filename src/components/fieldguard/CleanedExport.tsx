@@ -7,6 +7,7 @@ import type { CleanDataResponse } from '@/types/fieldguard'
 import { createClient } from '@/lib/api-client/client'
 import type { jsPDF } from 'jspdf'
 import { logger } from '@/lib/logger'
+import { tr } from '@/lib/i18n/runtime'
 
 interface CleanedExportProps {
   cleanedData: CleanDataResponse
@@ -77,7 +78,7 @@ export default function CleanedExport({ cleanedData, projectId }: CleanedExportP
     const pdfDoc = doc as jsPDF & { lastAutoTable?: { finalY: number } }
     
     doc.setFontSize(18)
-    doc.text('FieldGuard AI - Data Cleaning Report', 14, 20)
+    doc.text(tr('ui.fieldGuardAI') + ' - Data Cleaning Report', 14, 20)
     
     doc.setFontSize(11)
     doc.text(`Project: ${projectId}`, 14, 30)

@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 import { logger } from '@/lib/logger'
+import { tr } from '@/lib/i18n/runtime'
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -101,7 +102,7 @@ function UploadSection({ onTaskCreated }: { onTaskCreated: (taskId: string) => v
       <div className="space-y-4">
         {/* Task name */}
         <div>
-          <label htmlFor="drone-survey-name" className="block text-sm text-[var(--text-muted)] mb-2">Survey Name</label>
+          <label htmlFor="drone-survey-name" className="block text-sm text-[var(--text-muted)] mb-2">{tr('ui.surveyName')}</label>
           <input
             id="drone-survey-name"
             type="text"

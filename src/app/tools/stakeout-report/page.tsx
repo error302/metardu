@@ -40,6 +40,7 @@ import {
   type StakeoutReportResult,
 } from '@/lib/reports/stakeoutCutSheet'
 import { parseStakeoutCsv, STAKEOUT_CSV_HEADER } from '@/lib/reports/stakeoutCsv'
+import { tr } from '@/lib/i18n/runtime'
 
 const SAMPLE_DATASETS: Record<string, { name: string; project: string; lr: string; crs: string; method: StakeoutReportInput['method']; points: StakeoutPoint[] }> = {
   column_grid: {
@@ -392,10 +393,10 @@ export default function StakeoutReportPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="text-[10px] text-[var(--text-secondary)] block mb-1">Project Name</label>
+                  <label className="text-[10px] text-[var(--text-secondary)] block mb-1">{tr('ui.projectName')}</label>
                   <input aria-label="Project name"
                     className="w-full rounded-xl border border-[var(--border-color)] bg-black/20 px-3 py-1.5 text-xs focus:outline-none focus:border-[var(--accent)] font-semibold"
-                    placeholder="Project Name"
+                    placeholder={tr('ui.projectName')}
                     value={projectName}
                     onChange={(e) => setProjectName(e.target.value)}
                   />

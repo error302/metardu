@@ -5,6 +5,7 @@ import { Plus, AlertTriangle, Check, X, Upload, Calendar } from 'lucide-react'
 import type { Equipment, EquipmentType, CreateEquipmentRequest, CreateCalibrationRecordRequest } from '@/types/equipment'
 import { z } from 'zod'
 import { apiGet, apiPost, apiInvalidate } from '@/lib/api/client'
+import { tr } from '@/lib/i18n/runtime'
 
 // ─── API response schemas (Zod) ────────────────────────────────────────────
 const equipmentListResponseSchema = z.object({
@@ -18,7 +19,7 @@ const equipmentMutationResponseSchema = z.object({
 
 const EQUIPMENT_TYPES: { value: EquipmentType; label: string }[] = [
   { value: 'TOTAL_STATION', label: 'Total Station' },
-  { value: 'GNSS_RECEIVER', label: 'GNSS Receiver' },
+  { value: 'GNSS_RECEIVER', label: tr('ui.gnssReceiver') },
   { value: 'LEVEL', label: 'Level' },
   { value: 'THEODOLITE', label: 'Theodolite' },
   { value: 'EDM', label: 'EDM' },

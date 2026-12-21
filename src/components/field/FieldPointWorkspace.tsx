@@ -25,6 +25,7 @@ import {
   LucideIcon,
 } from 'lucide-react'
 import { FieldBookMobile } from '@/components/fieldbook/FieldBookMobile'
+import { tr } from '@/lib/i18n/runtime'
 
 type Tab = 'points' | 'traverse' | 'leveling' | 'radiation' | 'offline' | 'map'
 type SyncStatus = 'idle' | 'saving' | 'saved' | 'failed'
@@ -383,7 +384,7 @@ function FieldAccountWorkspace({ user }: { user: { id: string } }) {
               onClick={() => router.push('/field/gnss')}
               className="min-h-11 rounded bg-[var(--bg-tertiary)] px-2 py-1.5 text-[10px] text-[var(--text-primary)] hover:bg-[var(--border-hover)]"
             >
-              GNSS Receiver
+{tr('ui.gnssReceiver')}
             </button>
             <button
               onClick={() => router.push('/guide')}
@@ -736,7 +737,7 @@ function FieldAccountWorkspace({ user }: { user: { id: string } }) {
             <div className="grid grid-cols-2 gap-2">
               <button onClick={() => router.push('/field/map')} className="min-h-11 w-full rounded bg-[var(--bg-tertiary)] py-3 text-center text-xs font-bold text-[var(--text-primary)]">Offline Maps</button>
               <button onClick={() => router.push(selectedProject ? `/field/collect?projectId=${encodeURIComponent(selectedProject)}` : '/field/collect')} className="min-h-11 w-full rounded bg-[var(--bg-tertiary)] py-3 text-center text-xs font-bold text-[var(--text-primary)]">Collect Beacons</button>
-              <button onClick={() => router.push('/field/walk')} className="min-h-11 w-full rounded bg-[var(--bg-tertiary)] py-3 text-center text-xs font-bold text-[var(--text-primary)]">Walk Perimeter</button>
+              <button onClick={() => router.push('/field/walk')} className="min-h-11 w-full rounded bg-[var(--bg-tertiary)] py-3 text-center text-xs font-bold text-[var(--text-primary)]">{tr('ui.walkPerimeter')}</button>
               <button onClick={() => router.push('/field/projects')} className="min-h-11 w-full rounded bg-[var(--bg-tertiary)] py-3 text-center text-xs font-bold text-[var(--text-primary)]">Local Projects</button>
               <button
                 onClick={() =>

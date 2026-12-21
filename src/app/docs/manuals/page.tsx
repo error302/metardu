@@ -1,7 +1,8 @@
+import { tr } from '@/lib/i18n/runtime'
 export default function ManualsPage() {
   return (
     <div className="max-w-4xl mx-auto px-4 py-8">
-      <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-8">Surveying Manuals</h1>
+      <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-8">{tr('ui.surveyingManuals')}</h1>
       
       <div className="space-y-6">
         <section className="space-y-3">

@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Smartphone, Monitor, Share2, ShieldCheck, BellRing } from 'lucide-react'
 import { PWAInstallBanner } from '@/components/app/PWAInstallBanner'
+import { tr } from '@/lib/i18n/runtime'
 
 export const metadata: Metadata = {
   title: 'Install METARDU on your phone',
@@ -9,7 +10,7 @@ export const metadata: Metadata = {
 }
 export default function InstallPage() {
   return <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 sm:py-16">
-    <p className="text-xs font-semibold uppercase tracking-widest text-[var(--accent)]">METARDU on your device</p>
+    <p className="text-xs font-semibold uppercase tracking-widest text-[var(--accent)]">{tr('ui.metarduOnYourDevice')}</p>
     <h1 className="mt-3 text-3xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-4xl">Your survey workspace. One tap away.</h1>
     <p className="mt-4 max-w-2xl text-base leading-relaxed text-[var(--text-secondary)]">Install METARDU from your browser to open it like an app. Use the same account and projects at metardu.space. No app-store download is required.</p>
     <PWAInstallBanner manual />

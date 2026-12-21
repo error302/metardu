@@ -27,6 +27,7 @@ import type { BookQualitySummary } from '@/lib/fieldbook/qualitySummary'
 import type { ControlRow, ControlSetup } from '@/app/fieldbook/types'
 import { SwipeableRow } from './FieldbookSwipeWrapper'
 import { logger } from '@/lib/logger'
+import { tr } from '@/lib/i18n/runtime'
 
 export type Row = { id: string; rejected?: boolean; rejectedReason?: string; [key: string]: string | boolean | undefined }
 
@@ -382,7 +383,7 @@ export function MobileFieldbookShell({
                 onClick={onViewAuditLog}
                 className="grid min-h-11 min-w-11 place-items-center rounded-lg bg-[var(--bg-tertiary)] text-[var(--text-muted)] transition hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                 aria-label="View audit log"
-                title="Audit trail"
+                title={tr('ui.auditTrail')}
               >
                 <History aria-hidden="true" className="h-4 w-4" />
               </button>

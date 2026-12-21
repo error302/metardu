@@ -22,12 +22,13 @@ import { Toaster } from '@/components/ui/sonner'
 import { Plus, Upload, Play, Download } from 'lucide-react'
 import { fieldToFinish, type CodedFieldPoint, type FieldToFinishResult } from '@/lib/engine/fieldToFinish'
 import { KENYA_FIELD_CODE_TABLE } from '@/lib/engine/fieldToFinish'
+import { tr } from '@/lib/i18n/runtime'
 
 const COLUMN_OPTIONS = [
   { value: 'pointName', label: 'Point Name / ID' },
   { value: 'easting', label: 'Easting (m)' },
   { value: 'northing', label: 'Northing (m)' },
-  { value: 'elevation', label: 'Elevation (m)' },
+  { value: 'elevation', label: tr('ui.elevationM') },
   { value: 'code', label: 'Feature Code' },
   { value: 'ignore', label: 'Ignore (skip column)' },
 ] as const

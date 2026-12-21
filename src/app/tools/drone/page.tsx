@@ -315,7 +315,7 @@ function DroneSurveyPage() {
                       <th>Name</th>
                       <th>Easting (m)</th>
                       <th>Northing (m)</th>
-                      <th>Elevation (m)</th>
+                      <th>{tr('ui.elevationM')}</th>
                       <th>Status</th>
                     </tr>
                   </thead>
@@ -654,6 +654,7 @@ function DroneSurveyPage() {
 // the page level. Server-side enforcement for any export API this
 // tool calls happens via the requirePlan() decorator on the route.
 import { ToolGate } from '@/components/shared/ToolGate'
+import { tr } from '@/lib/i18n/runtime'
 
 export default function DroneSurveyPageGated() {
   return (

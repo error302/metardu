@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { CheckCircle2, LoaderCircle, TriangleAlert } from 'lucide-react'
 import { authFetch } from '@/lib/auth/client'
+import { tr } from '@/lib/i18n/runtime'
 
 function VerifyEmailContent() {
   const searchParams = useSearchParams()
@@ -51,7 +52,7 @@ function VerifyEmailContent() {
         <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] text-[var(--accent)]">
           <Icon className={`h-6 w-6 ${status === 'checking' ? 'animate-spin' : ''}`} />
         </div>
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">METARDU account</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">{tr('ui.metarduAccount')}</p>
         <h1 className="mt-3 text-2xl font-semibold text-[var(--text-primary)]">{status === 'verified' ? 'Email confirmed' : status === 'error' ? 'Verification needs attention' : 'Verifying your email'}</h1>
         <p className="mt-3 text-sm leading-6 text-[var(--text-secondary)]">{message}</p>
         <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">

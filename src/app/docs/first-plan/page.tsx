@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { tr } from '@/lib/i18n/runtime'
 
 export default function FirstPlanPage() {
   return (
@@ -8,7 +9,7 @@ export default function FirstPlanPage() {
           ← Back to Knowledge Base
         </Link>
 
-        <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-2">Generating Your First Survey Plan — Step by Step</h1>
+        <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-2">{tr('ui.generatingFirstSurveyPlan')}</h1>
         <p className="text-sm text-[var(--text-muted)] mb-8">
           Survey Act Cap 299 &middot; Land Registration Act 2012 &middot; METARDU Workflow Guide
         </p>

@@ -2,6 +2,7 @@
 
 import type { BoundingBox, ImportedPoint, SortColumn } from './types';
 import { downloadCSV, fmt } from './helpers';
+import { tr } from '@/lib/i18n/runtime'
 
 interface StatisticsTabProps {
   points: ImportedPoint[];
@@ -194,7 +195,7 @@ export default function StatisticsTab({
                   Northing (m){sortIndicator('northing')}
                 </th>
                 <th className="cursor-pointer" onClick={() => handleSort('elevation')}>
-                  Elevation (m){sortIndicator('elevation')}
+                  {tr('ui.elevationM')}{sortIndicator('elevation')}
                 </th>
               </tr>
             </thead>

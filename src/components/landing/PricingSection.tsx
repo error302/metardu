@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { PLAN_CATALOG } from '@/lib/subscription/catalog'
+import { tr } from '@/lib/i18n/runtime'
 
 /* ────────────────────────────────────────────────────────────── */
 /*  Data                                                          */
@@ -28,7 +29,7 @@ const PRICING = [
     tier: 'Team',
     description: 'For surveying firms',
     period: '/month',
-    features: ['Everything in Pro', `${requirePlan('team').includedSeats} included seats`, 'Shared project workspace', 'Role-based access', 'Audit trail'],
+    features: ['Everything in Pro', `${requirePlan('team').includedSeats} included seats`, 'Shared project workspace', 'Role-based access', tr('ui.auditTrail')],
     cta: 'Start Team',
     href: '/checkout?plan=team',
     highlighted: false,

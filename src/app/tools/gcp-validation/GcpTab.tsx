@@ -6,6 +6,7 @@
 
 import type { RefObject } from 'react';
 import type { KnownGCP } from './types';
+import { tr } from '@/lib/i18n/runtime'
 
 interface GcpTabProps {
   knownGCPs: KnownGCP[];
@@ -98,7 +99,7 @@ export function GcpTab({
                   <th>Name</th>
                   <th>Easting (m)</th>
                   <th>Northing (m)</th>
-                  <th>Elevation (m)</th>
+                  <th>{tr('ui.elevationM')}</th>
                   <th className="w-16"></th>
                 </tr>
               </thead>
@@ -135,7 +136,7 @@ export function GcpTab({
                         className="input w-32 font-mono"
                         value={g.elevation}
                         onChange={e => updateGCP(g.id, 'elevation', e.target.value)}
-                        aria-label="Elevation (m)" placeholder="120.5000"
+                        aria-label={tr('ui.elevationM')} placeholder="120.5000"
                       />
                     </td>
                     <td>
@@ -161,7 +162,7 @@ export function GcpTab({
         )}
 
         <div className="mt-4 flex gap-3">
-          <button onClick={addGCP} className="btn btn-secondary text-sm">+ Add Row</button>
+          <button onClick={addGCP} className="btn btn-secondary text-sm">+ {tr('ui.addRow')}</button>
         </div>
 
         {/* CSV format hint */}

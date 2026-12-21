@@ -7,6 +7,7 @@ import {
   type MachineControlPoint,
   type MachineControlFormat,
 } from '@/lib/export/machineControlExport'
+import { tr } from '@/lib/i18n/runtime'
 
 // ─── Demo data: 20 points simulating a road alignment ────────────────────────
 
@@ -289,7 +290,7 @@ export default function MachineControlExportPanel() {
 
           {/* Project name */}
           <div>
-            <label className="block text-xs text-zinc-400 mb-1" htmlFor="project-name">Project Name</label>
+            <label className="block text-xs text-zinc-400 mb-1" htmlFor="project-name">{tr('ui.projectName')}</label>
             <input id="project-name"
               type="text"
               value={projectName}

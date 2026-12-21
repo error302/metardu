@@ -10,6 +10,7 @@ import { logger } from '@/lib/logger'
 import { safeRedirectPath } from '@/lib/auth/safeRedirect'
 import { authFetch, signInErrorMessage } from '@/lib/auth/client'
 import { Capacitor } from '@capacitor/core'
+import { tr } from '@/lib/i18n/runtime'
 
 type View = 'login' | 'forgot' | 'sent'
 
@@ -250,7 +251,7 @@ function LoginForm() {
                 <>
                   <div className="mb-5 sm:mb-8 [@media(max-height:720px)]:mb-4">
                     <h1 className="text-[clamp(1.7rem,7vw,2.5rem)] leading-tight font-semibold tracking-tight text-white">
-                      Welcome back
+{tr('ui.welcomeBack')}
                     </h1>
                     <p className="text-sm sm:text-base text-white/75 mt-2 sm:mt-3">
                       Sign in to your METARDU account
