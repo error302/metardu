@@ -6,6 +6,8 @@
  * Allows surveyors to import coded field observations from CSV/TXT/PNEZD/PENZD/XYZ
  * files with a flexible column-mapping interface. The user maps each source column
  * to a target field (point name, easting, northing, elevation, feature code).
+ * KML and GPX files are parsed by the existing geometry adapters and their
+ * features are converted into coded field points for linework generation.
  *
  * Original imported records are preserved unchanged. The mapped points are then
  * processed through the field-to-finish engine to generate linework.
@@ -27,15 +29,21 @@ import {
   type FieldToFinishResult,
 } from '@/lib/engine/fieldToFinish'
 import { useTr } from '@/lib/i18n/client'
+import { importKml } from '@/lib/import/kmlImport'
+import { importGpx } from '@/lib/import/gpxImport'
+import { geometryReportToFieldPoints } from '@/lib/import/kmlGpxFieldImport'
+import type { GeometryImportReport } from '@/lib/import/geometryImport'
 
 type ColumnMappingValue = 'pointName' | 'easting' | 'northing' | 'elevation' | 'code' | 'ignore'
 type ColumnMapping = Record<string, ColumnMappingValue>
+type ImportMode = 'delimited' | 'kml' | 'gpx'
 
 interface ImportResult {
   points: CodedFieldPoint[]
   f2fResult: FieldToFinishResult
   rawRowCount: number
   mappedRowCount: number
+  sourceLabel: string
 }
 
 /** Parse one CSV/whitespace-delimited row without losing quoted commas. */
@@ -104,12 +112,19 @@ export function ColumnMappingImport({
     { value: 'ignore', label: 'Ignore (skip column)' },
   ] as const
   const [file, setFile] = useState<File | null>(null)
+  const [importMode, setImportMode] = useState<ImportMode>('delimited')
   const [rawContent, setRawContent] = useState<string>('')
+  const [geometryReport, setGeometryReport] = useState<GeometryImportReport | null>(null)
   const [columnHeaders, setColumnHeaders] = useState<string[]>([])
   const [columnMapping, setColumnMapping] = useState<ColumnMapping>({})
   const [result, setResult] = useState<ImportResult | null>(null)
 
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const geometryImport = useMemo(
+    () => (geometryReport ? geometryReportToFieldPoints(geometryReport, codeTable) : null),
+    [geometryReport, codeTable]
+  )
 
   const dataLines = useMemo(
     () => rawContent.replace(/\r\n/g, '\n').trim().split('\n').slice(1).filter(line => line.trim().length > 0),
@@ -117,6 +132,7 @@ export function ColumnMappingImport({
   )
 
   const preview = useMemo<CodedFieldPoint[]>(() => {
+    if (importMode !== 'delimited') return geometryImport?.points ?? []
     if (columnHeaders.length === 0 || dataLines.length === 0) return []
     const points: CodedFieldPoint[] = []
     for (const line of dataLines) {
@@ -159,13 +175,33 @@ export function ColumnMappingImport({
       if (hasCoordinate && hasAnyData) points.push(point)
     }
     return points
-  }, [columnHeaders, columnMapping, dataLines])
+  }, [columnHeaders, columnMapping, dataLines, importMode, geometryImport])
 
   const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
     const f = event.target.files?.[0]
     if (!f) return
+    const extension = f.name.toLowerCase().split('.').pop() ?? ''
     setFile(f)
     setResult(null)
+    setRawContent('')
+    setGeometryReport(null)
+    setColumnHeaders([])
+    setColumnMapping({})
+
+    if (extension === 'kml' || extension === 'gpx') {
+      const mode: ImportMode = extension
+      setImportMode(mode)
+      const reader = new FileReader()
+      reader.onload = (e) => {
+        const text = String(e.target?.result ?? '')
+        setRawContent(text)
+        setGeometryReport(mode === 'kml' ? importKml(text) : importGpx(text))
+      }
+      reader.readAsText(f)
+      return
+    }
+
+    setImportMode('delimited')
     const reader = new FileReader()
     reader.onload = (e) => {
       const text = String(e.target?.result ?? '')
@@ -192,14 +228,17 @@ export function ColumnMappingImport({
     setResult({
       points: preview,
       f2fResult,
-      rawRowCount: dataLines.length,
+      rawRowCount: importMode === 'delimited' ? dataLines.length : geometryReport?.features.length ?? 0,
       mappedRowCount: preview.length,
+      sourceLabel: importMode === 'delimited' ? 'Raw Rows' : 'Source Features',
     })
   }
 
   const handleReset = () => {
     setFile(null)
+    setImportMode('delimited')
     setRawContent('')
+    setGeometryReport(null)
     setColumnHeaders([])
     setColumnMapping({})
     setResult(null)
@@ -226,9 +265,12 @@ export function ColumnMappingImport({
   )
 
   const hasRequiredMappings = useMemo(() => {
+    if (importMode !== 'delimited') return preview.length > 0
     const values = Object.values(columnMapping)
     return values.includes('easting') && values.includes('northing') && values.includes('code')
-  }, [columnMapping])
+  }, [columnMapping, importMode, preview.length])
+
+  const isGeometryMode = importMode !== 'delimited'
 
   return (
     <div className="space-y-6">
@@ -242,16 +284,17 @@ export function ColumnMappingImport({
             <h2 className="text-lg font-semibold text-[var(--text-primary)]">1. Select File</h2>
           </div>
           <p className="text-sm text-[var(--text-muted)] mb-4">
-            Supported formats: CSV, TXT, PNEZD, PENZD, XYZ. The first row must contain column headers.
+            Supported formats: CSV, TXT, PNEZD, PENZD, XYZ, KML, GPX. CSV/TXT need a header row.
+            KML/GPX features are converted to coded points for linework preview.
             Active code library: <span className="font-medium text-[var(--text-primary)]">{libraryName ?? 'Kenya Cadastral (Default)'}</span> ({codeTable.length} codes).
           </p>
           <div className="border border-dashed border-[var(--border-color)] rounded-lg p-8 text-center hover:bg-[var(--bg-tertiary)] transition-colors">
             <input
               ref={fileInputRef}
               type="file"
-              accept=".csv,.txt"
+              accept=".csv,.txt,.kml,.gpx"
               className="hidden"
-              aria-label="Choose a CSV or TXT file"
+              aria-label="Choose a CSV, TXT, KML or GPX file"
               onChange={handleFileSelect}
             />
             <button
@@ -260,23 +303,53 @@ export function ColumnMappingImport({
               className="flex flex-col items-center justify-center gap-2 px-6 py-4"
             >
               <Upload className="w-8 h-8 text-[var(--text-muted)]" />
-              <span className="text-sm text-[var(--text-primary)]">Choose a CSV/TXT file</span>
+              <span className="text-sm text-[var(--text-primary)]">Choose a CSV, TXT, KML or GPX file</span>
               <span className="text-xs text-[var(--text-muted)]">or select a file from your device</span>
             </button>
           </div>
           {file && (
-            <div className="mt-4 flex items-center gap-2 text-sm">
+            <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
               <span className="text-[var(--text-muted)]">File:</span>
               <span className="font-mono text-[var(--text-primary)] truncate max-w-[300px]">{file.name}</span>
               <span className="text-[var(--text-muted)]">({(file.size / 1024).toFixed(1)} KB)</span>
               <Button size="sm" variant="outline" onClick={handleReset}>Clear</Button>
             </div>
           )}
+          {isGeometryMode && geometryImport && (
+            <div className="mt-4 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4 text-xs space-y-2">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[var(--text-primary)]">
+                <span className="font-semibold uppercase tracking-wider">{importMode}</span>
+                <span>{geometryImport.featureCount} source features</span>
+                <span>{geometryImport.points.length} points ready</span>
+              </div>
+              <p className="text-[var(--text-muted)]">{geometryImport.coordinateNote}</p>
+              {geometryImport.errors.length > 0 && (
+                <div role="alert" className="rounded border border-red-300 bg-red-50 p-2 text-red-700">
+                  <div className="font-semibold mb-1">Import errors:</div>
+                  <ul className="list-disc pl-4 space-y-0.5">
+                    {geometryImport.errors.map((error, index) => (
+                      <li key={index}>{error}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {geometryImport.warnings.length > 0 && (
+                <div className="rounded border border-[var(--border-color)] p-2 text-[var(--text-muted)]">
+                  <div className="font-semibold mb-1">Import notes:</div>
+                  <ul className="list-disc pl-4 space-y-0.5">
+                    {geometryImport.warnings.map((warning, index) => (
+                      <li key={index}>{warning}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </Card>
 
       {/* Step 2: Column Mapping */}
-      {columnHeaders.length > 0 && (
+      {!isGeometryMode && columnHeaders.length > 0 && (
         <Card>
           <div className="card-body p-6">
             <div className="flex items-center gap-2 mb-4">
@@ -356,8 +429,9 @@ export function ColumnMappingImport({
               <h2 className="text-lg font-semibold text-[var(--text-primary)]">3. Preview & Import</h2>
             </div>
             <p className="text-sm text-[var(--text-muted)] mb-4">
-              Preview mapped points and generate linework. Uncertain connections are flagged for review
-              and are never connected silently.
+              {isGeometryMode
+                ? 'Preview points converted from the KML/GPX features, then generate linework. Features without a matching library code use the default code and are reported above.'
+                : 'Preview mapped points and generate linework. Uncertain connections are flagged for review and are never connected silently.'}
             </p>
 
             <Table>
@@ -403,7 +477,7 @@ export function ColumnMappingImport({
             <h2 className="text-lg font-semibold text-[var(--text-primary)] mb-4">4. Generated Linework</h2>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
               <div className="p-3 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-                <div className="text-[var(--text-muted)] text-[10px] uppercase font-mono mb-1">Raw Rows</div>
+                <div className="text-[var(--text-muted)] text-[10px] uppercase font-mono mb-1">{result.sourceLabel}</div>
                 <div className="text-lg font-mono text-[var(--text-primary)]">{result.rawRowCount}</div>
               </div>
               <div className="p-3 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)]">

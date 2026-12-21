@@ -14,7 +14,7 @@ export default function FieldToFinishPage() {
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-6 md:py-10">
       <PageHeader
         title="Field-to-Finish Import"
-        subtitle="Manage company field-code libraries, import coded CSV/TXT field observations with flexible column mapping, preview generated linework, review uncertain connections, and export DXF."
+        subtitle="Manage company field-code libraries, import coded CSV/TXT observations or KML/GPX features, preview generated linework, review uncertain connections, and export DXF."
         reference="§6 field-to-finish · source records preserved · uncertain connections flagged for review"
         badge="BETA"
       />

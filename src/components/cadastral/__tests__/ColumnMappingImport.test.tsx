@@ -13,11 +13,44 @@ const CSV = [
   '1,100.000,200.000,MB',
 ].join('\n')
 
-async function uploadCsv(content = CSV, name = 'observations.csv') {
-  const input = screen.getByLabelText('Choose a CSV or TXT file')
-  const file = new File([content], name, { type: 'text/csv' })
+async function uploadFile(content = CSV, name = 'observations.csv', type = 'text/csv') {
+  const input = screen.getByLabelText('Choose a CSV, TXT, KML or GPX file')
+  const file = new File([content], name, { type })
   fireEvent.change(input, { target: { files: [file] } })
 }
+
+async function uploadCsv(content = CSV, name = 'observations.csv') {
+  await uploadFile(content, name, 'text/csv')
+}
+
+const KML_FIXTURE = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <Placemark>
+      <name>Beacon B1</name>
+      <ExtendedData><Data name="code"><value>BM</value></Data><Data name="elevation"><value>1700.5</value></Data></ExtendedData>
+      <Point><coordinates>36.82,-1.28,1700.5</coordinates></Point>
+    </Placemark>
+    <Placemark>
+      <name>Building 1</name>
+      <Polygon><outerBoundaryIs><LinearRing><coordinates>
+        36.8200,-1.2800,0 36.8300,-1.2800,0 36.8300,-1.2900,0 36.8200,-1.2900,0 36.8200,-1.2800,0
+      </coordinates></LinearRing></outerBoundaryIs></Polygon>
+    </Placemark>
+  </Document>
+</kml>`
+
+const GPX_FIXTURE = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Metardu">
+  <wpt lat="-1.2800" lon="36.8200"><name>BM1</name><sym>Benchmark</sym><type>monument</type></wpt>
+  <rte>
+    <name>Fence Route</name>
+    <type>boundary</type>
+    <rtept lat="-1.2800" lon="36.8200"/>
+    <rtept lat="-1.2900" lon="36.8300"/>
+    <rtept lat="-1.2800" lon="36.8400"/>
+  </rte>
+</gpx>`
 
 beforeEach(() => {
   jest.restoreAllMocks()
@@ -95,5 +128,45 @@ describe('ColumnMappingImport', () => {
     fireEvent.click(screen.getByRole('button', { name: /Import Another File/i }))
     expect(screen.queryByText('4. Generated Linework')).not.toBeInTheDocument()
     expect(screen.queryByText(/Ready to import/i)).not.toBeInTheDocument()
+  })
+
+  it('loads a KML file, converts features to projected points and generates linework', async () => {
+    render(<ColumnMappingImport />)
+    await uploadFile(KML_FIXTURE, 'survey.kml', 'application/vnd.google-earth.kml+xml')
+
+    await waitFor(() => expect(screen.getByText('2 source features')).toBeInTheDocument())
+    expect(screen.getByText(/UTM Zone 37S/i)).toBeInTheDocument()
+    expect(screen.queryByText('2. Map Columns')).not.toBeInTheDocument()
+    expect(screen.getByText('Beacon B1')).toBeInTheDocument()
+    expect(screen.getByText('BM')).toBeInTheDocument()
+    expect(screen.getByText(/Building 1 #1/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Generate Linework Preview/i }))
+    await screen.findByText('4. Generated Linework')
+    expect(screen.getByText('PARCEL_BDY')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Export DXF/i })).toBeEnabled()
+  })
+
+  it('loads a GPX file and generates linework from its route', async () => {
+    render(<ColumnMappingImport />)
+    await uploadFile(GPX_FIXTURE, 'field.gpx', 'application/gpx+xml')
+
+    await waitFor(() => expect(screen.getByText('2 source features')).toBeInTheDocument())
+    expect(screen.getByText('BM1')).toBeInTheDocument()
+    expect(screen.getByText(/Fence Route #1/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Generate Linework Preview/i }))
+    await screen.findByText('4. Generated Linework')
+    expect(screen.getByText('PARCEL_BDY')).toBeInTheDocument()
+    expect(screen.getByText('Source Features')).toBeInTheDocument()
+  })
+
+  it('shows KML import errors and keeps the preview hidden for an invalid file', async () => {
+    render(<ColumnMappingImport />)
+    await uploadFile('<not-kml></not-kml>', 'broken.kml', 'application/vnd.google-earth.kml+xml')
+
+    await waitFor(() => expect(screen.getByText('Import errors:')).toBeInTheDocument())
+    expect(screen.getByRole('alert')).toHaveTextContent(/KML is not valid XML|Not a KML document/i)
+    expect(screen.queryByText('3. Preview & Import')).not.toBeInTheDocument()
   })
 })
