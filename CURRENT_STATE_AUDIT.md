@@ -117,7 +117,10 @@ approval. No repository performance refactor was performed as part of this miles
 - The Lighthouse/Core Web Vitals subagent completed for live production (production does not
   include this uncommitted milestone). Findings are recorded in `KNOWN_ISSUES.md` (KI-23 to
   KI-31); no CrUX field data was available and no authenticated route was measured.
-- No Lighthouse/Core Web Vitals measurement yet.
+- A Lighthouse re-run on live production (2026-12-21, Lighthouse 13.9.1, desktop and mobile
+  lab runs on `/`, `/tools/area`, `/tools/topology-check`, `/map`, `/login`) is recorded in
+  `KNOWN_ISSUES.md` ("Live production performance re-run"). Scores are unchanged; the KI-28
+  and KI-31 source fixes are still not visible in production.
 - No second-application round-trip check of the exported PDF/DXF/LandXML yet.
 - No field-accuracy, regulatory or registry acceptance evidence.
 

@@ -69,6 +69,30 @@ Full lab tables and evidence were produced by the performance subagent in tempor
 this summary records the verified findings and the caveat that no field/CrUX data or
 authenticated-route performance measurement exists yet.
 
+## Live production performance re-run (Lighthouse, 2026-12-21)
+
+Re-run on live `https://metardu.space` with Lighthouse 13.9.1 (CLI), one run per URL/profile:
+desktop (`--preset=desktop`) and mobile (`--form-factor=mobile`, default mobile emulation:
+Slow 4G network and 4x CPU throttling). No CrUX field data; no authenticated route was measured.
+
+| URL | Desktop (perf / a11y / bp / seo) | Mobile (perf / a11y / bp / seo) | Mobile LCP | Mobile TBT | Mobile CLS |
+| --- | --- | --- | --- | --- | --- |
+| `/` | 1.0 / 0.96 / 0.77 / 1.0 | 0.86 / 0.96 / 0.77 / 1.0 | 2.5 s | 440 ms | 0 |
+| `/tools/area` | 0.93 / 1.0 / 0.77 / 1.0 | 0.39 / 1.0 / 0.77 / 1.0 | 6.0 s | 1,160 ms | 0.309 |
+| `/tools/topology-check` | 0.94 / 1.0 / 0.77 / 1.0 | 0.49 / 1.0 / 0.77 / 1.0 | 4.2 s | 890 ms | 0.323 |
+| `/map` | 0.89 / 1.0 / 0.77 / 0.66 | 0.51 / 1.0 / 0.77 / 0.66 | 6.3 s | 1,160 ms | 0.015 |
+| `/login` | 0.81 / 1.0 / 0.77 / 1.0 | 0.67 / 1.0 / 0.77 / 1.0 | 4.1 s | 560 ms | 0.074 |
+
+Score-0 audits, same as the 2026-12-20 run:
+
+- `deprecations` and `inspector-issues` on every measured page (deprecated APIs / Issues panel noise).
+- `unused-css-rules` on every measured page.
+- `link-in-text-block` on `/` (photo-credit inline links rely on color alone); the KI-28 fix in `src/app/landing.module.css` is not visible in production.
+- `td-has-header` on `/tools/area` (coordinate table lacks `<th>` headers); the KI-31 fix in the working tree is not deployed.
+- `layout-shifts` on `/tools/area` and `/tools/topology-check`; `is-crawlable` on `/map`; `bf-cache` on `/map` and `/login`.
+
+Best Practices stays at 0.77 on every page. Mobile TBT is 440-1,160 ms; mobile CLS is poor (0.309-0.323) on `/tools/area` and `/tools/topology-check`. `/map` SEO stays 0.66.
+
 ## RTL and loading consistency (fixed this cycle, 2026-12-20)
 
 - The `[dir="rtl"]` CSS overrides in `src/app/globals.css` were removed. They incorrectly
