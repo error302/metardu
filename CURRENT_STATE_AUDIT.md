@@ -107,8 +107,11 @@ approval. No repository performance refactor was performed as part of this miles
   `307` redirect to `/login?next=%2Fcadastral-workflow`; no approved synthetic credentials were
   used and the preview server was stopped. The middleware reminder runner logged
   `REMINDER_DATABASE_UNAVAILABLE` in that preview, consistent with no production database.
-- No every-page website inspection yet: the launched subagent terminated with
-  `Free usage limit reached` before producing evidence, so page coverage remains unverified.
+- A partial every-page website audit ran on the host dev server (244 route
+  patterns; 90 returned 200, 66 redirected to login, 3 returned 404,
+  4 returned 500, and 81 timed out). Findings are recorded in
+  `KNOWN_ISSUES.md` ("Every-page website audit"); full reachability, link
+  crawl completeness, claim verification and layout checks are still open.
 - The surveyor-style review subagent also terminated with `Free usage limit reached`; no
   independent surveyor findings exist yet.
 - The Lighthouse/Core Web Vitals subagent completed for live production (production does not

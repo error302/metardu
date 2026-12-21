@@ -1,6 +1,6 @@
 # Known Issues and Limitations
 
-Last updated: 2026-12-20
+Last updated: 2026-12-21
 
 This file records verified issues and explicit limits. Items are not disguised as completed
 work. Severity reflects impact on using METARDU for a real surveying job.
@@ -20,7 +20,7 @@ work. Severity reflects impact on using METARDU for a real surveying job.
 | --- | --- | --- | --- |
 | KI-05 | high | No real-browser walkthrough of `/cadastral-workflow` demo yet. In a host source preview (`next dev` on port 3100), `/cadastral-workflow` redirects `307` to `/login?next=%2Fcadastral-workflow`; no approved synthetic account credentials were used | Component tests use jsdom with mocked downloads. Run desktop/mobile browser QA with an approved synthetic account or authorized preview session, and inspect downloaded files |
 | KI-06 | high | No Lighthouse or Core Web Vitals measurement yet | Do not claim speed, accessibility or production performance until measured |
-| KI-07 | high | No full website page-by-page audit yet. A dedicated subagent was launched for this but terminated with `Free usage limit reached`, so no every-page evidence exists | Re-run when provider capacity is available; do not treat page coverage as verified |
+| KI-07 | high | No full website page-by-page audit yet. A dedicated subagent was launched for this but terminated with `Free usage limit reached`, so no every-page evidence exists | A partial audit ran on the host dev server (see "Every-page website audit" below); ~81 of 244 route patterns timed out during the run, so reachability for those routes is unconfirmed |
 | KI-08 | high | Exported PDF, DXF, LandXML and CSV have not been opened in second applications | Automated tests check serialization signatures/strings only. Round-trip and print-size check required |
 | KI-09 | high | No independent surveyor-style review of the new demo wording yet. The launched subagent also terminated with `Free usage limit reached` before producing findings | Re-run the surveyor review before promotion |
 
@@ -106,6 +106,47 @@ hardcoded English, for example: comment lines in `src/app/audit-logs/page.tsx`,
 the remaining validation messages in `src/components/engineering/RoadCompletionCertificatePanel.tsx`,
 long mixed sentences such as the dashboard "Welcome back, {firstName}. ..." text, the guide
 bullet lines, and `.ts` data files. These are not part of the wired keys.
+
+## Every-page website audit (2026-12-21)
+
+Run against the host dev server (`next dev` on 127.0.0.1:3000) with the Arabic
+language preference set (`localStorage metardu_language = ar`). Routes came from
+the source tree (244 route patterns).
+
+Route reachability (244 patterns):
+
+- 90 patterns returned 200.
+- 66 patterns returned 307 to `/login?next=...` (auth-protected; expected).
+- 3 patterns returned 404: `(dashboard)/dashboard`, `(dashboard)/dashboard/working-diagram`, `(dashboard)/survey/[id]`. These are route-group and dynamic patterns, not real URLs.
+- 4 patterns returned 500: `(dashboard)/survey/[id]/compute`, `(dashboard)/survey/[id]/documents`, `(dashboard)/survey/[id]/map`, `(dashboard)/survey/[id]/observations`. Same reason as above.
+- 81 patterns timed out during the audit (dev server compile time exceeded the 20 s probe). Reachability for those routes is unconfirmed.
+
+Broken links (from the link crawl of the public 200 pages; the crawl was
+partial because the dev server went down midway):
+
+- `/auth`, `/connect`, `/email` were linked from public pages but return 404. No route exists for them in the source.
+
+Layout errors:
+
+- With `dir=rtl`, no horizontal cut-off was found on `/`, `/login`, `/docs`, `/help`, `/pricing`, `/map`, `/notifications`: `scrollWidth` equalled `clientWidth`.
+- On `/tools`, a few hidden nav items sit fully off-viewport (`left < 0`) but do not widen the page.
+
+Wrong claims:
+
+- Not verified. Claim checks (for example "Built in Kenya", "Survey Act Cap 299") need a manual review pass.
+
+Missing translations (still hardcoded English in .tsx UI text):
+
+- login page: "Sign in to your METARDU account", "Continue with Google", "OR SIGN IN WITH EMAIL", "Remember me", "Forgot password?", "Sign In".
+- docs page items: "Supported Formats", "Sample Files", "Troubleshooting".
+- dashboard: "Welcome back, {firstName}. Pick up a survey, capture field observations, or move a project toward delivery."
+- help page: many English questions and answers.
+- notifications page: "Notifications", "All caught up", "All", "Unread".
+- map page: many English labels.
+- RoadCompletionCertificatePanel: "Road Name is required", "County is required", "Road class is required", and other validation messages.
+- ColumnPlumbCollector: fallback message "Project reference unavailable and no device copy exists. Reconnect to load the declaration."
+- reset-password: "Request a new one from login." tail after the `ui.invalidResetLink` prefix.
+- Comments and `.ts` data files are out of scope by the earlier wiring decision.
 
 ## Open decisions
 
