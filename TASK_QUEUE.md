@@ -174,6 +174,22 @@ Added: 2026-12-20
 | T-712 | Commit all work | done | Committed with the Phase 3 field-to-finish changes |
 | T-713 | Field-to-finish route, tool registry entry and UI tests | done | `src/app/tools/field-to-finish/page.tsx` (route + page test), `src/lib/tools/registry.ts` entry for `/tools/field-to-finish` and missing `/tools/cadastral-reconciliation` entry; `registry.test.ts` passes |
 
+## Phase 4 — Professional deliverables
+
+Added: 2026-12-21
+
+| ID | Task | Status | Evidence |
+| --- | --- | --- | --- |
+| T-901 | Automatic annotation generator with drawing anchors and preview | done | `src/lib/cadastral/professionalDeliverables.ts` builds deterministic lot labels (plot, parcel number, area), road reserve label and boundary point labels, plus resolved manual notes with anchors; demo shows the automatic annotation list. `buildAnnotationRegisterCsv` exports the register |
+| T-902 | Reusable company template schema, validation and browser persistence | done | `normalizeCompanyTemplate` validates name/colour/lengths and section toggles; demo section 5 edits company name, address, contact, surveyor, registration, accent colour, footer note and plan-set sections, saved in `localStorage` under `metardu_company_deliverable_template` with a reset action |
+| T-903 | Plan composer and vector plan-set PDF | done | `composePlanSetPdf` uses jsPDF vector output: plan sheet(s), cover with template and project details, parcel schedule, boundary schedule, annotation register, QA/QC checks, issue register, not-evaluated inputs and append-only reviewer decisions; optional sections follow template toggles. Tested with `pdf-lib` page counts |
+| T-904 | Parcel schedules and manifest extensions | done | Existing lot-register and boundary CSV schedules retained; new annotation register CSV; manifest records company template, automatic/manual annotation counts, file byte lengths and draft notice |
+| T-905 | Reliable DXF export | done | `exportProfessionalDxf` writes metre units, declared CRS layer (`DRAFT_EPSG_...`), parent boundary, lots, reserve, point layers, `LOT_LABELS`, `ANNOTATIONS`, title block and draft disclaimer; validates closed rings and CRS coordinate ranges; rejects non-Latin-1 text instead of corrupting it; round-trip parsed by `parseDXFFileContent` |
+| T-906 | Projected GIS GeoJSON export | done | `exportProfessionalGeoJson` writes parent, lot and reserve Polygon features in declared projected CRS with CRS metadata, parcel/owner/area/access properties, annotation metadata and draft notice; no WGS 84 transform; tested coordinates and rings |
+| T-907 | Wire professional deliverables into subdivision workspace and tests | done | `SubdivisionReviewDemo.tsx` adds plan-set PDF, projected GeoJSON and annotation CSV download actions plus company template controls; `professionalDeliverables.test.ts` (12 tests), `subdivisionWorkflow.test.ts` and `SubdivisionReviewDemo.test.tsx` pass (26 tests across the three suites) |
+| T-908 | Run type check / build / tests | done | `tsc --noEmit` clean; focused test typecheck clean (20 pre-existing unrelated errors remain in full `tsconfig.tests.json`); focused ESLint clean; focused Jest 26/26 pass; `next build` exit 0 (`/cadastral-workflow` route built, 40.2 kB / 351 kB). No browser visual check or second-application round trip was run; limits recorded in `KNOWN_ISSUES.md` |
+| T-909 | Commit all work | done | Committed with the Phase 4 professional deliverables changes |
+
 ## Reactive i18n + loading screen consistency pass
 
 Added: 2026-12-21

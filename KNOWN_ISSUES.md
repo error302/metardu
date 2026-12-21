@@ -218,6 +218,15 @@ Remaining limits (not fixed in this pass):
 - Field-code libraries persist in browser `localStorage` only (`metardu_field_code_libraries`, `metardu_active_field_code_library`), not in project or account storage.
 - The new page and components were checked with jsdom component tests, typecheck, the headless Chromium GeoPackage upload check and `next build`; no full browser visual review, real DXF download check or Arabic locale check was run for this route. Full `tsconfig.tests.json` still reports 20 pre-existing errors in unrelated CAD/report fixtures; changed files are clean.
 
+## Phase 4 professional deliverables limits (2026-12-21)
+
+- The composed plan set is a vector A3 PDF built in the browser with jsPDF; it combines the existing plan sheet, cover, parcel and boundary schedules, annotation register, QA/QC checks and reviewer decisions. It covers the synthetic single-boundary straight-cut subdivision only; multi-sheet detail plans for irregular sites still depend on the existing A3 fit limits.
+- Automatic annotations are deterministic presentation labels and drawing anchors (lot labels, road reserve label, boundary point names); they are not legal descriptions, registry labels or field-verified beacon identities. Manual notes are caller-supplied.
+- Company templates are presentation-only and persist in browser `localStorage` under `metardu_company_deliverable_template`; they are not shared company accounts, do not change geometry, areas or draft status, and cannot remove the draft disclaimer. The template controls are not yet translated (Phase 7).
+- The PDF plan set and DXF text encoder require Latin-1-printable text (common typographic dashes and quotes are folded to ASCII); non-Latin text such as Arabic is rejected with a clear error rather than silently corrupted. GeoJSON and CSV remain UTF-8.
+- GeoJSON exports coordinates as `[easting, northing]` in the declared projected CRS with a legacy `crs` member and metadata; it does not transform to WGS 84 and is not an RFC 7946 web map layer without reprojection. DXF uses simple polylines, points and single-line text (no blocks, hatches, xrefs or true Unicode layer names).
+- No second-application round trip (AutoCAD/QGIS/GIS viewer), print-size check or full browser visual review was run for the new plan set, DXF, GeoJSON or company-template UI; automated tests check PDF page counts, DXF parser round trip, GeoJSON structure and jsdom UI behaviour only.
+
 ### GeoPackage reader dependency choice (2026-12-21)
 
 - Chosen: `sql.js` 1.17.0 (MIT) with `@types/sql.js` as a dev dependency. It is a browser-safe SQLite WebAssembly build that reads an in-memory `.gpkg` file without native modules or a server round trip. `sql.js` has no runtime dependencies; `@types/sql.js` only adds build-time types.

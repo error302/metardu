@@ -11,20 +11,41 @@ jest.mock('@/lib/cadastral/subdivisionWorkflow', () => {
     exportSubdivisionDeliverables: jest.fn(async () => ({
       filenames: {
         planPdf: 'JOB-DEMO-01-A-plan-draft.pdf',
+        planSetPdf: 'JOB-DEMO-01-A-plan-set-draft.pdf',
         boundaryScheduleCsv: 'JOB-DEMO-01-A-boundary-schedule.csv',
         lotRegisterCsv: 'JOB-DEMO-01-A-lot-register.csv',
         dxf: 'JOB-DEMO-01-A-boundary-draft.dxf',
         landXml: 'JOB-DEMO-01-A-boundary-draft.xml',
+        geojson: 'JOB-DEMO-01-A-parcels-draft.geojson',
+        annotationsCsv: 'JOB-DEMO-01-A-annotations.csv',
         qaQcReportJson: 'JOB-DEMO-01-A-qa-qc.json',
         manifestJson: 'JOB-DEMO-01-A-manifest.json',
       },
       planPdf: new Uint8Array([37, 80, 68, 70]),
+      planSetPdf: new Uint8Array([37, 80, 68, 70]),
       boundaryScheduleCsv: 'Plot,Area (m²)\n',
       lotRegisterCsv: 'Plot,Parcel number\n',
       dxf: 'DXF',
       landXml: '<LandXML />',
+      geojson: '{"type":"FeatureCollection","features":[]}',
+      annotationsCsv: 'Type,Annotation ID\n',
       qaQcReportJson: '{}',
       manifestJson: '{}',
+      companyTemplate: {
+        id: 'metardu-company-draft',
+        name: 'METARDU draft template',
+        companyName: 'METARDU',
+        companyAddress: '',
+        companyContact: '',
+        surveyorName: '',
+        registrationNo: '',
+        accentColor: '#12624e',
+        footerNote: '',
+        includeSchedules: true,
+        includeAnnotations: true,
+        includeAuditTrail: true,
+      },
+      deliverableAnnotations: { automatic: [], manual: [], all: [] },
     })),
   }
 })
@@ -35,6 +56,7 @@ const mockedExport = exportSubdivisionDeliverables as jest.MockedFunction<
 
 describe('SubdivisionReviewDemo', () => {
   beforeEach(() => {
+    localStorage.clear()
     mockedExport.mockClear()
     Object.defineProperty(URL, 'createObjectURL', {
       writable: true,
@@ -142,5 +164,26 @@ describe('SubdivisionReviewDemo', () => {
     expect(
       await screen.findByText('Prepared draft file: JOB-DEMO-01-A-plan-draft.pdf'),
     ).toBeTruthy()
+  })
+
+  it('shows automatic annotations and prepares a plan set with the company template', async () => {
+    render(<SubdivisionReviewDemo />)
+    expect(screen.getByText('Automatic annotations (9)')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Company name'), {
+      target: { value: 'Acme Surveys' },
+    })
+    fireEvent.click(screen.getByText('Plan set PDF (vector)'))
+    await waitFor(() => expect(mockedExport).toHaveBeenCalledTimes(1))
+    const exportCall = mockedExport.mock.calls[0]
+    expect(exportCall[1]?.companyTemplate?.companyName).toBe('Acme Surveys')
+    expect(
+      await screen.findByText('Prepared draft file: JOB-DEMO-01-A-plan-set-draft.pdf'),
+    ).toBeTruthy()
+    await waitFor(() => {
+      const stored = JSON.parse(
+        localStorage.getItem('metardu_company_deliverable_template') || '{}',
+      ) as { companyName?: string }
+      expect(stored.companyName).toBe('Acme Surveys')
+    })
   })
 })
