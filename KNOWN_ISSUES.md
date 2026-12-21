@@ -85,12 +85,27 @@ The 60 JSX text strings are wired, and a follow-up pass wired the remaining clea
 top-level `ui` object (69 keys now); affected files call `tr('ui.<key>')` from
 `src/lib/i18n/runtime.ts`. The loading screen shows the METADU logo only (no wordmark).
 
+The follow-up pass wired, for example:
+
+- `aria-label="Audit trail pages"` in the audit-logs page (`ui.auditTrailPages`)
+- metadata titles: `'CSV Import Guide'` (`ui.csvImportGuide`), `'Field tools | METARDU'`
+  (`ui.fieldTools` + the suffix), `'Help & Support — METARDU'` (`ui.helpAndSupport` + the
+  suffix)
+- `Base Elevation (m)`, `Mean Elevation (m)`, `Crest Elevation (m)` (label and aria-label)
+  and `Design Elevation (m)` in the volume, deed-plan, dam and tunnel panels
+- `Scan for GNSS Receivers` in the GNSS connection panel
+- the PricingSection feature strings `'Everything in Pro'`, `'Shared project workspace'`
+  and `'Role-based access'`
+- `'Project Name is required'` as `ui.projectName` + `' is required'`
+- the `'Connection unavailable.'` prefix of the ColumnPlumbCollector message and the
+  `'Invalid reset link.'` prefix of the reset-password message
+
 A small set of data labels, metadata titles, aria-labels and comment text still contain
 hardcoded English, for example: comment lines in `src/app/audit-logs/page.tsx`,
 `src/app/map/MapErrorBoundary.tsx` and `src/components/shared/AppErrorBoundary.tsx`,
-the `Base Elevation (m)`-style strings in `src/lib` report builders, and long mixed
-sentences such as the dashboard "Welcome back, {firstName}. ..." text. These are not part
-of the wired keys.
+the remaining validation messages in `src/components/engineering/RoadCompletionCertificatePanel.tsx`,
+long mixed sentences such as the dashboard "Welcome back, {firstName}. ..." text, the guide
+bullet lines, and `.ts` data files. These are not part of the wired keys.
 
 ## Open decisions
 
