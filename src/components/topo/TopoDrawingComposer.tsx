@@ -48,7 +48,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -273,6 +273,7 @@ interface TopoDrawingComposerProps {
 }
 
 export default function TopoDrawingComposer({ projectId }: TopoDrawingComposerProps) {
+  const tr = useTr()
   const { data: session, status } = useSession()
   const userId = session?.user?.id
   if (projectId && (status !== 'authenticated' || !userId)) return <p role="status">{status === 'loading' ? tr('ui.checkingAccount') : 'Sign in to load this project drawing.'}</p>
@@ -280,6 +281,7 @@ export default function TopoDrawingComposer({ projectId }: TopoDrawingComposerPr
 }
 
 function DrawingWorkspace({ projectId }: TopoDrawingComposerProps) {
+  const tr = useTr()
   const [points, setPoints] = useState<SurveyPointRow[]>([])
   const [horizontalCrs, setHorizontalCrs] = useState('')
   const [verticalDatum, setVerticalDatum] = useState('')

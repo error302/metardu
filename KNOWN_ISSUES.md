@@ -161,16 +161,19 @@ Wrong claims:
 
 Missing translations (still hardcoded English in .tsx UI text):
 
-- login page: "Sign in to your METARDU account", "Continue with Google", "OR SIGN IN WITH EMAIL", "Remember me", "Forgot password?", "Sign In".
-- docs page items: "Supported Formats", "Sample Files", "Troubleshooting".
-- dashboard: "Welcome back, {firstName}. Pick up a survey, capture field observations, or move a project toward delivery."
-- help page: many English questions and answers.
-- notifications page: "Notifications", "All caught up", "All", "Unread".
-- map page: many English labels.
-- RoadCompletionCertificatePanel: "Road Name is required", "County is required", "Road class is required", and other validation messages.
-- ColumnPlumbCollector: fallback message "Project reference unavailable and no device copy exists. Reconnect to load the declaration."
-- reset-password: "Request a new one from login." tail after the `ui.invalidResetLink` prefix.
-- Comments and `.ts` data files are out of scope by the earlier wiring decision.
+- Done in the latest pass (keys added to the ui object in messages/en.json, ar.json, de.json, fr.json and used with tr()/t()):
+  login page: "Sign in to your METARDU account", "Continue with Google", "or sign in with email", "Remember me", "Forgot password?", "Sign In" (reuses nav.login).
+  docs page items: "Supported Formats", "Sample Files", "Troubleshooting".
+  dashboard: "Welcome back, {firstName}. ..." (ui.dashboardWelcome with firstName interpolation).
+  notifications page: "Notifications" (reuses nav.notifications), "All caught up" (ui.allCaughtUp), "All" (ui.allFilter), "Unread" (ui.unreadFilter).
+  RoadCompletionCertificatePanel validation messages: all of them, including "Project Name is required" (ui.projectNameRequired) and the other validation messages (ui.roadNameRequired, ui.countyRequired, ui.roadClassRequired, ui.designStandardRequired, ui.contractorRequired, ui.clientRequired, ui.completionDateRequired, ui.surveyorRequired, ui.surveyMethodRequired, ui.chainageIntervalInvalid, ui.designParamsInvalid, ui.asBuiltInvalid, ui.defectInvalid).
+  ColumnPlumbCollector fallback message (ui.columnPlumbMessage).
+  reset-password tail "Request a new one from login." (ui.resetLinkRequest).
+- Still open:
+  help page: many English questions and answers.
+  map page: many English labels.
+  notifications page: other strings (for example "just now", "m ago", "No unread notifications", "View →", "Dismiss").
+  Comments and `.ts` data files are out of scope by the earlier wiring decision.
 
 ## Open decisions
 
@@ -178,3 +181,21 @@ Missing translations (still hardcoded English in .tsx UI text):
 - How to represent reviewer decisions relationally without breaking append-only audit and
   migration compatibility.
 - Which authoritative reference datasets and field tests are acceptable for accuracy evidence.
+
+## Reactive i18n + loading consistency pass (2026-12-21)
+
+Done in source:
+
+- `useTr()` (`src/lib/i18n/client.ts`) subscribes to language changes with `useSyncExternalStore`; `setCurrentLanguage()` notifies every subscriber. 94 client files now call `useTr()` instead of non-reactive `tr()`.
+- `LanguageProvider` persists the selected language to localStorage and cookie, updates `<html lang/dir>`, and calls `router.refresh()` so server components re-render with the new cookie.
+- Server pages use `getServerTranslator()` (cookie-based). Class error boundaries and module-level loading fallbacks use `TranslatedText` so they update reactively.
+- `LoadingState` shows one brand lockup (logo + METARDU wordmark) with translated default text; all 7 route `loading.tsx` files use `FullPageLoading`; login, reset-password, checkout and email-verify Suspense fallbacks use `LoadingState`.
+- `messages/*.json` has 695 keys in each locale (en/ar/de/fr) and no used key is missing.
+
+Remaining limits (not fixed in this pass):
+
+- Help page FAQ and category body, map labels, dashboard body text, docs article body and admin page bodies still contain hardcoded English. Only shell, landing, footer, nav, login, notifications and docs shell are wired.
+- Page metadata titles remain English (static metadata).
+- Before the lazy locale chunk loads, client components start in English (server pages use the cookie). After the chunk loads, `useTr()` and `useLanguage()` switch the page together.
+- No browser visual check of Arabic RTL layout was done after this pass. Check `/`, `/login`, `/dashboard`, `/notifications` and one tool page in Arabic on desktop and mobile.
+- `next build` completed with exit 0 on retry (compile, type check and route table passed). The first attempt hit a worker exit 0xC0000142 in this environment. `tsc --noEmit` passes.

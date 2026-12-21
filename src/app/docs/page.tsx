@@ -1,7 +1,10 @@
-import Link from 'next/link'
-import { tr } from '@/lib/i18n/runtime'
+'use client'
 
-const sections = [
+import Link from 'next/link'
+import { useTr } from '@/lib/i18n/client'
+
+function buildSections(tr: (key: string) => string) {
+  return [
   {
     title: 'Getting Started',
     items: [
@@ -35,9 +38,9 @@ const sections = [
   {
     title: tr('ui.csvImportGuide'),
     items: [
-      { href: '/docs/csv-import', label: 'Supported Formats' },
-      { href: '/docs/csv-import#samples', label: 'Sample Files' },
-      { href: '/docs/csv-import#troubleshoot', label: 'Troubleshooting' },
+      { href: '/docs/csv-import', label: tr('ui.supportedFormats') },
+      { href: '/docs/csv-import#samples', label: tr('ui.sampleFiles') },
+      { href: '/docs/csv-import#troubleshoot', label: tr('ui.troubleshooting') },
     ]
   },
   {
@@ -66,9 +69,12 @@ const sections = [
       { href: '/offline', label: 'Offline Status' },
     ]
   },
-]
+  ]
+}
 
 export default function DocsPage() {
+  const tr = useTr()
+  const sections = buildSections(tr)
   return (
     <div className="min-h-screen py-16">
       <div className="max-w-7xl mx-auto px-6">

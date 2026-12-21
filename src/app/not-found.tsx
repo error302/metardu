@@ -1,8 +1,9 @@
 import Link from 'next/link'
 import MetarduLogo from '@/components/MetarduLogo'
-import { tr } from '@/lib/i18n/runtime'
+import { getServerTranslator } from '@/lib/i18n/server'
 
-export default function NotFound() {
+export default async function NotFound() {
+  const t = await getServerTranslator()
   return (
     <div className="min-h-[80vh] flex items-center justify-center px-4">
       <div className="text-center max-w-md">
@@ -19,7 +20,7 @@ export default function NotFound() {
         <h1 className="font-mono text-6xl font-bold text-[var(--accent)] mb-2">
           404
         </h1>
-        <h2 className="text-xl font-semibold text-[var(--text-primary)] mb-3">{tr('ui.pageNotFound')}</h2>
+        <h2 className="text-xl font-semibold text-[var(--text-primary)] mb-3">{t('ui.pageNotFound')}</h2>
         <p className="text-[var(--text-secondary)] mb-8 leading-relaxed">
           This page doesn&apos;t exist or has been moved. Check the URL or navigate back to a known page.
         </p>

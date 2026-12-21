@@ -1,4 +1,4 @@
-import { tr } from '@/lib/i18n/runtime'
+import { getServerTranslator } from '@/lib/i18n/server'
 /**
  * API Docs page.
  *
@@ -116,11 +116,12 @@ const methodColors: Record<string, string> = {
   DELETE: 'text-red-400',
 }
 
-export default function APIDocsPage() {
+export default async function APIDocsPage() {
+  const t = await getServerTranslator()
   return (
     <div className="min-h-screen bg-[var(--bg-primary)]">
       <div className="max-w-5xl mx-auto px-4 py-8">
-        <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-2">{tr('ui.metarduApiReference')}</h1>
+        <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-2">{t('ui.metarduApiReference')}</h1>
         <p className="text-[var(--text-muted)] mb-8">
           Internal API routes for the METARDU web application. All routes are served from the same domain
           as the web app (e.g., <code className="text-xs bg-[var(--bg-tertiary)] px-1 rounded">metardu.space/api/...</code>).

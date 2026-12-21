@@ -5,9 +5,11 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { CheckCircle2, LoaderCircle, TriangleAlert } from 'lucide-react'
 import { authFetch } from '@/lib/auth/client'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
+import { LoadingState } from '@/components/shared/LoadingState'
 
 function VerifyEmailContent() {
+  const tr = useTr()
   const searchParams = useSearchParams()
   const token = searchParams.get('token') || ''
   const [status, setStatus] = useState<'checking' | 'verified' | 'error'>('checking')
@@ -65,5 +67,5 @@ function VerifyEmailContent() {
 }
 
 export default function VerifyEmailPage() {
-  return <Suspense fallback={<div className="min-h-screen bg-[var(--bg-primary)]" />}><VerifyEmailContent /></Suspense>
+  return <Suspense fallback={<div className="min-h-screen bg-[var(--bg-primary)]"><LoadingState /></div>}><VerifyEmailContent /></Suspense>
 }

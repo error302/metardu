@@ -5,7 +5,7 @@ import { AlertTriangle } from 'lucide-react'
 import { MAX_POINTS } from './constants';
 import type { BoundingBox, ImportStats, ImportedPoint, ParseError } from './types';
 import { fmt } from './helpers';
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface ImportTabProps {
   fileInputRef: React.RefObject<HTMLInputElement>;
@@ -40,6 +40,7 @@ export default function ImportTab({
   parseErrors,
   warningMsg,
 }: ImportTabProps) {
+  const tr = useTr()
   return (
     <div className="space-y-6">
       {/* File upload zone */}

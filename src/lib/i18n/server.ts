@@ -3,9 +3,13 @@ import { createTranslator, defaultLanguage, isLanguage } from './shared'
 import type { Language } from './messages'
 
 export async function getRequestLanguage(): Promise<Language> {
-  const cookieStore = await cookies()
-  const cookieLang = cookieStore.get('metardu_language')?.value
-  if (isLanguage(cookieLang)) return cookieLang
+  try {
+    const cookieStore = await cookies()
+    const cookieLang = cookieStore.get('metardu_language')?.value
+    if (isLanguage(cookieLang)) return cookieLang
+  } catch {
+    // Outside a request scope (unit tests, static rendering) use the default.
+  }
   return defaultLanguage
 }
 
@@ -13,4 +17,3 @@ export async function getServerTranslator(language?: Language): Promise<(key: st
   const lang = language ?? await getRequestLanguage()
   return createTranslator(lang)
 }
-

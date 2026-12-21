@@ -16,11 +16,12 @@ import { createProjectSchema } from '@/lib/validation/projectCreation'
 import { siteReconnaissanceDrawing } from '@/lib/validation/mapDrawing'
 import { markOnboardingStepComplete } from '@/components/shared/OnboardingChecklist'
 import { trackProjectCreated } from '@/lib/analytics/events'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 const recentClientsSchema = z.object({ data: z.array(z.object({ client_name: z.string().nullable().optional() })).max(50) })
 
 export default function NewProjectPage() {
+  const tr = useTr()
   const { data: session } = useSession()
   const { country: defaultCountry, setCountry: setContextCountry } = useCountry()
   const router = useRouter()

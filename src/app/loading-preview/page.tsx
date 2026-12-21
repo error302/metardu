@@ -15,7 +15,7 @@ import {
 } from '@/components/ascii/types'
 import { ArrowLeft, Sparkles, Sliders, RotateCcw } from 'lucide-react'
 import GeomaticsIcon from '@/components/icons/GeomaticsIcon'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 const ALL_RENDER_MODES: RenderMode[] = [
   'stars',
@@ -48,6 +48,7 @@ const ALL_RENDER_MODES: RenderMode[] = [
 const ALL_ANIM_STYLES: AnimStyle[] = ['wave', 'pulse', 'shimmer', 'ripple', 'flicker']
 
 export default function LoadingPreviewStudio() {
+  const tr = useTr()
   const [config, setConfig] = useState<AsciiRecipeConfig>(AD_ASCII_RECIPE)
   const [activePresetName, setActivePresetName] = useState('ad (Stars)')
   const [controlsOpen, setControlsOpen] = useState(true)

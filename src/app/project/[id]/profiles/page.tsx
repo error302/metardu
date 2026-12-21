@@ -9,7 +9,7 @@ import { computeChainageTable } from '@/lib/engine/chainage'
 import { generateLongitudinalProfileSvg } from '@/lib/reports/profileSvg'
 import { logger } from '@/lib/logger'
 import type { SurveyPoint } from '@/types/surveyPoint'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface Project {
   id: string;
@@ -43,6 +43,7 @@ interface CrossSection {
 }
 
 export default function ProfilesPage() {
+  const tr = useTr()
   const params = useParams<{ id: string }>()
   const dbClient = createClient();
   const [project, setProject] = useState<Project | null>(null);
@@ -541,6 +542,7 @@ export default function ProfilesPage() {
 }
 
 function ProfileChart({ points }: { points: ChainagePoint[] }) {
+  const tr = useTr()
   const width = 800;
   const height = 300;
   const padding = 60;
@@ -615,6 +617,7 @@ function ProfileChart({ points }: { points: ChainagePoint[] }) {
 }
 
 function CrossSectionTable({ crossSections }: { crossSections: CrossSection[]; chainagePoints: ChainagePoint[] }) {
+  const tr = useTr()
   const groupedSections: { [key: number]: CrossSection[] } = {};
   
   crossSections.forEach((cs) => {

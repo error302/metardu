@@ -15,7 +15,7 @@ import { getPlanPrice } from '@/lib/subscription/catalog'
 import * as Dialog from '@radix-ui/react-dialog'
 import { Search, MapPin, ArrowUpRight, SlidersHorizontal, ScanLine } from 'lucide-react'
 import styles from './marketplace.module.css'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 function MarketplaceDialog({ title, onClose, children, drawer = false }: { title: string; onClose: () => void; children: ReactNode; drawer?: boolean }) {
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose() }}><Dialog.Portal><Dialog.Overlay className={styles.overlay} /><Dialog.Content aria-describedby={undefined} className={drawer ? styles.drawer : styles.dialog}><Dialog.Title asChild><span className="sr-only">{title}</span></Dialog.Title>{children}</Dialog.Content></Dialog.Portal></Dialog.Root>
@@ -201,6 +201,7 @@ function ImagePicker({
 // ── Image gallery (in detail panel) ─────────────────────────────────────────
 
 function ImageGallery({ images }: { images: string[] }) {
+  const tr = useTr()
   const [active, setActive] = useState(0)
   const [lightbox, setLightbox] = useState(false)
 

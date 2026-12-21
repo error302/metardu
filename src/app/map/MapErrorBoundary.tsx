@@ -2,7 +2,7 @@
 
 import React from 'react'
 import { logger } from '@/lib/logger'
-import { tr } from '@/lib/i18n/runtime'
+import { TranslatedText } from '@/components/shared/TranslatedText'
 
 // ─── Proper React Error Boundary (class component required) ───────────
 // The previous implementation only caught window.error / unhandledrejection
@@ -48,7 +48,7 @@ export default class MapErrorBoundary extends React.Component<
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
             </div>
-            <h3 className="text-[var(--text-primary)] font-semibold text-lg mb-2">{tr('ui.mapFailedToLoad')}</h3>
+            <h3 className="text-[var(--text-primary)] font-semibold text-lg mb-2"><TranslatedText messageKey="ui.mapFailedToLoad" /></h3>
             <p className="text-[var(--text-secondary)] text-sm mb-1">{this.state.error?.message || 'An unexpected error occurred'}</p>
             {this.state.error?.stack && (
               <pre className="text-[10px] text-[var(--text-muted)] mt-2 p-2 bg-[var(--bg-card)]/[0.02] rounded-lg text-left overflow-auto max-h-32">

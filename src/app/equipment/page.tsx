@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { BRANDS, INTERVALS, getEquipmentTypes, type EquipmentDetails, type EquipmentWithStatus } from '@/lib/integrations/equipment'
 import { createEquipmentApi, fetchAllEquipment, fetchCalibrationLogs, logCalibrationApi, updateEquipmentApi, type CalibrationEntry } from '@/lib/integrations/equipmentApi'
 import { calendarDay, type CalibrationStatus } from '@/lib/equipment/calibration'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 const labels: Record<CalibrationStatus, string> = { ok: 'Schedule current', due_soon: 'Due soon', overdue: 'Overdue', not_recorded: 'Not recorded', invalid: 'Review dates', failed: 'Failed calibration', review_required: 'Review result' }
 const statusStyle = (status: CalibrationStatus) => status === 'failed' || status === 'overdue' ? 'border-red-700 text-red-200 bg-red-950/30' : status === 'ok' ? 'border-emerald-700 text-emerald-200 bg-emerald-950/30' : 'border-amber-700 text-amber-100 bg-amber-950/30'
@@ -24,6 +24,7 @@ function SaveError({ error }: { error: string }) {
   return error ? <p role="alert" className="rounded-lg border border-red-700 bg-red-950/30 p-3 text-sm text-red-200">{error}</p> : null
 }
 function DetailsForm({ initial, busy, save, cancel }: { initial?: EquipmentWithStatus; busy: boolean; save: (data: EquipmentDetails) => Promise<void>; cancel: () => void }) {
+  const tr = useTr()
   const [form, setForm] = useState<EquipmentDetails>({
     name: initial?.name ?? '', type: initial?.type ?? 'total_station', brand: initial?.brand ?? '', model: initial?.model ?? '',
     serialNumber: initial?.serialNumber ?? '', purchaseDate: initial?.purchaseDate ?? '', intervalDays: initial && Number.isInteger(initial.intervalDays) && initial.intervalDays > 0 ? initial.intervalDays : 365,
@@ -110,6 +111,7 @@ function InstrumentDetail({ item, ownerId, edit, log, archive }: { item: Equipme
 type Modal = { kind: 'add' | 'edit' | 'calibration' | 'detail' | 'archive'; id?: string; ownerId: string }
 
 export default function EquipmentPage() {
+  const tr = useTr()
   const { data: session, status: sessionStatus } = useSession()
   const ownerId = session?.user?.id
   const client = useQueryClient()

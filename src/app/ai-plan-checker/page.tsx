@@ -6,7 +6,7 @@ import { checkSurveyPlan, type PlanCheckInput, type PlanCheckResult } from '@/li
 import {
   AlertCircle, CheckCircle2, AlertTriangle, Shield,
 } from 'lucide-react'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface ImportedPoint {
   name: string
@@ -16,6 +16,7 @@ interface ImportedPoint {
 }
 
 export default function AIPlanCheckerPage() {
+  const tr = useTr()
   const [projectName, setProjectName] = useState('')
   const [surveyType, setSurveyType] = useState<PlanCheckInput['surveyType']>('boundary')
   const [country, setCountry] = useState<PlanCheckInput['country']>('kenya')

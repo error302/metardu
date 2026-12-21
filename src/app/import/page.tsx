@@ -12,7 +12,7 @@ import { initialPointImportSubmission, pointImportSubmissionReducer } from '@/li
 import { resolveDeclaredStageReference } from '@/lib/workspaces/stageReference'
 import { trackPointImportCompleted } from '@/lib/analytics/events'
 import { CrsPicker } from '@/components/spatial/CrsPicker'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface Project { id:string; name:string }
 interface Source { name:string; text:string; size:number; hash:string }
@@ -30,6 +30,7 @@ const responseError=(value:unknown,fallback:string)=>{const parsed=z.object({err
 const rejectedImportStatuses = new Set([400, 401, 403, 404, 409, 413, 429])
 
 export default function ImportPage() {
+  const tr = useTr()
   const client=useMemo(()=>createClient(),[])
   const [projects,setProjects]=useState<Project[]>([]),[projectId,setProjectId]=useState('')
   const [projectError,setProjectError]=useState(''),[loadingProjects,setLoadingProjects]=useState(false),[moreProjects,setMoreProjects]=useState(false)

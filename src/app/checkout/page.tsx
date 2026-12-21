@@ -20,7 +20,8 @@ import {
   type RegionalPaymentMethod,
 } from '@/lib/payments/regionalCheckout'
 import type { PaymentUnavailableReason } from '@/lib/payments/eligibility'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
+import { LoadingState } from '@/components/shared/LoadingState'
 
 type PaymentAvailability =
   | { status: 'loading' }
@@ -47,6 +48,7 @@ const PROVIDER_LABELS: Record<PaymentProvider, string> = {
 }
 
 function CheckoutContent() {
+  const tr = useTr()
   const searchParams = useSearchParams()
   const { data: session } = useSession()
   const requestedPlanParam = searchParams.get('plan')
@@ -827,8 +829,8 @@ function CheckoutContent() {
 export default function CheckoutPage() {
   return (
     <Suspense fallback={
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="w-6 h-6 border-2 border-[var(--accent)] border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-screen bg-[var(--bg-primary)]">
+        <LoadingState />
       </div>
     }>
       <CheckoutContent />

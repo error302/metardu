@@ -1,7 +1,9 @@
 'use client';
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react'
+import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react'
+import { useRouter } from 'next/navigation'
 import { createTranslator, defaultLanguage, isLanguage } from './shared'
 import { ensureLanguage } from './messages'
+import { detectLanguage } from './loadingText'
 import { setCurrentLanguage } from './runtime'
 import type { Language } from './messages'
 
@@ -21,52 +23,56 @@ const LanguageContext = createContext<LanguageContextType>({
   hydrated: false
 })
 
+function applyDocumentLanguage(lang: Language) {
+  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'
+  document.documentElement.lang = lang
+}
+
 function setLanguageCookie(lang: Language) {
   const maxAgeSeconds = 60 * 60 * 24 * 365
   document.cookie = `metardu_language=${encodeURIComponent(lang)}; Path=/; Max-Age=${maxAgeSeconds}; SameSite=Lax`
 }
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
+  const router = useRouter()
   const [language, setLanguageState] = useState<Language>(defaultLanguage)
   const [isRTL, setIsRTL] = useState(false)
   const [hydrated, setHydrated] = useState(false)
 
   useEffect(() => {
-    const savedRaw = localStorage.getItem('metardu_language')
-    const saved = isLanguage(savedRaw) ? savedRaw : null
+    const initial = detectLanguage()
 
-    const browser = navigator.language?.split('-')[0]?.toLowerCase()
-    const detected = isLanguage(browser) ? browser : null
-
-    const initial = (saved ?? detected ?? defaultLanguage) as Language
-
-    setCurrentLanguage(initial)
+    applyDocumentLanguage(initial)
+    setLanguageCookie(initial)
     // Non-English locales are code-split: fetch the translations first, then
-    // commit. Until then createTranslator falls back to English, so the UI
+    // commit. Until then the translator falls back to English, so the UI
     // renders correct English text instead of raw keys.
     ensureLanguage(initial).finally(() => {
+      setCurrentLanguage(initial)
       setLanguageState(initial)
       setIsRTL(initial === 'ar')
       setHydrated(true)
     })
-    document.documentElement.dir = initial === 'ar' ? 'rtl' : 'ltr'
-    document.documentElement.lang = initial
-    localStorage.setItem('metardu_language', initial)
-    setLanguageCookie(initial)
   }, [])
 
-  const setLanguage = (lang: Language) => {
-    setCurrentLanguage(lang)
-    // Load the locale chunk before committing so the picker never shows keys
+  const setLanguage = useCallback((lang: Language) => {
+    applyDocumentLanguage(lang)
+    try {
+      localStorage.setItem('metardu_language', lang)
+    } catch {
+      // Storage restrictions must not block switching the language.
+    }
+    setLanguageCookie(lang)
+    // Load the locale chunk before committing so the picker never shows keys.
     ensureLanguage(lang).finally(() => {
+      // Notify every subscribed component so the whole page updates together.
+      setCurrentLanguage(lang)
       setLanguageState(lang)
       setIsRTL(lang === 'ar')
+      // Re-render server components with the new language cookie.
+      try { router.refresh() } catch { /* router may be unavailable in tests */ }
     })
-    localStorage.setItem('metardu_language', lang)
-    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'
-    document.documentElement.lang = lang
-    setLanguageCookie(lang)
-  }
+  }, [router])
 
   const t = createTranslator(language)
 

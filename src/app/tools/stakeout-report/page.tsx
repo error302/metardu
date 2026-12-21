@@ -40,7 +40,7 @@ import {
   type StakeoutReportResult,
 } from '@/lib/reports/stakeoutCutSheet'
 import { parseStakeoutCsv, STAKEOUT_CSV_HEADER } from '@/lib/reports/stakeoutCsv'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 const SAMPLE_DATASETS: Record<string, { name: string; project: string; lr: string; crs: string; method: StakeoutReportInput['method']; points: StakeoutPoint[] }> = {
   column_grid: {
@@ -112,6 +112,7 @@ const SAMPLE_DATASETS: Record<string, { name: string; project: string; lr: strin
 }
 
 export default function StakeoutReportPage() {
+  const tr = useTr()
   // Project metadata
   const [projectName, setProjectName] = useState('')
   const [landReference, setLandReference] = useState('')

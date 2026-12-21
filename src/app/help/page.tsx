@@ -7,7 +7,7 @@ import {
   ChevronDown, ChevronRight, MessageSquare, Mail,
   Compass, ShieldCheck,
 } from 'lucide-react'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface FAQItem {
   question: string
@@ -106,6 +106,7 @@ const CATEGORY_ICONS: Record<string, typeof BookOpen> = {
 }
 
 export default function HelpPage() {
+  const tr = useTr()
   const [query, setQuery] = useState('')
   const [activeCategory, setActiveCategory] = useState('All')
   const [expandedId, setExpandedId] = useState<string | null>(null)

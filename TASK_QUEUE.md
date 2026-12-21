@@ -172,3 +172,19 @@ Added: 2026-12-20
 | T-710 | KML/GPX/GeoPackage import support | in_progress | Adding KML/GPX/GeoPackage adapters to `src/lib/import/` |
 | T-711 | Run type check / build / tests | pending | Need to run after new components |
 | T-712 | Commit all work | pending | Need to commit after tests pass |
+
+## Reactive i18n + loading screen consistency pass
+
+Added: 2026-12-21
+
+| ID | Task | Status | Evidence |
+| --- | --- | --- | --- |
+| T-801 | Make `tr()` reactive with `useTr()` (`useSyncExternalStore`); move hook to client module `src/lib/i18n/client.ts` so server components can import `tr()` | done | `src/lib/i18n/runtime.ts`, `src/lib/i18n/client.ts`; `tsc --noEmit` clean |
+| T-802 | Persist language switch with cookie + `router.refresh()`; add cookie fallback in `detectLanguage()` | done | `LanguageContext.tsx`, `loadingText.ts` |
+| T-803 | Wire landing, footer, navbar, mobile nav, login, notifications and docs shell to translated keys | done | `messages/*.json`: 695 keys, parity across en/ar/de/fr; 0 used keys missing |
+| T-804 | Convert server pages to `getServerTranslator()` cookie translation | done | 25 server pages updated; JSX `<tr>` regression restored after codemod |
+| T-805 | Replace remaining non-reactive module/class `tr()` calls with reactive `TranslatedText` or local hook | done | Error boundaries, dynamic loading fallbacks, helper arrays, print/column panels |
+| T-806 | Unify loading screens: route `loading.tsx`, `LoadingState` wordmark, auth/checkout Suspense fallbacks | done | `tests/loading-state.test.tsx`, `login/page.test.tsx`, `NavBar.hydration.test.tsx`, `Footer.test.tsx`, `dashboard/page.test.tsx` pass |
+| T-807 | Type check + production build | done | `tsc --noEmit` clean; `next build` exit 0 (compile, type check and route table passed; first attempt hit worker 0xC0000142, retry passed) |
+| T-808 | Browser visual QA of Arabic/English switch and loading screens | pending | Not run in this pass |
+| T-809 | Translate remaining help FAQ, map labels, dashboard body and docs content | pending | Still hardcoded English; documented in `KNOWN_ISSUES.md` |

@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { tr } from '@/lib/i18n/runtime'
+import { getServerTranslator } from '@/lib/i18n/server'
 
 export const metadata = {
   title: 'METARDU Survey Tools for ChatGPT',
@@ -16,10 +16,11 @@ const tools = [
   ['Save a report draft', 'With separate permission, save plain text you provide or approve as a new unreviewed draft in a project you own. Open it in METARDU to review and export.'],
 ]
 
-export default function ChatGPTIntegrationGuide() {
+export default async function ChatGPTIntegrationGuide() {
+  const t = await getServerTranslator()
   return <main className="min-h-screen px-6 py-16 text-[var(--text-primary)]">
     <article className="mx-auto max-w-3xl">
-      <Link href="/docs" className="inline-block text-[var(--accent)] hover:underline">{tr('ui.backToDocsLower')}</Link>
+      <Link href="/docs" className="inline-block text-[var(--accent)] hover:underline">{t('ui.backToDocsLower')}</Link>
       <p className="mt-10 text-sm font-mono uppercase tracking-widest text-[var(--accent)]">METARDU / ChatGPT connection</p>
       <h1 className="mt-4 text-4xl font-semibold tracking-tight sm:text-5xl">Survey work, with METARDU in ChatGPT</h1>
       <p className="mt-6 text-lg leading-relaxed text-[var(--text-secondary)]">The private preview connects ChatGPT to your METARDU account so you can find projects, inspect recorded field observations you separately approve, calculate grid set-out from control, and use METARDU’s traverse and level-book calculation engines.</p>

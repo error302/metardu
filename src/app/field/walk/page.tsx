@@ -12,7 +12,7 @@ import {
   generateProjectId,
 } from '@/lib/field/storage';
 import PushToTraverse from '@/components/field/PushToTraverse';
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 const MapViewer = dynamic(() => import('@/components/field/MapViewer'), { ssr: false });
 
@@ -20,6 +20,7 @@ const MIN_DISTANCE_M = 3.0; // ignore GPS jitter below 3m
 const LOCAL_PROJECT_KEY = 'metardu-walk-project';
 
 export default function WalkPage() {
+  const tr = useTr()
   const [walking, setWalking] = useState(false);
   const [points, setPoints] = useState<FieldWalkPoint[]>([]);
   const [parcel, setParcel] = useState<FieldParcel | null>(null);

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface SectionPoint {
   chainage: number;
@@ -15,6 +15,7 @@ interface Props {
 }
 
 export default function LongitudinalSection({ projectId: _projectId, points = [] }: Props) {
+  const tr = useTr()
   const [data, setData] = useState<SectionPoint[]>(points);
 
   const addRow = () =>

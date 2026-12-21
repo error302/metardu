@@ -22,16 +22,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { Plus, Upload, Play, Download } from 'lucide-react'
 import { fieldToFinish, type CodedFieldPoint, type FieldToFinishResult } from '@/lib/engine/fieldToFinish'
 import { KENYA_FIELD_CODE_TABLE } from '@/lib/engine/fieldToFinish'
-import { tr } from '@/lib/i18n/runtime'
-
-const COLUMN_OPTIONS = [
-  { value: 'pointName', label: 'Point Name / ID' },
-  { value: 'easting', label: 'Easting (m)' },
-  { value: 'northing', label: 'Northing (m)' },
-  { value: 'elevation', label: tr('ui.elevationM') },
-  { value: 'code', label: 'Feature Code' },
-  { value: 'ignore', label: 'Ignore (skip column)' },
-] as const
+import { useTr } from '@/lib/i18n/client'
 
 type ColumnMappingValue = 'pointName' | 'easting' | 'northing' | 'elevation' | 'code' | 'ignore'
 type ColumnMapping = Record<string, ColumnMappingValue>
@@ -44,6 +35,15 @@ interface ImportResult {
 }
 
 export function ColumnMappingImport() {
+  const tr = useTr()
+  const COLUMN_OPTIONS = [
+    { value: 'pointName', label: 'Point Name / ID' },
+    { value: 'easting', label: 'Easting (m)' },
+    { value: 'northing', label: 'Northing (m)' },
+    { value: 'elevation', label: tr('ui.elevationM') },
+    { value: 'code', label: 'Feature Code' },
+    { value: 'ignore', label: 'Ignore (skip column)' },
+  ] as const
   const [file, setFile] = useState<File | null>(null)
   const [rawContent, setRawContent] = useState<string>('')
   const [columnHeaders, setColumnHeaders] = useState<string[]>([])

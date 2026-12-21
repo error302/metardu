@@ -24,7 +24,7 @@ import { parseLidar } from '@/lib/importers/parsers/las';
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { VolumeTab } from './VolumeTab';
 import { autoClassifyPoint } from '@/lib/topo/featureCodeAutomation';
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
@@ -263,6 +263,7 @@ function downloadCSV(filename: string, csvString: string) {
 // ─── Component ──────────────────────────────────────────────────────────────
 
 export default function PointCloudImportPage() {
+  const tr = useTr()
   const { t } = useLanguage()
   const [activeTab, setActiveTab] = useState<TabId>('import');
 

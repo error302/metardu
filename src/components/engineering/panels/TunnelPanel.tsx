@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { ENGINEERING_QA } from '@/lib/engine/engineering';
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 function computeBearing(from: { easting: number; northing: number }, to: { easting: number; northing: number }): number {
   const dE = to.easting - from.easting;
@@ -19,6 +19,7 @@ function formatBearingDDMSS(bearing: number): string {
 }
 
 export function TunnelPanel() {
+  const tr = useTr()
   const [activeTab, setActiveTab] = useState<'control' | 'geometry' | 'profile' | 'convergence'>('control');
   const qa = ENGINEERING_QA.tunnel;
 

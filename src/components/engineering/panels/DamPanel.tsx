@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { AlertTriangle } from 'lucide-react'
 import { ENGINEERING_QA, type EngineeringSubtype } from '@/lib/engine/engineering';
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface EngineeringPanelProps {
   projectId: string;
@@ -137,6 +137,7 @@ function computeSettingOut(
 }
 
 export function DamPanel({ projectId: _projectId, subtype: _subtype }: EngineeringPanelProps) {
+  const tr = useTr()
   const [activeTab, setActiveTab] = useState<'control' | 'geometry' | 'reservoir' | 'settingout'>('control');
   const qa = ENGINEERING_QA.dam;
 

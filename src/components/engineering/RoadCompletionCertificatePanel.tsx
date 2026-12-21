@@ -7,7 +7,7 @@ import type { RoadCompletionData, DefectItem } from '@/lib/generators/roadComple
 // XSS guard (2026-08-03): certificate fields are user-entered and interpolated
 // into the print-window HTML — escape before document.write().
 import { escapeXml } from '@/lib/xml/escape'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface RoadCompletionCertificatePanelProps {
   projectId?: string
@@ -28,6 +28,7 @@ const CERTIFICATION_FIELD_BY_KEY: Record<(typeof CERTIFICATION_ITEMS)[number]['k
 export default function RoadCompletionCertificatePanel({
   roadClass = '', surveyorName = '', surveyorRegistration = '', surveyorFirm = '',
 }: RoadCompletionCertificatePanelProps) {
+  const tr = useTr()
   const [data, setData] = useState<RoadCompletionData>({
     projectName: '', roadName: '', roadClass, roadNumber: '',
     chainageStart: Number.NaN, chainageEnd: Number.NaN, totalLength: Number.NaN,
@@ -65,20 +66,20 @@ export default function RoadCompletionCertificatePanel({
   // ─── FIX #4: Validation ────────────────────────────────────────────────────────
   const validate = (): boolean => {
     const errors: string[] = []
-    if (!data.projectName.trim()) errors.push(tr('ui.projectName') + ' is required')
-    if (!data.roadName.trim()) errors.push('Road Name is required')
-    if (!data.county.trim()) errors.push('County is required')
-    if (!data.roadClass.trim()) errors.push('Road class is required')
-    if (!data.designStandard.trim()) errors.push('Project design standard is required')
-    if (!data.contractorName.trim()) errors.push('Contractor is required')
-    if (!data.clientName.trim()) errors.push('Client is required')
-    if (!data.completionDate) errors.push('Completion date is required')
-    if (!data.surveyorName.trim() || !data.surveyorRegistration.trim()) errors.push('Surveyor name and registration are required')
-    if (!surveyMethod.trim()) errors.push('Survey method/instrument is required')
-    if (![data.chainageStart, data.chainageEnd].every(Number.isFinite) || data.chainageStart < 0 || data.chainageEnd <= data.chainageStart) errors.push('Enter a valid chainage interval with end greater than start')
-    if (![data.designSpeed, data.carriagewayWidth, data.shoulderWidth].every(Number.isFinite) || data.designSpeed <= 0 || data.carriagewayWidth <= 0 || data.shoulderWidth < 0) errors.push('Enter valid positive design speed and carriageway width, and a non-negative shoulder width')
-    if (![data.asBuiltTotalPoints, data.asBuiltPassPoints, data.maxDeviation, data.rmsError].every(Number.isFinite) || !Number.isInteger(data.asBuiltTotalPoints) || !Number.isInteger(data.asBuiltPassPoints) || data.asBuiltTotalPoints <= 0 || data.asBuiltPassPoints < 0 || data.asBuiltPassPoints > data.asBuiltTotalPoints || data.maxDeviation < 0 || data.rmsError < 0) errors.push('Enter valid as-built point counts and non-negative reported deviation statistics')
-    if (defects.some(d => !Number.isFinite(d.chainage) || d.chainage < data.chainageStart || d.chainage > data.chainageEnd || !d.description.trim())) errors.push('Each defect needs a description and a chainage within the project interval')
+    if (!data.projectName.trim()) errors.push(tr('ui.projectNameRequired'))
+    if (!data.roadName.trim()) errors.push(tr('ui.roadNameRequired'))
+    if (!data.county.trim()) errors.push(tr('ui.countyRequired'))
+    if (!data.roadClass.trim()) errors.push(tr('ui.roadClassRequired'))
+    if (!data.designStandard.trim()) errors.push(tr('ui.designStandardRequired'))
+    if (!data.contractorName.trim()) errors.push(tr('ui.contractorRequired'))
+    if (!data.clientName.trim()) errors.push(tr('ui.clientRequired'))
+    if (!data.completionDate) errors.push(tr('ui.completionDateRequired'))
+    if (!data.surveyorName.trim() || !data.surveyorRegistration.trim()) errors.push(tr('ui.surveyorRequired'))
+    if (!surveyMethod.trim()) errors.push(tr('ui.surveyMethodRequired'))
+    if (![data.chainageStart, data.chainageEnd].every(Number.isFinite) || data.chainageStart < 0 || data.chainageEnd <= data.chainageStart) errors.push(tr('ui.chainageIntervalInvalid'))
+    if (![data.designSpeed, data.carriagewayWidth, data.shoulderWidth].every(Number.isFinite) || data.designSpeed <= 0 || data.carriagewayWidth <= 0 || data.shoulderWidth < 0) errors.push(tr('ui.designParamsInvalid'))
+    if (![data.asBuiltTotalPoints, data.asBuiltPassPoints, data.maxDeviation, data.rmsError].every(Number.isFinite) || !Number.isInteger(data.asBuiltTotalPoints) || !Number.isInteger(data.asBuiltPassPoints) || data.asBuiltTotalPoints <= 0 || data.asBuiltPassPoints < 0 || data.asBuiltPassPoints > data.asBuiltTotalPoints || data.maxDeviation < 0 || data.rmsError < 0) errors.push(tr('ui.asBuiltInvalid'))
+    if (defects.some(d => !Number.isFinite(d.chainage) || d.chainage < data.chainageStart || d.chainage > data.chainageEnd || !d.description.trim())) errors.push(tr('ui.defectInvalid'))
     setValidationErrors(errors)
     return errors.length === 0
   }
@@ -468,6 +469,7 @@ export default function RoadCompletionCertificatePanel({
 // ─── CERTIFICATE PREVIEW ──────────────────────────────────────────────────────
 
 function CertificatePreview({ certificate }: { certificate: ReturnType<typeof generateCertificate> }) {
+  const tr = useTr()
   return (
     <div className="space-y-4 text-sm">
       {/* Header */}

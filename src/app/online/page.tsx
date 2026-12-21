@@ -7,10 +7,11 @@ import OnlineCoordinateTransform from '@/components/online/OnlineCoordinateTrans
 import { calculateEDMCorrection } from '@/lib/online/weather'
 import ReviewedBenchmarkSearch from '@/components/beacons/ReviewedBenchmarkSearch'
 import GNSSProcessor from '@/components/online/GNSSProcessor'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 const ImageryViewer = dynamic(() => import('@/components/online/ImageryViewer'), { ssr: false })
 
 export default function OnlineServicesPage() {
+  const tr = useTr()
   const [activeTab, setActiveTab] = useState<'gnss' | 'transform' | 'edm' | 'benchmarks' | 'imagery'>('gnss')
   const [weatherResult, setWeatherResult] = useState<ReturnType<typeof calculateEDMCorrection> | null>(null)
   const [onlineStatus, setOnlineStatus] = useState<'online' | 'offline'>('online')

@@ -7,7 +7,7 @@ import UTMZonePicker from '@/components/ui/UTMZonePicker'
 import ProjectReferenceSystemPanel from '@/components/project/ProjectReferenceSystemPanel'
 import { changedProjectSettings, type ProjectSettingsDraft } from '@/lib/validation/projectSettings'
 import { normalizeDatumSelection } from '@/lib/spatial/projectReferenceSystem'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface ProjectSettingsRow {
   id: string
@@ -49,6 +49,7 @@ export default function ProjectSettingsPage() {
 }
 
 function ProjectSettingsForm({ projectId }: { projectId: string }) {
+  const tr = useTr()
   const router = useRouter()
   
   const [loading, setLoading] = useState(true)

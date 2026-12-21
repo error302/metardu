@@ -4,7 +4,7 @@ import { Download } from 'lucide-react'
 // ponytail: lazy-load jspdf to keep ~400KB out of the initial client bundle
 import type { ValidationResult } from '@/types/cadastra'
 import { usePrint, PrintButton, PrintHeader } from '@/hooks/usePrint'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface ValidationReportProps {
   result: ValidationResult
@@ -12,6 +12,7 @@ interface ValidationReportProps {
 }
 
 export default function ValidationReport({ result, projectId }: ValidationReportProps) {
+  const tr = useTr()
   const { print, isPrinting, paperSize, setPaperSize, orientation, setOrientation } = usePrint({ title: 'Cadastral Validation Report' })
   const generatePDF = async () => {
     const [{ jsPDF }, autoTableModule] = await Promise.all([

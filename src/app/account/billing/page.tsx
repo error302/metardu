@@ -8,7 +8,7 @@ import type { CurrencyCode } from '@/lib/subscription/catalog'
 import { z } from 'zod'
 import { apiGet, apiPost, ApiError } from '@/lib/api/client'
 import { resolveBillingMutationProvider } from '@/lib/payments/billingProvider'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 // ---------------------------------------------------------------------------
 // Schemas
@@ -65,6 +65,7 @@ const STATUS_COLORS: Record<string, string> = {
 }
 
 export default function BillingPage() {
+  const tr = useTr()
   // AUDIT FIX (H-007, 2026-07-27): useMemo prevents infinite loop.
   const dbClient = useMemo(() => createClient(), [])
   const [, setUser] = useState<NonNullable<BrowserSession['user']> | null>(null)

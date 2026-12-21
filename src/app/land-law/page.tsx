@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { Scale, Calculator, FileCheck, Gavel, Route, BookOpen, ArrowRight } from 'lucide-react'
 import dynamic from 'next/dynamic'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 const BoundaryLawSearch = dynamic(() => import('@/components/landlaw/BoundaryLawSearch'), { ssr: false })
 const AdversePossessionCalc = dynamic(() => import('@/components/landlaw/AdversePossessionCalc'), { ssr: false })
@@ -14,6 +14,7 @@ const EasementGuide = dynamic(() => import('@/components/landlaw/EasementGuide')
 type Tab = 'boundaries' | 'adverse' | 'checker' | 'disputes' | 'easements'
 
 export default function LandLawPage() {
+  const tr = useTr()
   const [activeTab, setActiveTab] = useState<Tab>('boundaries')
 
   const tabs = [

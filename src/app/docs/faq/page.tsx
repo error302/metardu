@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { tr } from '@/lib/i18n/runtime'
+import { getServerTranslator } from '@/lib/i18n/server'
 
 const faqs = [
   {
@@ -88,15 +88,16 @@ const faqs = [
   }
 ]
 
-export default function FAQPage() {
+export default async function FAQPage() {
+  const t = await getServerTranslator()
   return (
     <div className="min-h-screen py-16">
       <div className="max-w-4xl mx-auto px-6">
         <Link href="/docs" className="text-[var(--accent)] hover:underline mb-8 inline-block">
-          ← {tr('ui.backToDocumentation')}
+          ← {t('ui.backToDocumentation')}
         </Link>
 
-        <h1 className="text-4xl font-bold text-[var(--text-primary)] mb-4">{tr('ui.faq')}</h1>
+        <h1 className="text-4xl font-bold text-[var(--text-primary)] mb-4">{t('ui.faq')}</h1>
         <p className="text-[var(--text-secondary)] text-lg mb-12">
           Find answers to common questions about METARDU
         </p>

@@ -4,9 +4,10 @@ import { loadingText } from '@/lib/i18n/loadingText'
 import { useState, useEffect, useCallback } from 'react'
 import { MapPin, Plus, Search, AlertCircle } from 'lucide-react'
 import { searchBoundaryMonuments, type BoundaryMonument, formatMonumentCoordinate, formatMonumentAccuracy, formatTreatyCitation, getVerificationStatusColor, getConditionColor } from '@/lib/survey/boundaryMonuments'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 export default function BoundaryMonumentsPage() {
+  const tr = useTr()
   const [monuments, setMonuments] = useState<BoundaryMonument[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')

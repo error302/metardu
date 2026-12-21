@@ -7,9 +7,10 @@ import ValidationReport from '@/components/cadastra/ValidationReport'
 import { validateBoundary } from '@/lib/compute/cadastraValidator'
 import type { BoundaryPolygon, ValidationResult } from '@/types/cadastra'
 import { logger } from '@/lib/logger'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 export default function CadastraValidatorPage() {
+  const tr = useTr()
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<ValidationResult | null>(null)
   // AUDIT FIX (2026-07-03): Was hardcoded 'default-project'. Now reads

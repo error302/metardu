@@ -3,7 +3,7 @@
 import { useEffect } from "react"
 import Link from "next/link"
 import { logger } from '@/lib/logger'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 export default function Error({
   error,
@@ -12,6 +12,7 @@ export default function Error({
   error: Error & { digest?: string }
   reset: () => void
 }) {
+  const tr = useTr()
   useEffect(() => {
     logger.error(error instanceof Error ? error.message : String(error))
   }, [error])

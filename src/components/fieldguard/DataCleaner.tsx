@@ -14,9 +14,10 @@ const CleanedExport = dynamic(() => import('./CleanedExport'), {
   loading: () => <div className="p-4 text-center text-gray-500 text-sm">Loading export options…</div>,
 })
 import type { RawSurveyPoint, CleanDataResponse } from '@/types/fieldguard'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 export default function DataCleaner({ projectId }: { projectId: string }) {
+  const tr = useTr()
   const [rawPoints, setRawPoints] = useState<RawSurveyPoint[]>([])
   const [cleanedData, setCleanedData] = useState<CleanDataResponse | null>(null)
   const [dataType, setDataType] = useState<'gnss' | 'totalstation' | 'lidar'>('gnss')

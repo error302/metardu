@@ -1,7 +1,8 @@
 import Link from 'next/link'
-import { tr } from '@/lib/i18n/runtime'
+import { getServerTranslator } from '@/lib/i18n/server'
 
-export default function QuickStartPage() {
+export default async function QuickStartPage() {
+  const t = await getServerTranslator()
   const steps = [
     {
       number: '1',
@@ -39,7 +40,7 @@ export default function QuickStartPage() {
     <div className="min-h-screen py-16">
       <div className="max-w-4xl mx-auto px-6">
         <Link href="/docs" className="text-[var(--accent)] hover:underline mb-8 inline-block">
-          ← {tr('ui.backToDocumentation')}
+          ← {t('ui.backToDocumentation')}
         </Link>
 
         <h1 className="text-4xl font-bold text-[var(--text-primary)] mb-8">Quick Start Guide</h1>

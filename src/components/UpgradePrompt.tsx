@@ -1,10 +1,13 @@
+'use client'
+
 import Link from 'next/link'
 import { getPlanPrice } from '@/lib/subscription/catalog'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 type UpgradeType = 'projects' | 'dxf' | 'share' | 'team'
 
 export default function UpgradePrompt({ type }: { type: UpgradeType }) {
+  const tr = useTr()
   const messages: Record<UpgradeType, { title: string; desc: string }> = {
     projects: {
       title: 'Upgrade to Pro',

@@ -56,7 +56,7 @@ import { summarizeBookQuality } from '@/lib/fieldbook/qualitySummary'
 import { useAutoSave } from '@/hooks/useAutoSave'
 import { useNotifications } from '@/hooks/useNotifications'
 import { crossCheckAdjustedTraverse } from '@/lib/engine/calculationCrossCheck'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 /** useIsMobile â€” SSR-safe media-query hook (lg breakpoint = 1024px). */
 function useIsMobile() {
@@ -121,6 +121,7 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
 }
 
 export default function DigitalFieldBookPage() {
+  const tr = useTr()
   const { t } = useLanguage()
   const dbClient = useMemo(() => createClient(), [])
   const isMobile = useIsMobile()

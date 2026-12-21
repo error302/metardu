@@ -9,7 +9,7 @@ import {
   type CommonPoint,
   type CalibrationResult,
 } from '@/lib/geo/transformationCalibration'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 /**
  * Local Transformation Calibration Panel
@@ -38,6 +38,7 @@ const EMPTY_ROW: CommonPointRow = {
 }
 
 export function LocalCalibrationPanel() {
+  const tr = useTr()
   const [rows, setRows] = useState<CommonPointRow[]>([
     { ...EMPTY_ROW, id: 'P1' },
     { ...EMPTY_ROW, id: 'P2' },

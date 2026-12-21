@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { Search, BookOpen, FileDown, ChevronDown, ChevronRight, Scale, Landmark, FileText } from 'lucide-react'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 const surveyTypes = ['cadastral', 'engineering', 'topographic', 'leveling', 'control', 'drone', 'gnss'] as const
 
@@ -180,6 +180,7 @@ const ACT_FILTERS = ['All', 'Land Act', 'Survey Act', 'Survey Regulations', 'Reg
 type ActFilter = typeof ACT_FILTERS[number]
 
 export default function StatutoryWorkbookBuilder({ projectId }: { projectId?: string } = {}) {
+  const tr = useTr()
   const [form, setForm] = useState({
     projectName: '',
     lrNumber: '',

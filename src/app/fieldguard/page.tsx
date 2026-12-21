@@ -5,7 +5,7 @@ import { Suspense, useState, useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import { AlertCircle } from 'lucide-react'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 const DataCleaner = dynamic(
   () => import('@/components/fieldguard/DataCleaner'),
@@ -13,6 +13,7 @@ const DataCleaner = dynamic(
 )
 
 function FieldGuardContent() {
+  const tr = useTr()
   const searchParams = useSearchParams()
   const projectId = searchParams.get('project') || ''
   const [showWarning, setShowWarning] = useState(false)
