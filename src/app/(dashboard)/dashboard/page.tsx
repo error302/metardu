@@ -29,7 +29,7 @@ import {
 } from 'lucide-react'
 
 export default async function DashboardPage() {
-  let t = (k: string) => k
+  let t: (key: string, values?: Record<string, string | number>) => string = (k: string) => k
   try { t = await getServerTranslator() } catch {}
 
   // Auth check — OUTSIDE try/catch so redirect() works properly
@@ -256,7 +256,7 @@ export default async function DashboardPage() {
               <ConnectivityIndicator />
             </div>
             <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)] sm:text-base">
-              Welcome back, {firstName}. Pick up a survey, capture field observations, or move a project toward delivery.
+              {t('ui.dashboardWelcome', { firstName })}
             </p>
           </div>
           <div className="relative flex shrink-0 flex-wrap items-center gap-3">

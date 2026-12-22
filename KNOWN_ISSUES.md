@@ -161,16 +161,19 @@ Wrong claims:
 
 Missing translations (still hardcoded English in .tsx UI text):
 
-- login page: "Sign in to your METARDU account", "Continue with Google", "OR SIGN IN WITH EMAIL", "Remember me", "Forgot password?", "Sign In".
-- docs page items: "Supported Formats", "Sample Files", "Troubleshooting".
-- dashboard: "Welcome back, {firstName}. Pick up a survey, capture field observations, or move a project toward delivery."
-- help page: many English questions and answers.
-- notifications page: "Notifications", "All caught up", "All", "Unread".
-- map page: many English labels.
-- RoadCompletionCertificatePanel: "Road Name is required", "County is required", "Road class is required", and other validation messages.
-- ColumnPlumbCollector: fallback message "Project reference unavailable and no device copy exists. Reconnect to load the declaration."
-- reset-password: "Request a new one from login." tail after the `ui.invalidResetLink` prefix.
-- Comments and `.ts` data files are out of scope by the earlier wiring decision.
+- Done in the latest pass (keys added to the ui object in messages/en.json, ar.json, de.json, fr.json and used with tr()/t()):
+  login page: "Sign in to your METARDU account", "Continue with Google", "or sign in with email", "Remember me", "Forgot password?", "Sign In" (reuses nav.login).
+  docs page items: "Supported Formats", "Sample Files", "Troubleshooting".
+  dashboard: "Welcome back, {firstName}. ..." (ui.dashboardWelcome with firstName interpolation).
+  notifications page: "Notifications" (reuses nav.notifications), "All caught up" (ui.allCaughtUp), "All" (ui.allFilter), "Unread" (ui.unreadFilter).
+  RoadCompletionCertificatePanel validation messages: all of them, including "Project Name is required" (ui.projectNameRequired) and the other validation messages (ui.roadNameRequired, ui.countyRequired, ui.roadClassRequired, ui.designStandardRequired, ui.contractorRequired, ui.clientRequired, ui.completionDateRequired, ui.surveyorRequired, ui.surveyMethodRequired, ui.chainageIntervalInvalid, ui.designParamsInvalid, ui.asBuiltInvalid, ui.defectInvalid).
+  ColumnPlumbCollector fallback message (ui.columnPlumbMessage).
+  reset-password tail "Request a new one from login." (ui.resetLinkRequest).
+- Still open:
+  help page: many English questions and answers.
+  map page: many English labels.
+  notifications page: other strings (for example "just now", "m ago", "No unread notifications", "View →", "Dismiss").
+  Comments and `.ts` data files are out of scope by the earlier wiring decision.
 
 ## Open decisions
 

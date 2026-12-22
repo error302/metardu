@@ -254,7 +254,7 @@ function LoginForm() {
 {tr('ui.welcomeBack')}
                     </h1>
                     <p className="text-sm sm:text-base text-white/75 mt-2 sm:mt-3">
-                      Sign in to your METARDU account
+                      {tr('ui.loginSubtitle')}
                     </p>
                   </div>
 
@@ -274,7 +274,7 @@ function LoginForm() {
                           ) : (
                             <GoogleIcon className="w-5 h-5 shrink-0" />
                           )}
-                          {oauthLoading === 'google' ? 'Connecting...' : 'Continue with Google'}
+                          {oauthLoading === 'google' ? 'Connecting...' : tr('ui.continueWithGoogle')}
                         </button>
                       )}
 
@@ -301,7 +301,7 @@ function LoginForm() {
                     <div className="my-6">
                       <div className="flex justify-center text-xs">
                         <span className="px-3 bg-transparent text-white/65 uppercase tracking-wider">
-                          or sign in with email
+                          {tr('ui.orSignInWithEmail')}
                         </span>
                       </div>
                     </div>
@@ -376,14 +376,14 @@ function LoginForm() {
 
                     <div className="flex items-center justify-between">
                       <label className="flex min-h-11 items-center gap-2 cursor-pointer group">
-                        <input aria-label="Remember me"
+                        <input aria-label={tr('ui.rememberMe')}
                           type="checkbox"
                           checked={rememberMe}
                           onChange={(e) => setRememberMe(e.target.checked)}
                           className="w-4 h-4 rounded border-white/20 bg-[var(--auth-field)] text-[var(--accent)] focus:ring-[color-mix(in_srgb,var(--accent)_50%,transparent)]"
                         />
                         <span className="text-sm text-white/70 group-hover:text-white/90 transition-colors">
-                          Remember me
+                          {tr('ui.rememberMe')}
                         </span>
                       </label>
                       <button
@@ -394,7 +394,7 @@ function LoginForm() {
                         }}
                         className="min-h-11 text-sm text-[#E7A77D] hover:text-[#F3C6A8] hover:underline transition-colors"
                       >
-                        Forgot password?
+                        {tr('ui.forgotPassword')}
                       </button>
                     </div>
 
@@ -406,7 +406,7 @@ function LoginForm() {
                       {loading && (
                         <span className="w-4 h-4 border-2 border-black/40 border-t-black rounded-full animate-spin" />
                       )}
-                      {loading ? 'Signing in...' : 'Sign In'}
+                      {loading ? 'Signing in...' : tr('nav.login')}
                     </button>
                   </form>
 

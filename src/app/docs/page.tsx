@@ -35,9 +35,9 @@ const sections = [
   {
     title: tr('ui.csvImportGuide'),
     items: [
-      { href: '/docs/csv-import', label: 'Supported Formats' },
-      { href: '/docs/csv-import#samples', label: 'Sample Files' },
-      { href: '/docs/csv-import#troubleshoot', label: 'Troubleshooting' },
+      { href: '/docs/csv-import', label: tr('ui.supportedFormats') },
+      { href: '/docs/csv-import#samples', label: tr('ui.sampleFiles') },
+      { href: '/docs/csv-import#troubleshoot', label: tr('ui.troubleshooting') },
     ]
   },
   {

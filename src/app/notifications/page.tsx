@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import { createClient } from '@/lib/api-client/client'
 import { logger } from '@/lib/logger'
+import { tr } from '@/lib/i18n/runtime'
 
 interface Notification {
   id: string
@@ -157,9 +158,9 @@ export default function NotificationsPage() {
         {/* Header */}
         <div className="flex items-center justify-between mb-6">
           <div>
-            <h1 className="text-2xl font-bold text-[var(--text-primary)]">Notifications</h1>
+            <h1 className="text-2xl font-bold text-[var(--text-primary)]">{tr('nav.notifications')}</h1>
             <p className="text-sm text-[var(--text-muted)] mt-0.5">
-              {unreadCount > 0 ? `${unreadCount} unread` : 'All caught up'}
+              {unreadCount > 0 ? `${unreadCount} unread` : tr('ui.allCaughtUp')}
             </p>
           </div>
           {unreadCount > 0 && (
@@ -179,7 +180,7 @@ export default function NotificationsPage() {
                   ? 'bg-[var(--accent)] text-black'
                   : 'bg-[var(--bg-secondary)] text-[var(--text-muted)] border border-[var(--border-color)]'
               }`}>
-              {f === 'all' ? 'All' : `Unread${unreadCount > 0 ? ` (${unreadCount})` : ''}`}
+              {f === 'all' ? tr('ui.allFilter') : `${tr('ui.unreadFilter')}${unreadCount > 0 ? ` (${unreadCount})` : ''}`}
             </button>
           ))}
         </div>

@@ -54,7 +54,7 @@ function ResetPasswordContent() {
       return
     }
     if (!token) {
-      setError(tr('ui.invalidResetLink') + '. Request a new one from login.')
+      setError(tr('ui.invalidResetLink') + '. ' + tr('ui.resetLinkRequest'))
       return
     }
 
