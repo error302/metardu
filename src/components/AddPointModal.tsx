@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface AddPointModalProps {
   isOpen: boolean
@@ -40,6 +40,7 @@ export default function AddPointModal({
   editPointLocked,
   editPointUpdatedAt,
 }: AddPointModalProps) {
+  const tr = useTr()
   const [name, setName] = useState('')
   const [easting, setEasting] = useState('')
   const [northing, setNorthing] = useState('')

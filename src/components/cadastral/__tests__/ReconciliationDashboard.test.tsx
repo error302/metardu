@@ -1,3 +1,4 @@
+import '@testing-library/jest-dom/jest-globals'
 import { describe, it, expect, jest, beforeEach } from '@jest/globals'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { ReconciliationDashboard } from '../ReconciliationDashboard'

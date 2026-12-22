@@ -6,7 +6,7 @@ import {
   filletCorner, moveBeacon,
   type CadEditSelection,
 } from '../cadGeometryEditing'
-import type { CADDocument, CADBeacon, CADBoundary } from '../../components/cad-editor/CADEditor'
+import type { CADDocument, CADBeacon, CADBoundary } from '@/components/cad-editor/CADEditor'
 
 function beacon(id: string, x: number, y: number, label?: string, easting?: number, northing?: number): CADBeacon {
   return {

@@ -33,7 +33,7 @@ import {
 } from '@/lib/field/setoutQueue'
 import { evaluateSetoutCaptureEvidence } from '@/lib/field/setoutCapture'
 import { resolveSetoutToleranceProfile } from '@/lib/engineering/setoutToleranceProfile'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 type SetoutPoint = FieldSetoutPoint
 type Definition = FieldSetoutDefinition
@@ -87,6 +87,7 @@ export default function FieldSetOutPage() {
 }
 
 function PointSetOutCollector() {
+  const tr = useTr()
   const params = useSearchParams()
   const router = useRouter()
   const projectId = params?.get('projectId') ?? ''

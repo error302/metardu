@@ -4,7 +4,7 @@ import { useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 import type { LevelingResult } from '@/lib/engine/types'
 import styles from './FieldbookTable.module.css'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 type Translator = (key: string, values?: Record<string, string | number>) => string
 
@@ -77,6 +77,7 @@ export function LevelingBook({
   signOff?: { name: string; date: string; confirmed: boolean } | null
   onSignOff?: (signOff: { name: string; date: string; confirmed: boolean }) => void
 }) {
+  const tr = useTr()
   const [rejectTarget, setRejectTarget] = useState<string | null>(null)
   const [rejectReason, setRejectReason] = useState('')
 

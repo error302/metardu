@@ -13,7 +13,7 @@ import {
   Download, Shield, CheckCircle2, Cpu, FileBox, Radio,
   Mountain, Ship, Terminal, FileCheck, ArrowRight, GitBranch,
 } from 'lucide-react'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 const FEATURES = [
   {
@@ -56,6 +56,7 @@ const STATS = [
 ]
 
 export default function IndustrialPage() {
+  const tr = useTr()
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-white">

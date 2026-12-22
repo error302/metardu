@@ -167,8 +167,70 @@ Added: 2026-12-20
 | T-705 | Enhanced engine: offset features from reference lines | done | Extended `src/lib/engine/fieldToFinish.ts` |
 | T-706 | Enhanced engine: uncertain connections flagged for review | done | `uncertainConnections` + `preview` in result |
 | T-707 | Column-mapping import UI for arbitrary CSV/TXT | done | `src/components/cadastral/ColumnMappingImport.tsx` — new component |
-| T-708 | Field-code library management UI (create/import/export/reuse) | in_progress | Building `src/components/cadastral/FieldCodeLibraryManager.tsx` |
-| T-709 | Drafting preview UI (preview geometry before committing) | done | Integrated into ColumnMappingImport.tsx preview step |
-| T-710 | KML/GPX/GeoPackage import support | in_progress | Adding KML/GPX/GeoPackage adapters to `src/lib/import/` |
-| T-711 | Run type check / build / tests | pending | Need to run after new components |
-| T-712 | Commit all work | pending | Need to commit after tests pass |
+| T-708 | Field-code library management UI (create/import/export/reuse) | done | `src/components/cadastral/FieldCodeLibraryManager.tsx` — localStorage load/seed fix, New Code form wired to add, edit mode fix, typed import/export, `FieldCodeLibraryManager.test.tsx` (4 tests pass) |
+| T-709 | Drafting preview UI (preview geometry before committing) | done | Integrated into ColumnMappingImport.tsx preview step; preview now derived with `useMemo`, DXF export uses `fieldToFinishDXF`; `ColumnMappingImport.test.tsx` (3 tests pass) |
+| T-710 | KML/GPX/GeoPackage import support | done | KML/GPX adapters and tests pass (`kmlGpxImport.test.ts`); KML/GPX load in the `/tools/field-to-finish` upload flow through `src/lib/import/kmlGpxFieldImport.ts` (WGS84 lon/lat projected to Arc 1960 / UTM Zone 37S). GeoPackage features now load with a lazy `sql.js` WASM reader in `src/lib/import/geopackageImport.ts` (gpkg_contents/gpkg_geometry_columns/attribute columns/WKB + GP header; EPSG:4326 and EPSG:21037; tile tables and unsupported SRS skipped with errors); `geopackageImport.test.ts` (8 tests), `kmlGpxFieldImport.test.ts`, and `ColumnMappingImport.test.tsx` cover the flow. Binary is copied to `public/wasm/sql-wasm-browser.wasm`; `next build` passed, SQL chunk/WASM are outside the initial route chunks, and a headless Chromium check on 127.0.0.1 loaded `/wasm/sql-wasm-browser.wasm` and previewed a synthetic point feature. Dependency choice documented in `KNOWN_ISSUES.md` |
+| T-711 | Run type check / build / tests | done | `tsc --noEmit` clean; focused Jest suites pass (43 tests across field-to-finish, import adapters, cadastral UI, registry, route page); `next build` passed; full `tsconfig.tests.json` still has 20 pre-existing errors in unrelated CAD/report fixtures; changed test files are clean |
+| T-712 | Commit all work | done | Committed with the Phase 3 field-to-finish changes |
+| T-713 | Field-to-finish route, tool registry entry and UI tests | done | `src/app/tools/field-to-finish/page.tsx` (route + page test), `src/lib/tools/registry.ts` entry for `/tools/field-to-finish` and missing `/tools/cadastral-reconciliation` entry; `registry.test.ts` passes |
+
+## Phase 4 — Professional deliverables
+
+Added: 2026-12-21
+
+| ID | Task | Status | Evidence |
+| --- | --- | --- | --- |
+| T-901 | Automatic annotation generator with drawing anchors and preview | done | `src/lib/cadastral/professionalDeliverables.ts` builds deterministic lot labels (plot, parcel number, area), road reserve label and boundary point labels, plus resolved manual notes with anchors; demo shows the automatic annotation list. `buildAnnotationRegisterCsv` exports the register |
+| T-902 | Reusable company template schema, validation and browser persistence | done | `normalizeCompanyTemplate` validates name/colour/lengths and section toggles; demo section 5 edits company name, address, contact, surveyor, registration, accent colour, footer note and plan-set sections, saved in `localStorage` under `metardu_company_deliverable_template` with a reset action |
+| T-903 | Plan composer and vector plan-set PDF | done | `composePlanSetPdf` uses jsPDF vector output: plan sheet(s), cover with template and project details, parcel schedule, boundary schedule, annotation register, QA/QC checks, issue register, not-evaluated inputs and append-only reviewer decisions; optional sections follow template toggles. Tested with `pdf-lib` page counts |
+| T-904 | Parcel schedules and manifest extensions | done | Existing lot-register and boundary CSV schedules retained; new annotation register CSV; manifest records company template, automatic/manual annotation counts, file byte lengths and draft notice |
+| T-905 | Reliable DXF export | done | `exportProfessionalDxf` writes metre units, declared CRS layer (`DRAFT_EPSG_...`), parent boundary, lots, reserve, point layers, `LOT_LABELS`, `ANNOTATIONS`, title block and draft disclaimer; validates closed rings and CRS coordinate ranges; rejects non-Latin-1 text instead of corrupting it; round-trip parsed by `parseDXFFileContent` |
+| T-906 | Projected GIS GeoJSON export | done | `exportProfessionalGeoJson` writes parent, lot and reserve Polygon features in declared projected CRS with CRS metadata, parcel/owner/area/access properties, annotation metadata and draft notice; no WGS 84 transform; tested coordinates and rings |
+| T-907 | Wire professional deliverables into subdivision workspace and tests | done | `SubdivisionReviewDemo.tsx` adds plan-set PDF, projected GeoJSON and annotation CSV download actions plus company template controls; `professionalDeliverables.test.ts` (12 tests), `subdivisionWorkflow.test.ts` and `SubdivisionReviewDemo.test.tsx` pass (26 tests across the three suites) |
+| T-908 | Run type check / build / tests | done | `tsc --noEmit` clean; focused test typecheck clean (20 pre-existing unrelated errors remain in full `tsconfig.tests.json`); focused ESLint clean; focused Jest 26/26 pass; `next build` exit 0 (`/cadastral-workflow` route built, 40.2 kB / 351 kB). No browser visual check or second-application round trip was run; limits recorded in `KNOWN_ISSUES.md` |
+| T-909 | Commit all work | done | Committed with the Phase 4 professional deliverables changes |
+
+## Phase 5 — Intelligent Assistant
+
+Added: 2026-12-21
+
+| ID | Task | Status | Evidence |
+| --- | --- | --- | --- |
+| T-1001 | Typed surveying tool registry | done | `src/lib/assistant/toolRegistry.ts` defines six Zod-typed tools with category, risk (`read` / `compute` / `write`), approval flag, output validation and summary: `project.summary`, `survey.distanceBearing`, `survey.area`, `survey.settingOut`, `deed.interpret`, `project.reportDraft`. Read/compute tools reuse existing deterministic engines (`computeBearingAndDistance`, `coordinateArea`, `reconstructBoundary`); the write tool is marked `requiresApproval` and requires an owned project |
+| T-1002 | Structured operation planning, validation and revalidation | done | `src/lib/assistant/deterministicPlanner.ts` maps explicit wording and explicit values to plan steps without inventing data; `src/lib/assistant/planner.ts` validates steps against the registry, computes risk/approval flags from trusted tool metadata, appends sequential audit events, and `revalidateSubmittedPlan` discards client-submitted risk flags, approvals, results and project objects before execution |
+| T-1003 | Provider adapters | done | `src/lib/assistant/providers.ts` provides a deterministic local planner, an NVIDIA NIM cloud adapter (structured JSON plan proposal plus answer composition) and an offline WebGPU/LLM adapter, all with injected chat functions. `proposePlanWithProvider` validates proposals against the registry and falls back to deterministic planning with a recorded reason when the preferred provider is unavailable, returns no operations or proposes invalid tools/arguments |
+| T-1004 | Approval mechanisms for writes | done | `project.reportDraft` never runs without an approval record. The execute API accepts explicit current-request approvals (`stepId`, `approver`, optional note), calls `approvePlanStep` server-side and requires the authenticated account plus approver name. No report insert occurs without approval. Approved drafts insert into `survey_reports` as `assistant_draft` / `draft` only for a project owned by the signed-in account, with HTML-escaped draft content and revision `Draft 0` |
+| T-1005 | Project-aware assistance and auditability | done | `src/app/api/ai/assistant/route.ts` (`GET` / `POST`) requires auth via `apiHandler`, loads only owned projects with declared/legacy CRS resolution, returns the typed tool catalog and provider state, and logs assistant events to `audit_logs` (`assistant_plan` resource, plan id, step id, tool id, actor account and name, provider). `/assistant` now has an Operations desk tab (`src/components/ai/AssistantWorkspace.tsx`) with project context, request examples, plan review, per-step approval, run results, deed view and audit JSON export; the existing chat tab is retained |
+| T-1006 | Deterministic deed interpretation | done | `src/lib/assistant/deedInterpretation.ts` extracts quadrant and whole-circle DMS bearings, metre/feet distances, parcel references and area mentions, builds a candidate local unadjusted geometry only when at least three complete metre calls exist, records warnings/uncertainties and confidence, and always includes a legal notice that this is not a legal interpretation, title opinion or boundary determination |
+| T-1007 | Focused unit, route and component tests | done | `src/lib/assistant/__tests__/assistant.test.ts` (17), `src/app/api/ai/assistant/__tests__/route.test.ts` (11), `src/components/ai/__tests__/AssistantWorkspace.test.tsx` (2): 30 tests, all pass. Covers deed extraction, planner validation, approval gate, forged-plan rejection, ownership 404, audit persistence, NVIDIA fake-chat validation/fallback and UI approval/deed flows |
+| T-1008 | Checks | done | Focused ESLint clean for all changed assistant files; `tsc --noEmit` exit 0; focused test typecheck has no errors in the assistant test files; focused Jest 30/30 across the three suites; `NODE_OPTIONS=--max-old-space-size=3072 npx next build` exit 0 (`/assistant` 4.57 kB / 131 kB, `/api/ai/assistant` 1.16 kB / 113 kB). No live browser, database or cloud provider check was run; limits are recorded in `KNOWN_ISSUES.md` |
+| T-1009 | Commit all work | done | Committed locally with the Phase 5 intelligent assistant changes; limits are recorded in `KNOWN_ISSUES.md` |
+
+## Reactive i18n + loading screen consistency pass
+
+Added: 2026-12-21
+
+| ID | Task | Status | Evidence |
+| --- | --- | --- | --- |
+| T-801 | Make `tr()` reactive with `useTr()` (`useSyncExternalStore`); move hook to client module `src/lib/i18n/client.ts` so server components can import `tr()` | done | `src/lib/i18n/runtime.ts`, `src/lib/i18n/client.ts`; `tsc --noEmit` clean |
+| T-802 | Persist language switch with cookie + `router.refresh()`; add cookie fallback in `detectLanguage()` | done | `LanguageContext.tsx`, `loadingText.ts` |
+| T-803 | Wire landing, footer, navbar, mobile nav, login, notifications and docs shell to translated keys | done | `messages/*.json`: 695 keys, parity across en/ar/de/fr; 0 used keys missing |
+| T-804 | Convert server pages to `getServerTranslator()` cookie translation | done | 25 server pages updated; JSX `<tr>` regression restored after codemod |
+| T-805 | Replace remaining non-reactive module/class `tr()` calls with reactive `TranslatedText` or local hook | done | Error boundaries, dynamic loading fallbacks, helper arrays, print/column panels |
+| T-806 | Unify loading screens: route `loading.tsx`, `LoadingState` wordmark, auth/checkout Suspense fallbacks | done | `tests/loading-state.test.tsx`, `login/page.test.tsx`, `NavBar.hydration.test.tsx`, `Footer.test.tsx`, `dashboard/page.test.tsx` pass |
+| T-807 | Type check + production build | done | `tsc --noEmit` clean; `next build` exit 0 (compile, type check and route table passed; first attempt hit worker 0xC0000142, retry passed) |
+| T-808 | Browser visual QA of Arabic/English switch and loading screens | pending | Not run in this pass |
+| T-809 | Translate remaining help FAQ, map labels, dashboard body and docs content | pending | Still hardcoded English; documented in `KNOWN_ISSUES.md` |
+
+## Integrated verification and weekly brief — 2026-12-22
+
+| ID | Task | Status | Evidence |
+| --- | --- | --- | --- |
+| T-1101 | Reconcile prior phase commits in current checkout | done-source | Phase 3–5 implementation, loading and locale changes integrated |
+| T-1102 | Strengthen field import integrity | done-source | Strict finite coordinate parsing, draft review gate, preservation of source shape, distinct FB/FE groups, invalid spatial-feature refusal |
+| T-1103 | Review assistant security | done-source | Default deterministic planner, explicit cloud choice, account-derived approval actor, retry-bound report ID |
+| T-1104 | Compare independent CRS oracle | partial | Six PROJ 9.5.1 reference cases; PROJ 9.9.1 and observed control points remain pending |
+| T-1105 | Separate survey markup prototype | done-source | `/tools/survey-markup`, distinct OpenLayers sources, browser-local scoped storage, filters, review status and GeoJSON export; authenticated browser check pending |
+| T-1106 | Simulate 1,000 offline observations and interruption | verified-synthetic | `offlineResilience.test.ts` uses fake IndexedDB with actual storage/sync service and a simulated receipt endpoint; no loss or duplicates, replay preserved; real backend/device benchmark pending |
+| T-1107 | Localized field-to-finish UI | verified-browser-partial | 127.0.0.1:3021, EN → AR → EN; localized headline/navigation/file controls; full all-route translation pending |
+| T-1108 | Production deployment and field acceptance | pending | Public health works; Docker inventory unavailable and no independent recovery or field acceptance in this cycle |

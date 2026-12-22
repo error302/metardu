@@ -7,7 +7,7 @@ import type { CleanDataResponse } from '@/types/fieldguard'
 import { createClient } from '@/lib/api-client/client'
 import type { jsPDF } from 'jspdf'
 import { logger } from '@/lib/logger'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface CleanedExportProps {
   cleanedData: CleanDataResponse
@@ -15,6 +15,7 @@ interface CleanedExportProps {
 }
 
 export default function CleanedExport({ cleanedData, projectId }: CleanedExportProps) {
+  const tr = useTr()
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   

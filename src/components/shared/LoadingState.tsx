@@ -24,15 +24,10 @@ export function LoadingState({
     : null
   const statusText = [resolvedMessage, subMessage].filter(Boolean).join('. ')
 
-  // RTL: right-align the brand lockup so the loading identity mirrors the
-  // rest of the Arabic interface instead of sitting left-of-centre.
-  const brandDir = typeof document !== 'undefined' && document.documentElement.dir === 'rtl'
-    ? 'flex-row-reverse' : 'flex-row'
-
   return (
     <div className="metardu-loading-screen" aria-busy="true">
-      <div className={`metardu-loading-brand ${brandDir}`} role="status" aria-live="polite" aria-label={statusText}>
-        <MetarduLogo size={64} showWordmark={false} color="var(--text-primary)" />
+      <div className="metardu-loading-brand" role="status" aria-live="polite" aria-label={statusText}>
+        <MetarduLogo size={64} color="var(--text-primary)" />
       </div>
       <span className="sr-only">{statusText}</span>
       {value !== null && (

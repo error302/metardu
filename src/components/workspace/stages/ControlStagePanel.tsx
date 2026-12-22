@@ -11,7 +11,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { Crosshair, Plus, AlertTriangle, MapPin, RefreshCw, ExternalLink } from 'lucide-react'
 import Link from 'next/link'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface ControlPoint {
   id: string
@@ -42,6 +42,7 @@ function isControlPoint(value: unknown): value is ControlPoint {
 }
 
 export default function ControlStagePanel({ projectId, epsg }: Props) {
+  const tr = useTr()
   const [points, setPoints] = useState<ControlPoint[]>([])
   const [loading, setLoading] = useState(true)
   const [showAddModal, setShowAddModal] = useState(false)

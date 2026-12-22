@@ -6,7 +6,7 @@ import {
   getCPDRequirements,
   type CPDRequirement,
 } from '@/lib/marketplace/cpdCertificates'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 /**
  * /cpd — Continuing Professional Development tracking.
@@ -62,6 +62,7 @@ function prettifyActivity(activity: string): string {
 }
 
 export default function CPDPage() {
+  const tr = useTr()
   const currentYear = new Date().getFullYear()
   const [year, setYear] = useState(currentYear)
   const [loading, setLoading] = useState(true)

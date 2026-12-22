@@ -13,7 +13,7 @@ import {
 import { createClient, type BrowserSession } from '@/lib/api-client/client';
 import { z } from 'zod';
 import { apiPost, ApiError } from '@/lib/api/client';
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 // ─── API response schemas (Zod) ────────────────────────────────────────────
 const formC22JsonResponseSchema = z.object({
@@ -59,6 +59,7 @@ interface Props {
 // ---------------------------------------------------------------------------
 
 export default function FormC22Generator({ projectId }: Props) {
+  const tr = useTr()
   // Editable form state
   const [project, setProject] = useState<ProjectData | null>(null);
   const [lrNumber, setLrNumber] = useState('');

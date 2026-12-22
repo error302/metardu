@@ -25,7 +25,7 @@ import {
   LucideIcon,
 } from 'lucide-react'
 import { FieldBookMobile } from '@/components/fieldbook/FieldBookMobile'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 type Tab = 'points' | 'traverse' | 'leveling' | 'radiation' | 'offline' | 'map'
 type SyncStatus = 'idle' | 'saving' | 'saved' | 'failed'
@@ -57,6 +57,7 @@ export default function FieldPointWorkspace() {
 }
 
 function FieldAccountWorkspace({ user }: { user: { id: string } }) {
+  const tr = useTr()
   const router = useRouter()
   const { t } = useLanguage()
   const [msg, setMsg] = useState<string | null>(null)

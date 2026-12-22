@@ -10,7 +10,8 @@ import { logger } from '@/lib/logger'
 import { safeRedirectPath } from '@/lib/auth/safeRedirect'
 import { authFetch, signInErrorMessage } from '@/lib/auth/client'
 import { Capacitor } from '@capacitor/core'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
+import { LoadingState } from '@/components/shared/LoadingState'
 
 type View = 'login' | 'forgot' | 'sent'
 
@@ -39,6 +40,7 @@ function MicrosoftIcon({ className }: { className?: string }) {
 }
 
 function LoginForm() {
+  const tr = useTr()
   const searchParams = useSearchParams()
 
   const [view, setView] = useState<View>(() => searchParams.get('recovery') === '1' ? 'forgot' : 'login')
@@ -258,7 +260,7 @@ function LoginForm() {
                     </p>
                   </div>
 
-                  {searchParams.get('reset') === 'success' && <p role="status" className="mb-5 text-sm text-emerald-200">Your password has been updated. Sign in with your new password.</p>}
+                  {searchParams.get('reset') === 'success' && <p role="status" className="mb-5 text-sm text-emerald-200">{tr('login.passwordUpdated')}</p>}
                   {/* ── OAuth Buttons (shown first for prominence) ── */}
                   {(availableOAuthProviders.google || availableOAuthProviders['azure-ad']) && (
                     <div className="space-y-3">
@@ -274,7 +276,7 @@ function LoginForm() {
                           ) : (
                             <GoogleIcon className="w-5 h-5 shrink-0" />
                           )}
-                          {oauthLoading === 'google' ? 'Connecting...' : tr('ui.continueWithGoogle')}
+                          {oauthLoading === 'google' ? tr('login.connecting') : tr('ui.continueWithGoogle')}
                         </button>
                       )}
 
@@ -290,7 +292,7 @@ function LoginForm() {
                           ) : (
                             <MicrosoftIcon className="w-5 h-5 shrink-0" />
                           )}
-                          {oauthLoading === 'azure-ad' ? 'Connecting...' : 'Continue with Microsoft'}
+                          {oauthLoading === 'azure-ad' ? tr('login.connecting') : tr('login.continueWithMicrosoft')}
                         </button>
                       )}
                     </div>
@@ -318,7 +320,7 @@ function LoginForm() {
 
                     <div>
                       <label htmlFor="login-email" className="block text-xs font-medium uppercase tracking-wider text-white/80 mb-2">
-                        Email
+                        {tr('login.email')}
                       </label>
                       <input
                         id="login-email"
@@ -342,7 +344,7 @@ function LoginForm() {
 
                     <div>
                       <label htmlFor="login-password" className="block text-xs font-medium uppercase tracking-wider text-white/80 mb-2">
-                        Password
+                        {tr('login.password')}
                       </label>
                       <div className="relative">
                         <input
@@ -364,7 +366,7 @@ function LoginForm() {
                           type="button"
                           onClick={() => setShowPassword(!showPassword)}
                           className="absolute right-1 top-1/2 -translate-y-1/2 grid min-h-11 min-w-11 place-items-center rounded-lg text-white/70 hover:text-white transition-colors"
-                          aria-label={showPassword ? 'Hide password' : 'Show password'}
+                          aria-label={showPassword ? tr('login.hidePassword') : tr('login.showPassword')}
                         >
                           {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                         </button>
@@ -406,28 +408,28 @@ function LoginForm() {
                       {loading && (
                         <span className="w-4 h-4 border-2 border-black/40 border-t-black rounded-full animate-spin" />
                       )}
-                      {loading ? 'Signing in...' : tr('nav.login')}
+                      {loading ? tr('login.signingIn') : tr('nav.login')}
                     </button>
                   </form>
 
                   {availableOAuthProviders.google && (
                     <p className="mt-5 text-center text-xs leading-relaxed text-white/60">
-                      Created your account with Google? It has no password yet — continue with Google above, or use Forgot password to set an email password you can also use inside the app.
+                      {tr('login.accountCreationNote')}
                     </p>
                   )}
                   {isNativeApp && (
                     <p role="note" className="mt-2 text-center text-xs leading-relaxed text-white/60">
-                      Google sign-in cannot finish inside the app, so email and password is the sign-in method here.
+                      {tr('login.nativeNote')}
                     </p>
                   )}
 
                   <p className="text-center mt-6 text-white/60 text-sm">
-                    Don&apos;t have an account?{' '}
+                    {tr('login.noAccount')}{' '}
                     <a
                       href={`/register?next=${encodeURIComponent(getRedirectTo())}`}
                       className="text-[#E7A77D] hover:text-[#F3C6A8] hover:underline font-medium transition-colors"
                     >
-                      Create one
+                      {tr('login.createOne')}
                     </a>
                   </p>
                 </>
@@ -437,10 +439,10 @@ function LoginForm() {
                 <>
                   <div className="mb-8">
                     <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-white">
-                      Reset your password
+                      {tr('login.resetTitle')}
                     </h1>
                     <p className="text-sm text-white/60 mt-1.5">
-                      Enter your email and we&apos;ll send you a reset link.
+                      {tr('login.resetSubtitle')}
                     </p>
                   </div>
 
@@ -448,7 +450,7 @@ function LoginForm() {
                     {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
                     <div>
                       <label htmlFor="forgot-email" className="block text-xs font-medium uppercase tracking-wider text-white/80 mb-2">
-                        Email
+                        {tr('login.email')}
                       </label>
                       <input
                         id="forgot-email"
@@ -478,7 +480,7 @@ function LoginForm() {
                       {loading && (
                         <span className="w-4 h-4 border-2 border-black/40 border-t-black rounded-full animate-spin" />
                       )}
-                      {loading ? 'Sending...' : 'Send Reset Link'}
+                      {loading ? tr('login.sending') : tr('login.sendResetLink')}
                     </button>
                   </form>
 
@@ -491,7 +493,7 @@ function LoginForm() {
                     }}
                     className="flex items-center gap-2 text-sm text-[#E7A77D] hover:text-[#F3C6A8] hover:underline mt-6 transition-colors"
                   >
-                    <ArrowLeft className="w-4 h-4" /> Back to sign in
+                    <ArrowLeft className="w-4 h-4" /> {tr('login.backToSignIn')}
                   </button>
                 </>
               )}
@@ -503,8 +505,8 @@ function LoginForm() {
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
                     </svg>
                   </div>
-                  <h1 className="text-3xl font-semibold tracking-tight text-white mb-2">Check your email</h1>
-                  <p className="text-white/60 mb-1">If an account matches this address, you will receive a reset link. Check your inbox and spam folder:</p>
+                  <h1 className="text-3xl font-semibold tracking-tight text-white mb-2">{tr('login.checkYourEmail')}</h1>
+                  <p className="text-white/60 mb-1">{tr('login.checkEmailBody')}</p>
                   <p className="text-white font-medium mb-6">{email}</p>
 
                   <button
@@ -516,7 +518,7 @@ function LoginForm() {
                     }}
                     className="flex items-center gap-2 text-sm text-[#E7A77D] hover:text-[#F3C6A8] hover:underline mx-auto transition-colors"
                   >
-                    <ArrowLeft className="w-4 h-4" /> Back to sign in
+                    <ArrowLeft className="w-4 h-4" /> {tr('login.backToSignIn')}
                   </button>
                 </div>
               )}
@@ -530,8 +532,8 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[var(--bg-primary)] flex items-center justify-center auth-page">
-          <MetarduLogo size={56} showWordmark={false} />
+        <div className="min-h-screen auth-page">
+          <LoadingState />
         </div>
       }
     >

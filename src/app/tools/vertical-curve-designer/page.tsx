@@ -51,7 +51,7 @@ import {
   type VerticalAlignmentResult,
   type AlignmentCurve,
 } from '@/lib/survey/curves/verticalCurveDesigner';
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 // ─── Defaults ────────────────────────────────────────────────────────────────
 
@@ -65,6 +65,7 @@ const DEFAULT_VIPS: VIPInput[] = [
 // ─── Page ────────────────────────────────────────────────────────────────────
 
 export default function VerticalCurveDesignerPage() {
+  const tr = useTr()
   const [vips, setVips] = useState<VIPInput[]>(DEFAULT_VIPS);
   const [designSpeed, setDesignSpeed] = useState(80);
   const [showStations, setShowStations] = useState(true);
@@ -440,6 +441,7 @@ export default function VerticalCurveDesignerPage() {
 // ─── ProfileDiagram ──────────────────────────────────────────────────────────
 
 function ProfileDiagram({ alignment }: { alignment: VerticalAlignmentResult }) {
+  const tr = useTr()
   const WIDTH = 1000;
   const HEIGHT = 320;
   const PAD_L = 60;
@@ -695,6 +697,7 @@ function ComplianceTable({
   curves: AlignmentCurve[];
   vips: VIPInput[];
 }) {
+  const tr = useTr()
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-xs">
@@ -793,6 +796,7 @@ function StationTable({
 }: {
   stations: ReturnType<typeof stationAlignment>;
 }) {
+  const tr = useTr()
   if (stations.length === 0) {
     return (
       <p className="text-xs text-[var(--text-muted)] py-4">

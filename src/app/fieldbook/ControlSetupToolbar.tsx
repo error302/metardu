@@ -1,7 +1,7 @@
 'use client';
 
 import type { ControlSetup, ControlStation } from './types';
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface ControlSetupToolbarProps {
   controlSetups: ControlSetup[];
@@ -18,6 +18,7 @@ export default function ControlSetupToolbar({
   setActiveControlSetupId,
   controlStation,
 }: ControlSetupToolbarProps) {
+  const tr = useTr()
   return (
     <div className="card p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">

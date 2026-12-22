@@ -27,7 +27,7 @@ import type { BookQualitySummary } from '@/lib/fieldbook/qualitySummary'
 import type { ControlRow, ControlSetup } from '@/app/fieldbook/types'
 import { SwipeableRow } from './FieldbookSwipeWrapper'
 import { logger } from '@/lib/logger'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 export type Row = { id: string; rejected?: boolean; rejectedReason?: string; [key: string]: string | boolean | undefined }
 
@@ -262,6 +262,7 @@ export function MobileFieldbookShell({
   controlStation,
   setControlStation,
 }: MobileFieldbookShellProps) {
+  const tr = useTr()
   const [showForm, setShowForm] = useState(false)
   const [editingRow, setEditingRow] = useState<Row | undefined>(undefined)
   const [methodChooserOpen, setMethodChooserOpen] = useState(false)

@@ -8,7 +8,7 @@ import { switchBasemapById } from '@/lib/surveyMapEngine/ol/layers';
 import { exportMapPDF } from '@/lib/surveyMapEngine/io/exportSurface';
 import { SurveyMapEngineProvider } from '@/lib/surveyMapEngine/react/SurveyMapEngineContext';
 import { useSurveyMapEngine } from '@/lib/surveyMapEngine/react/useSurveyMapEngine';
-import { tr } from '@/lib/i18n/runtime'
+import { TranslatedText } from '@/components/shared/TranslatedText'
 
 /** Stable DOM id so the engine export surface can capture this map canvas. */
 const WORKSPACE_MAP_CONTAINER_ID = 'metardu-workspace-map';
@@ -75,7 +75,7 @@ class MapEB extends Component<{ children: React.ReactNode }, { err: Error | null
               <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
           </div>
-          <p className="text-sm text-red-400 mb-1">{tr('ui.mapFailedToLoad')}</p>
+          <p className="text-sm text-red-400 mb-1"><TranslatedText messageKey="ui.mapFailedToLoad" /></p>
           <p className="text-[11px] text-gray-500">{(this.state.err as Error)?.message}</p>
           <button onClick={() => this.setState({ err: null })}
             className="mt-3 px-4 py-1.5 text-xs bg-[#D17B47] hover:bg-[#D17B47]/80 text-white rounded transition-colors">

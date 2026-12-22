@@ -1,12 +1,15 @@
+'use client'
+
 import Link from 'next/link'
 import { PLAN_CATALOG } from '@/lib/subscription/catalog'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 /* ────────────────────────────────────────────────────────────── */
 /*  Data                                                          */
 /* ────────────────────────────────────────────────────────────── */
 
-const PRICING = [
+function buildPricing(tr: (key: string) => string) {
+  return [
   {
     tier: 'Free',
     description: 'For students & occasional use',
@@ -34,7 +37,8 @@ const PRICING = [
     href: '/checkout?plan=team',
     highlighted: false,
   },
-]
+  ]
+}
 
 function requirePlan(planId: string) {
   const plan = PLAN_CATALOG.find(candidate => candidate.id === planId)
@@ -54,6 +58,8 @@ function MPesaBadge() {
 }
 
 export function PricingSection() {
+  const tr = useTr()
+  const PRICING = buildPricing(tr)
 
   return (
     <section aria-labelledby="pricing-heading" className="py-32 md:py-40 bg-[var(--bg-secondary)] border-t border-[var(--border-color)]">

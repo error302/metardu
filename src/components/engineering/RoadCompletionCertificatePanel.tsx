@@ -7,7 +7,7 @@ import type { RoadCompletionData, DefectItem } from '@/lib/generators/roadComple
 // XSS guard (2026-08-03): certificate fields are user-entered and interpolated
 // into the print-window HTML — escape before document.write().
 import { escapeXml } from '@/lib/xml/escape'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface RoadCompletionCertificatePanelProps {
   projectId?: string
@@ -28,6 +28,7 @@ const CERTIFICATION_FIELD_BY_KEY: Record<(typeof CERTIFICATION_ITEMS)[number]['k
 export default function RoadCompletionCertificatePanel({
   roadClass = '', surveyorName = '', surveyorRegistration = '', surveyorFirm = '',
 }: RoadCompletionCertificatePanelProps) {
+  const tr = useTr()
   const [data, setData] = useState<RoadCompletionData>({
     projectName: '', roadName: '', roadClass, roadNumber: '',
     chainageStart: Number.NaN, chainageEnd: Number.NaN, totalLength: Number.NaN,
@@ -468,6 +469,7 @@ export default function RoadCompletionCertificatePanel({
 // ─── CERTIFICATE PREVIEW ──────────────────────────────────────────────────────
 
 function CertificatePreview({ certificate }: { certificate: ReturnType<typeof generateCertificate> }) {
+  const tr = useTr()
   return (
     <div className="space-y-4 text-sm">
       {/* Header */}

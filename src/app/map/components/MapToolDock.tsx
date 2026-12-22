@@ -366,6 +366,9 @@ export const CaptureContent = memo(function CaptureContent({
       )}
 
       <SectionLabel>Annotations</SectionLabel>
+      <Link href="/tools/survey-markup" className="flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border-color)] px-3 text-sm text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]">
+        <MapPinned className="h-4 w-4 shrink-0" /> Survey issue markup
+      </Link>
       <ActionBtn
         label={ctx.showAnnotations ? 'Annotations On' : 'Bearing Annotations'}
         icon={<Eye className="w-4 h-4" />}

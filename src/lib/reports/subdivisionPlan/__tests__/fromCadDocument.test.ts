@@ -7,6 +7,7 @@ const fixtureCrs21037 = 'EPSG:21037'
 
 function square(): CADDocument {
   return {
+    layers: [],
     beacons: [
       { id: 'a', label: 'A', x: 100, y: 100, easting: 500_000, northing: 9_800_000 },
       { id: 'b', label: 'B', x: 200, y: 100, easting: 500_020, northing: 9_800_000 },

@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 import Link from 'next/link';
 import { logger } from '@/lib/logger'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 export default function MapErrorPage({
   error,
@@ -12,6 +12,7 @@ export default function MapErrorPage({
   error: Error & { digest?: string }
   reset: () => void
 }) {
+  const tr = useTr()
   useEffect(() => {
     logger.error('[Map Error]', { error: error })
     import('@sentry/nextjs').then(({ captureException }) => captureException(error)).catch(() => {})

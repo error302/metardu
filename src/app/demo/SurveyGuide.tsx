@@ -6,7 +6,7 @@ import { ArrowDownToLine, ArrowLeft, ArrowRight, Check, FileText, RotateCcw } fr
 import type { NamedPoint2D } from '@/lib/engine/types'
 import { CLOSING_SHOT, CONTROL, CRS, MIN_PRECISION, metres, ratio, sampleObservations, sampleTraverse } from './survey'
 import styles from './survey.module.css'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 const steps = [
   { label: 'Set up', title: 'Establish survey control', detail: 'Start with the known station, confirm the coordinate system, and plan to close the traverse back on the same mark.' },
@@ -29,6 +29,7 @@ const files = [
 ] as const
 
 function Plan({ points, adjusted, selected }: { points: NamedPoint2D[]; adjusted: boolean; selected?: number }) {
+  const tr = useTr()
   const xy = ({ easting, northing }: NamedPoint2D) => [
     107 + (easting - CONTROL.easting) * 1.04,
     108 - (northing - CONTROL.northing) * 1.04,
@@ -80,6 +81,7 @@ function Evidence({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export default function SurveyGuide() {
+  const tr = useTr()
   const [step, setStep] = useState(0)
   const [furthest, setFurthest] = useState(0)
   const [selected, setSelected] = useState(0)

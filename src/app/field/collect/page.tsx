@@ -23,7 +23,7 @@ import { FieldDataCollector } from '@/components/field/FieldDataCollector'
 import { ProjectPicker } from '@/components/field/ProjectPicker'
 import MobileObservationEntry from '@/components/fieldbook/MobileObservationEntry'
 import { collectionSurveyType, type CollectionSurveyType } from '@/lib/field/projectContext'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 /**
  * Leveling and traverse reading entry (formerly the separate /mobile/field
@@ -37,6 +37,7 @@ const workflowFromQuery = (value: string | null): CollectWorkflow | null => {
 }
 
 export default function FieldCollectPage() {
+  const tr = useTr()
   const [routeContext, setRouteContext] = useState<{
     ready: boolean
     projectId: string | null

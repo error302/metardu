@@ -65,3 +65,9 @@ reference frame, epoch, method and tolerances.
 
 No field dataset has been run against the first milestone in this cycle. Until section C is
 completed, the workspace carries only synthetic numeric and geometry evidence.
+
+## D. Independent coordinate oracle and offline transport benchmark (2026-12-22)
+
+`src/lib/geo/__tests__/transformIntegrity.test.ts` compares six synthetic WGS 84 positions against pyproj's installed PROJ 9.5.1 EPSG database, including zones 37N/37S, 31N, 56S and Arc 1960 / UTM 36S and 37S. A 0.02 m numeric agreement threshold applies to like-for-like operations; the Arc 1960 case explicitly selects inverse EPSG:1122 (35 m published operation accuracy). This demonstrates numerical compatibility rather than measurement or legal accuracy. PROJ 9.9.1 and PROJ-data 1.26 were released 15 December 2026 (https://proj.org/en/stable/download.html); that version and verified physical control are still required for the requested upgrade evaluation. No production dependency version was changed.
+
+`offlineResilience.test.ts` records 1,000 source observations in simulated IndexedDB, reopens the storage, simulates a previously committed delivery with an expired claim, runs bounded sync passes and checks every original measurement/accuracy field, receipt count and empty queue. The transport backend is simulated; a real isolated backend and physical device must repeat the benchmark before field acceptance.

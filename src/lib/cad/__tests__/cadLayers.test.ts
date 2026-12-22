@@ -131,7 +131,7 @@ describe('cadLayers', () => {
       const next = addLayer(doc, 'NEW LAYER')
       expect(next).not.toBeNull()
       expect(next!.layers).toHaveLength(doc.layers.length + 1)
-      expect(next!.layers.some(l => l.name === 'NEW LAYER')).toBe(true)
+      expect(next!.layers.some((l: CADLayer) => l.name === 'NEW LAYER')).toBe(true)
     })
 
     it('rejects blank names', () => {

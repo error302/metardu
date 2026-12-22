@@ -10,9 +10,10 @@ import {
   SignedDocument,
   QRVerificationResult
 } from '@/lib/integrations/digitalSignature'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 export default function DigitalSignaturePage() {
+  const tr = useTr()
   const [validationMsg, setValidationMsg] = useState<string|null>(null)
   const [activeTab, setActiveTab] = useState<'sign' | 'verify'>('sign')
   const [signForm, setSignForm] = useState({

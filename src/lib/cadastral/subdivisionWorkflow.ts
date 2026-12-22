@@ -31,6 +31,17 @@ import {
 import { parcelExchange } from '@/lib/export/parcelExchange'
 import { toCSV } from '@/lib/export/helpers'
 import {
+  buildAnnotationRegisterCsv,
+  buildDeliverableAnnotations,
+  composePlanSetPdf,
+  exportProfessionalDxf,
+  exportProfessionalGeoJson,
+  normalizeCompanyTemplate,
+  type CompanyTemplate,
+  type CompanyTemplateInput,
+  type DeliverableAnnotations,
+} from './professionalDeliverables'
+import {
   analyzeAccessConnectivity,
   type AccessConnectivityResult,
   type AccessRegion,
@@ -252,21 +263,36 @@ export interface QaQcReport {
 export interface SubdivisionDeliverables {
   filenames: {
     planPdf: string
+    planSetPdf: string
     boundaryScheduleCsv: string
     lotRegisterCsv: string
     dxf: string
     landXml: string
+    geojson: string
+    annotationsCsv: string
     qaQcReportJson: string
     manifestJson: string
   }
   planPdf: Uint8Array
+  /** Composed vector A3 plan set: plan sheet, schedules, annotation register and QA/QC record. */
+  planSetPdf: Uint8Array
   boundaryScheduleCsv: string
   lotRegisterCsv: string
   dxf: string
   landXml: string
+  geojson: string
+  annotationsCsv: string
   qaQcReportJson: string
   manifestJson: string
+  companyTemplate: CompanyTemplate
+  deliverableAnnotations: DeliverableAnnotations
 }
+
+export interface ExportSubdivisionOptions {
+  /** Presentation template for the plan set, DXF title block and manifest. */
+  companyTemplate?: CompanyTemplateInput
+}
+
 
 function cleanText(value: string, label: string): string {
   if (typeof value !== 'string' || value.trim().length === 0) {
@@ -960,15 +986,21 @@ export function runCadastralSubdivisionWorkflow(
  */
 export async function exportSubdivisionDeliverables(
   result: CadastralSubdivisionResult,
+  options: ExportSubdivisionOptions = {},
 ): Promise<SubdivisionDeliverables> {
   const job = `${result.template.sheetJobPrefix} ${result.project.jobNumber}`
   const grid = result.crs.code
   const revision = result.project.revision
+  const companyTemplate = normalizeCompanyTemplate(options.companyTemplate)
+  const deliverableAnnotations = buildDeliverableAnnotations(result)
 
   const pdf = await parcelPdf(result.plan, job, grid, revision)
-  const pdfBytes = new Uint8Array(pdf.output('arraybuffer'))
-  const dxf = parcelExchange(result.plan, job, grid, revision, 'DXF')
+  const planPdfBytes = new Uint8Array(pdf.output('arraybuffer'))
+  const planSetPdf = await composePlanSetPdf(result, companyTemplate, deliverableAnnotations)
+  const dxf = exportProfessionalDxf(result, companyTemplate)
   const landXml = parcelExchange(result.plan, job, grid, revision, 'LandXML')
+  const geojson = exportProfessionalGeoJson(result, companyTemplate)
+  const annotationsCsv = buildAnnotationRegisterCsv(deliverableAnnotations)
   const boundaryScheduleCsv = toCSV(result.boundarySchedule.headers, result.boundarySchedule.rows)
   const lotRegisterCsv = toCSV(result.lotRegisterSchedule.headers, result.lotRegisterSchedule.rows)
   const qaQcReportJson = JSON.stringify(result.qa, null, 2)
@@ -976,10 +1008,13 @@ export async function exportSubdivisionDeliverables(
   const base = fileSlug(result.project.jobNumber, result.project.revision)
   const filenames = {
     planPdf: `${base}-plan-draft.pdf`,
+    planSetPdf: `${base}-plan-set-draft.pdf`,
     boundaryScheduleCsv: `${base}-boundary-schedule.csv`,
     lotRegisterCsv: `${base}-lot-register.csv`,
     dxf: `${base}-boundary-draft.dxf`,
     landXml: `${base}-boundary-draft.xml`,
+    geojson: `${base}-parcels-draft.geojson`,
+    annotationsCsv: `${base}-annotations.csv`,
     qaQcReportJson: `${base}-qa-qc.json`,
     manifestJson: `${base}-manifest.json`,
   }
@@ -997,21 +1032,42 @@ export async function exportSubdivisionDeliverables(
       units: result.crs.units,
     },
     templateId: result.template.id,
+    companyTemplate: {
+      id: companyTemplate.id,
+      name: companyTemplate.name,
+      companyName: companyTemplate.companyName,
+      accentColor: companyTemplate.accentColor,
+      includeSchedules: companyTemplate.includeSchedules,
+      includeAnnotations: companyTemplate.includeAnnotations,
+      includeAuditTrail: companyTemplate.includeAuditTrail,
+    },
+    annotations: {
+      automatic: deliverableAnnotations.automatic.length,
+      manual: deliverableAnnotations.manual.length,
+      total: deliverableAnnotations.all.length,
+      registerFile: filenames.annotationsCsv,
+    },
     files: Object.entries(filenames).map(([key, name]) => {
       const byteLength =
         key === 'manifestJson'
           ? undefined
           : key === 'planPdf'
-            ? pdfBytes.byteLength
-            : key === 'boundaryScheduleCsv'
-              ? encoder.encode(boundaryScheduleCsv).byteLength
-              : key === 'lotRegisterCsv'
-                ? encoder.encode(lotRegisterCsv).byteLength
-                : key === 'dxf'
-                  ? encoder.encode(dxf).byteLength
-                  : key === 'landXml'
-                    ? encoder.encode(landXml).byteLength
-                    : encoder.encode(qaQcReportJson).byteLength
+            ? planPdfBytes.byteLength
+            : key === 'planSetPdf'
+              ? planSetPdf.byteLength
+              : key === 'boundaryScheduleCsv'
+                ? encoder.encode(boundaryScheduleCsv).byteLength
+                : key === 'lotRegisterCsv'
+                  ? encoder.encode(lotRegisterCsv).byteLength
+                  : key === 'dxf'
+                    ? encoder.encode(dxf).byteLength
+                    : key === 'landXml'
+                      ? encoder.encode(landXml).byteLength
+                      : key === 'geojson'
+                        ? encoder.encode(geojson).byteLength
+                        : key === 'annotationsCsv'
+                          ? encoder.encode(annotationsCsv).byteLength
+                          : encoder.encode(qaQcReportJson).byteLength
       return {
         key,
         filename: name,
@@ -1026,13 +1082,18 @@ export async function exportSubdivisionDeliverables(
 
   return {
     filenames,
-    planPdf: pdfBytes,
+    planPdf: planPdfBytes,
+    planSetPdf,
     boundaryScheduleCsv,
     lotRegisterCsv,
     dxf,
     landXml,
+    geojson,
+    annotationsCsv,
     qaQcReportJson,
     manifestJson: JSON.stringify(manifest, null, 2),
+    companyTemplate,
+    deliverableAnnotations,
   }
 }
 

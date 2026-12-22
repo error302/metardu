@@ -1,8 +1,9 @@
-import { tr } from '@/lib/i18n/runtime'
-export default function ManualsPage() {
+import { getServerTranslator } from '@/lib/i18n/server'
+export default async function ManualsPage() {
+  const t = await getServerTranslator()
   return (
     <div className="max-w-4xl mx-auto px-4 py-8">
-      <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-8">{tr('ui.surveyingManuals')}</h1>
+      <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-8">{t('ui.surveyingManuals')}</h1>
       
       <div className="space-y-6">
         <section className="space-y-3">

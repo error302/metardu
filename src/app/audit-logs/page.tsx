@@ -19,7 +19,7 @@ import {
   parseAuditFilters,
   type AuditTone,
 } from '@/lib/audit/presentation'
-import { tr } from '@/lib/i18n/runtime'
+import { getServerTranslator } from '@/lib/i18n/server'
 
 interface AuditLogRow {
   id: string
@@ -47,6 +47,7 @@ const TONE_CLASSES: Record<AuditTone, string> = {
 }
 
 export default async function AuditLogsPage({ searchParams }: Props) {
+  const t = await getServerTranslator()
   const params = await searchParams
   const session = await getServerSession(authOptions)
   if (!session?.user?.id) {
@@ -118,7 +119,7 @@ export default async function AuditLogsPage({ searchParams }: Props) {
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
             <Activity className="h-5 w-5 text-[var(--accent)]" aria-hidden="true" />
-{tr('ui.auditTrail')}
+{t('ui.auditTrail')}
           </h1>
           <p className="mt-1 text-sm text-[var(--text-muted)]">
             {isAdmin
@@ -270,7 +271,7 @@ export default async function AuditLogsPage({ searchParams }: Props) {
             })}
           </ol>
 
-          <nav className="mt-4 flex items-center justify-between gap-2" aria-label={tr('ui.auditTrailPages')}>
+          <nav className="mt-4 flex items-center justify-between gap-2" aria-label={t('ui.auditTrailPages')}>
             {filters.page > 1 ? (
               <Link href={auditHref({ ...filters, page: filters.page - 1 })} className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-[var(--border-color)] px-3 text-sm text-[var(--text-secondary)]">
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Newer

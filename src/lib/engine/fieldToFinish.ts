@@ -57,6 +57,8 @@ export interface CodedFieldPoint extends Point2D {
   description?: string
   /** Optional sequence number (for multi-feature disambiguation) */
   sequence?: number
+  /** Explicit geometry from a spatial import, rather than an inferred field string. */
+  sourceShape?: 'point' | 'line' | 'polygon'
 }
 
 export interface GeneratedFeature {
@@ -306,6 +308,7 @@ export function fieldToFinish(
   // Track active start/end feature state
   let activeFeatureCode: string | null = null
   let activeFeaturePoints: CodedFieldPoint[] = []
+  let commandSequence = 0
 
   // Group points by feature code + sequence
   // Key format: 'BLD_1', 'FNC_A', 'BLD_2', etc.
@@ -321,6 +324,12 @@ export function fieldToFinish(
         const potentialCode = startMatch[1]
         const startDef = codeMap.get(potentialCode)
         if (startDef) {
+          if (activeFeatureCode) {
+            unmatchedPoints.push(...activeFeaturePoints)
+            uncertainConnections.push({ type: 'ambiguous', featureCode: activeFeatureCode,
+              pointIds: activeFeaturePoints.map(p => p.name), description: 'Feature started again before its end command.',
+              suggestedAction: 'Check the original field string and its end command.' })
+          }
           activeFeatureCode = potentialCode
           activeFeaturePoints = [point] // The start point is the first vertex
           continue
@@ -331,14 +340,10 @@ export function fieldToFinish(
         if (activeFeatureCode && activeFeaturePoints.length > 0) {
           const definition = codeMap.get(activeFeatureCode)
           if (definition) {
-            const groupKey = `${activeFeatureCode}_startend`
-            let group = groups.get(groupKey)
-            if (!group) {
-              group = { definition, points: [] }
-              groups.set(groupKey, group)
-            }
-            group.points.push(...activeFeaturePoints)
+            groups.set(`command:${++commandSequence}`, { definition, points: [...activeFeaturePoints, point] })
           }
+        } else {
+          unmatchedPoints.push(point)
         }
         activeFeatureCode = null
         activeFeaturePoints = []
@@ -360,7 +365,7 @@ export function fieldToFinish(
     }
 
     // Isolated symbols (no connecting)
-    if (definition.connectMode === 'none') {
+    if (point.sourceShape === 'point' || definition.connectMode === 'none' && !point.sourceShape) {
       isolatedSymbols.push({ point, definition })
       continue
     }
@@ -372,6 +377,13 @@ export function fieldToFinish(
       groups.set(groupKey, group)
     }
     group.points.push(point)
+  }
+
+  if (activeFeatureCode) {
+    unmatchedPoints.push(...activeFeaturePoints)
+    uncertainConnections.push({ type: 'unclosed', featureCode: activeFeatureCode,
+      pointIds: activeFeaturePoints.map(p => p.name), description: 'Feature has no end command.',
+      suggestedAction: 'Confirm the feature end in the source field records.' })
   }
 
   // Generate features from groups
@@ -389,7 +401,8 @@ export function fieldToFinish(
     }
 
     // Determine closure: close if definition says closeable AND we have 3+ points
-    const isClosed = definition.closeable && groupPoints.length >= 3
+    const sourceShape = groupPoints[0]?.sourceShape
+    const isClosed = (sourceShape === 'polygon' || (!sourceShape && definition.closeable)) && groupPoints.length >= 3
 
     // Build coordinate array
     const featurePoints = groupPoints.map((p) => ({
@@ -427,9 +440,9 @@ export function fieldToFinish(
     })
 
     // ── Detect uncertain connections ────────────────────────────
-    for (let i = 0; i < groupPoints.length - 1; i++) {
+    for (let i = 0; i < groupPoints.length - (isClosed ? 0 : 1); i++) {
       const a = groupPoints[i]
-      const b = groupPoints[i + 1]
+      const b = groupPoints[(i + 1) % groupPoints.length]
       const dist = computeDistance(a, b)
       if (dist > maxGapM) {
         uncertainConnections.push({
@@ -457,9 +470,9 @@ export function fieldToFinish(
   // Build preview connections
   const previewConnections: ConnectionPreview[] = []
   for (const feature of features) {
-    for (let i = 0; i < feature.points.length - 1; i++) {
+    for (let i = 0; i < feature.points.length - (feature.isClosed ? 0 : 1); i++) {
       const a = feature.points[i]
-      const b = feature.points[i + 1]
+      const b = feature.points[(i + 1) % feature.points.length]
       const dist = computeDistance(a, b)
       previewConnections.push({
         fromPoint: a.name,

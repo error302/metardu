@@ -33,7 +33,7 @@ import {
   type ConnectionTransport,
 } from '@/stores/instrumentStore';
 import { Capacitor } from '@capacitor/core';
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 // ─── Types ──────────────────────────────────────────────────────
 
@@ -108,6 +108,7 @@ export function GNSSConnectionPanel({
   autoReconnect = true,
   className = '',
 }: GNSSConnectionPanelProps) {
+  const tr = useTr()
   // Zustand store
   const store = useInstrumentStore();
   const isConnected = useInstrumentStore(selectIsConnected);

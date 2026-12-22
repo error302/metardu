@@ -2,9 +2,10 @@
 
 import { InstrumentConnectionPanel } from '@/components/InstrumentConnectionPanel'
 import { selectIsConnected, useInstrumentStore } from '@/stores/instrumentStore'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 export function GNSSRoverConnection() {
+  const tr = useTr()
   const connected = useInstrumentStore(selectIsConnected)
   const latestPoint = useInstrumentStore(state => state.latestPoint)
   const fix = connected && latestPoint?.source === 'nmea' ? latestPoint : null

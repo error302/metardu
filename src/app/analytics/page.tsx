@@ -10,7 +10,7 @@ import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } f
 import { Loader2 } from 'lucide-react'
 import { logger } from '@/lib/logger'
 import WorkflowFunnelCard from '@/components/analytics/WorkflowFunnelCard'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -81,6 +81,7 @@ const typeChartConfig: ChartConfig = {
 // ---------------------------------------------------------------------------
 
 export default function AnalyticsPage() {
+  const tr = useTr()
   const { data: session, status } = useSession()
   const [period, setPeriod] = useState('7d')
   const [data, setData] = useState<AnalyticsData>(emptyData)

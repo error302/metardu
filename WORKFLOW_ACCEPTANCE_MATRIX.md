@@ -61,3 +61,14 @@ Status legend:
 4. Exported files opened in a second application and compared quantitatively.
 5. Production runtime inventory and promotion evidence using the existing stack.
 6. Clear statement of remaining limits from `KNOWN_ISSUES.md`.
+
+## 2026-12-22 integrated workflow checkpoint
+
+| Workflow | Evidence | Gate |
+| --- | --- | --- |
+| Field-to-finish draft | File/library UI, strict mapping, geometric conversion, generated preview and DXF unit/component tests; public English/Arabic UI inspected | Partial: persistent job, actual export round trip and field validation pending |
+| Professional deliverables | Vector PDF and layered DXF / projected GeoJSON source tests | Partial: actual printed-scale and second-application checks pending |
+| Assistant | Typed tool, ownership/approval, deterministic calculation and route/component tests | Partial: authenticated database and policy acceptance pending |
+| Survey markup | Separate OpenLayers reference and issue sources, storage/export validation unit test | Prototype: authenticated UI and project sharing/persistence pending |
+| Offline collection | 1,000 local simulated observations, expired delivery claim, replay and raw metadata verified | Synthetic only: real backend/device retry benchmark pending |
+| CRS | Six independent numeric PROJ 9.5.1 cases, explicit operation warnings | Partial: requested PROJ 9.9.1 and observed-control checks pending |

@@ -96,3 +96,21 @@ Before any "production ready" or "intelligent workspace complete" statement:
 - browser/mobile verification and performance (Lighthouse/Core Web Vitals) results are recorded;
 - known issues are either closed or explicitly accepted;
 - no fabricated value, unverified field accuracy or regulatory claim is present in UI or docs.
+
+## Checkpoint against the requested eight-phase product roadmap — 2026-12-22
+
+| Phase | State | Next acceptance gate |
+| --- | --- | --- |
+| 0 Audit/stabilization | Partial | Full locale coverage, live runtime/backup/restore evidence and all-route QA |
+| 1 CAD foundation | Source implementation | Authenticated desktop/mobile CAD regression and calibrated drawing round trip |
+| 2 Cadastral intelligence | Partial | Persistent project-wide issue review, large real subdivision workflow |
+| 3 Field-to-finish | Draft tool implemented | Project-bound import provenance, more CRS/format and coding conventions, authoritative review |
+| 4 Professional deliverables | Draft source implementation | External CAD/GIS round trip, printed-scale verification, project template versioning |
+| 5 Intelligent assistant | Bounded source implementation | Authenticated API/database acceptance, durable audit/plan revision and provider policy checks |
+| 6 Topographic/engineering | Existing engines and workspaces; outstanding integrated acceptance | Verified observation-to-terrain and design-to-as-built jobs |
+| 7 Internationalization/equipment | Partial | Additional datum/grid and jurisdiction acceptance, field equipment and full locale tests |
+| 8 Commercial readiness | Pending | Production promotion gates, field pilot, independent accuracy and end-to-end performance evidence |
+
+Prioritize a complete persisted cadastral job and authenticated field synchronization next, then the topographic and engineering job paths. The weekly markup prototype deliberately retains its own local records until appropriate project authorization and persistence can be tested.
+
+Phase 6 source recheck: 11 targeted suites (113 tests, including the repeated weekly import/offline cases) passed against existing vertical profile, terrain volume, contour, road terrain/section, vertical alignment, as-built and topographic persistence modules. A complete authenticated job-to-deliverable browser/field acceptance run remains open.

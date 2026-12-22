@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   exportSubdivisionDeliverables,
   importBoundaryCsv,
@@ -13,12 +13,19 @@ import {
   type SubdivisionDeliverables,
   type SubdivisionTemplateId,
 } from '@/lib/cadastral/subdivisionWorkflow'
+import {
+  DEFAULT_COMPANY_TEMPLATE,
+  buildDeliverableAnnotations,
+  normalizeCompanyTemplate,
+  type CompanyTemplate,
+} from '@/lib/cadastral/professionalDeliverables'
 import type {
   IssueReviewDecision,
 } from '@/lib/cadastral/reconciliation/issueReview'
 import type { ParcelSourceRecord, Ring } from '@/lib/cadastral/reconciliation/types'
 
 const DEFAULT_DEMO_CRS = 'EPSG:21037'
+const COMPANY_TEMPLATE_STORAGE_KEY = 'metardu_company_deliverable_template'
 
 const DEFAULT_BOUNDARY_CSV = [
   'name,easting,northing',
@@ -203,10 +210,13 @@ const DELIVERABLE_ACTIONS: Array<{
   label: string
 }> = [
   { key: 'planPdf', label: 'Plan PDF (A3 draft)' },
+  { key: 'planSetPdf', label: 'Plan set PDF (vector)' },
   { key: 'boundaryScheduleCsv', label: 'Boundary schedule CSV' },
   { key: 'lotRegisterCsv', label: 'Lot register CSV' },
   { key: 'dxf', label: 'DXF boundary draft' },
   { key: 'landXml', label: 'LandXML boundary draft' },
+  { key: 'geojson', label: 'GeoJSON parcels (projected)' },
+  { key: 'annotationsCsv', label: 'Annotations CSV' },
   { key: 'qaQcReportJson', label: 'QA/QC report JSON' },
   { key: 'manifestJson', label: 'Deliverables manifest JSON' },
 ]
@@ -295,6 +305,10 @@ export function SubdivisionReviewDemo() {
   const [minFrontage, setMinFrontage] = useState('15')
   const [lotRegisterCsv, setLotRegisterCsv] = useState(DEFAULT_LOT_REGISTER)
   const [template, setTemplate] = useState<SubdivisionTemplateId>('cadastral-review-draft')
+  const [companyTemplate, setCompanyTemplate] = useState<CompanyTemplate>(() => ({
+    ...DEFAULT_COMPANY_TEMPLATE,
+  }))
+  const [companyTemplateLoaded, setCompanyTemplateLoaded] = useState(false)
   const [flags, setFlags] = useState<DefectFlags>(NO_DEFECTS)
   const [annotations, setAnnotations] = useState<CadastralAnnotation[]>(DEFAULT_ANNOTATIONS)
   const [newAnnotation, setNewAnnotation] = useState<{
@@ -369,6 +383,45 @@ export function SubdivisionReviewDemo() {
 
   const result = computed.result
   const error = computed.error
+  const deliverableAnnotations = useMemo(
+    () => (result ? buildDeliverableAnnotations(result) : null),
+    [result],
+  )
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(COMPANY_TEMPLATE_STORAGE_KEY)
+      if (raw) {
+        const parsed: unknown = JSON.parse(raw)
+        if (parsed && typeof parsed === 'object') {
+          setCompanyTemplate(
+            normalizeCompanyTemplate(parsed as Partial<CompanyTemplate>),
+          )
+        }
+      }
+    } catch {
+      // Ignore unavailable storage or invalid saved presentation settings.
+    }
+    setCompanyTemplateLoaded(true)
+  }, [])
+
+  useEffect(() => {
+    if (!companyTemplateLoaded) return
+    try {
+      window.localStorage.setItem(
+        COMPANY_TEMPLATE_STORAGE_KEY,
+        JSON.stringify(companyTemplate),
+      )
+    } catch {
+      // Storage may be unavailable in private or restricted browser contexts.
+    }
+  }, [companyTemplate, companyTemplateLoaded])
+
+  const updateCompanyTemplate = (patch: Partial<CompanyTemplate>) => {
+    setCompanyTemplate(previous => ({ ...previous, ...patch }))
+    setExportError(null)
+    setExportedFilename(null)
+  }
 
   const clearDecisions = () => {
     if (decisions.length > 0) setDecisions([])
@@ -427,14 +480,20 @@ export function SubdivisionReviewDemo() {
     setExportError(null)
     setExportedFilename(null)
     try {
-      const files = await exportSubdivisionDeliverables(result)
+      const files = await exportSubdivisionDeliverables(result, { companyTemplate })
       const filename = files.filenames[key]
       if (key === 'planPdf') {
         downloadBytes(filename, files.planPdf, 'application/pdf')
+      } else if (key === 'planSetPdf') {
+        downloadBytes(filename, files.planSetPdf, 'application/pdf')
       } else if (key === 'dxf') {
         downloadText(filename, files.dxf, 'application/dxf')
       } else if (key === 'landXml') {
         downloadText(filename, files.landXml, 'application/xml')
+      } else if (key === 'geojson') {
+        downloadText(filename, files.geojson, 'application/geo+json')
+      } else if (key === 'annotationsCsv') {
+        downloadText(filename, files.annotationsCsv, 'text/csv;charset=utf-8')
       } else if (key === 'boundaryScheduleCsv') {
         downloadText(filename, files.boundaryScheduleCsv, 'text/csv;charset=utf-8')
       } else if (key === 'lotRegisterCsv') {
@@ -475,9 +534,10 @@ export function SubdivisionReviewDemo() {
         <p className="text-sm text-[var(--text-secondary)] mt-2 max-w-[72ch] leading-relaxed">
           Runs the local draft workflow end to end: projected-CRS boundary import, equal-area
           construction, identifiers and owner text, planar areas, reconciliation scans, geometric
-          access contact, reviewer decisions, annotations, template, schedules, PDF/DXF/LandXML
-          exports and a QA/QC report. Every value below is computed from synthetic coordinates in
-          this browser; nothing is uploaded or filed.
+          access contact, reviewer decisions, manual and automatic annotations, company template,
+          schedules, plan-set PDF, DXF, LandXML, projected GeoJSON and CSV exports, and a QA/QC
+          report. Every value below is computed from synthetic coordinates in this browser; nothing
+          is uploaded or filed.
         </p>
         <p className="text-xs text-[var(--text-muted)] mt-2 max-w-[72ch] leading-relaxed">
           Limits: a draft for licensed-surveyor review only. Parcel numbers and owner text are
@@ -730,6 +790,137 @@ export function SubdivisionReviewDemo() {
               >
                 Add annotation
               </button>
+            </div>
+            {deliverableAnnotations && (
+              <div className="mt-4 pt-3 border-t border-[var(--border-color)]">
+                <div className="font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--text-muted)] mb-1">
+                  Automatic annotations ({deliverableAnnotations.automatic.length})
+                </div>
+                <ul className="space-y-1">
+                  {deliverableAnnotations.automatic.map(annotation => (
+                    <li key={annotation.id} className="text-[11px] text-[var(--text-secondary)]">
+                      <span className="font-mono text-[var(--text-muted)]">{annotation.category}</span>{' '}
+                      {annotation.drawText}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+
+          <div className={sectionClass}>
+            <div className="flex items-start justify-between gap-3 mb-2">
+              <h3 className="font-display text-lg text-[var(--text-primary)]">
+                5. Company template
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setCompanyTemplate({ ...DEFAULT_COMPANY_TEMPLATE })
+                  setExportError(null)
+                  setExportedFilename(null)
+                }}
+                className="font-mono text-[10px] uppercase tracking-[0.06em] px-2 py-1 border border-[var(--border-color)] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+              >
+                Reset template
+              </button>
+            </div>
+            <p className="text-xs text-[var(--text-muted)] mb-3 leading-relaxed">
+              Saved in this browser only. The template changes presentation of the plan set, DXF
+              title block, GeoJSON metadata and manifest. It never changes computed geometry,
+              areas or draft status.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label htmlFor="company-template-name" className={labelClass}>Template name</label>
+                <input
+                  id="company-template-name"
+                  className={inputClass}
+                  value={companyTemplate.name}
+                  onChange={event => updateCompanyTemplate({ name: event.target.value })}
+                />
+              </div>
+              <div>
+                <label htmlFor="company-name" className={labelClass}>Company name</label>
+                <input
+                  id="company-name"
+                  className={inputClass}
+                  value={companyTemplate.companyName}
+                  onChange={event => updateCompanyTemplate({ companyName: event.target.value })}
+                />
+              </div>
+              <div className="col-span-2">
+                <label htmlFor="company-address" className={labelClass}>Company address</label>
+                <input
+                  id="company-address"
+                  className={inputClass}
+                  value={companyTemplate.companyAddress}
+                  onChange={event => updateCompanyTemplate({ companyAddress: event.target.value })}
+                />
+              </div>
+              <div>
+                <label htmlFor="company-contact" className={labelClass}>Contact</label>
+                <input
+                  id="company-contact"
+                  className={inputClass}
+                  value={companyTemplate.companyContact}
+                  onChange={event => updateCompanyTemplate({ companyContact: event.target.value })}
+                />
+              </div>
+              <div>
+                <label htmlFor="company-surveyor" className={labelClass}>Surveyor</label>
+                <input
+                  id="company-surveyor"
+                  className={inputClass}
+                  value={companyTemplate.surveyorName}
+                  onChange={event => updateCompanyTemplate({ surveyorName: event.target.value })}
+                />
+              </div>
+              <div>
+                <label htmlFor="company-registration" className={labelClass}>Registration no.</label>
+                <input
+                  id="company-registration"
+                  className={inputClass}
+                  value={companyTemplate.registrationNo}
+                  onChange={event => updateCompanyTemplate({ registrationNo: event.target.value })}
+                />
+              </div>
+              <div>
+                <label htmlFor="company-accent" className={labelClass}>Accent colour</label>
+                <input
+                  id="company-accent"
+                  type="color"
+                  className={`${inputClass} h-10 p-1`}
+                  value={companyTemplate.accentColor}
+                  onChange={event => updateCompanyTemplate({ accentColor: event.target.value })}
+                />
+              </div>
+              <div className="col-span-2">
+                <label htmlFor="company-footer" className={labelClass}>Footer note</label>
+                <input
+                  id="company-footer"
+                  className={inputClass}
+                  value={companyTemplate.footerNote}
+                  onChange={event => updateCompanyTemplate({ footerNote: event.target.value })}
+                />
+              </div>
+            </div>
+            <div className="mt-3 space-y-1.5">
+              {([
+                ['includeSchedules', 'Include parcel and boundary schedules in the plan set PDF'],
+                ['includeAnnotations', 'Include the annotation register in the plan set PDF'],
+                ['includeAuditTrail', 'Include QA/QC checks and reviewer decisions in the plan set PDF'],
+              ] as Array<[keyof Pick<CompanyTemplate, 'includeSchedules' | 'includeAnnotations' | 'includeAuditTrail'>, string]>).map(([key, label]) => (
+                <label key={key} className="flex items-start gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={companyTemplate[key]}
+                    onChange={() => updateCompanyTemplate({ [key]: !companyTemplate[key] })}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
             </div>
           </div>
         </div>
@@ -1015,7 +1206,10 @@ export function SubdivisionReviewDemo() {
                 </h3>
                 <p className="text-xs text-[var(--text-muted)] mb-3 leading-relaxed">
                   Files are generated in this browser from the current result and are marked as
-                  drafts. Check them in a second application before any delivery or filing.
+                  drafts. The plan set PDF combines the A3 plan sheet, parcel and boundary
+                  schedules, annotation register and QA/QC review record using the company template
+                  &ldquo;{companyTemplate.name || 'unnamed'}&rdquo;. GeoJSON keeps coordinates in the declared
+                  projected CRS. Check every file in a second application before delivery or filing.
                 </p>
                 <div className="flex flex-wrap gap-2" aria-busy={exporting !== null}>
                   {DELIVERABLE_ACTIONS.map(action => (

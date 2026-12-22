@@ -1,0 +1,172 @@
+'use client'
+
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { decodeMarkup, isMarkupGeometryInBounds, MARKUP_CATEGORIES, markupGeoJSON, type MarkupCategory, type SurveyMarkup } from '@/lib/map/surveyMarkup'
+import { importGeoJSON } from '@/lib/import/geojsonImport'
+import { GEOMETRY_IMPORT_LIMITS } from '@/lib/import/geometryImport'
+import Map from 'ol/Map'
+import View from 'ol/View'
+import GeoJSON from 'ol/format/GeoJSON'
+import VectorLayer from 'ol/layer/Vector'
+import VectorSource from 'ol/source/Vector'
+import Draw from 'ol/interaction/Draw'
+import { fromLonLat } from 'ol/proj'
+import { Circle, Fill, Stroke, Style } from 'ol/style'
+import 'ol/ol.css'
+
+type DrawShape = 'Point' | 'LineString' | 'Polygon'
+const format = new GeoJSON()
+const projection = { dataProjection: 'EPSG:4326', featureProjection: 'EPSG:3857' }
+const controlClass = 'w-full rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 py-2 text-sm text-[var(--text-primary)]'
+
+export default function SurveyMarkupWorkspace({ authorId }: { authorId: string }) {
+  const storageKey = `metardu:survey-markup:v1:${authorId}`
+  const target = useRef<HTMLDivElement>(null)
+  const instance = useRef<Map | null>(null)
+  const drawing = useRef<Draw | null>(null)
+  const currentRaw = useRef<string | null>(null)
+  const [referenceSource] = useState(() => new VectorSource())
+  const [markupSource] = useState(() => new VectorSource())
+  const [rows, setRows] = useState<SurveyMarkup[]>([])
+  const [storageReady, setStorageReady] = useState(false)
+  const [category, setCategory] = useState<MarkupCategory>('Field note')
+  const [description, setDescription] = useState('')
+  const [shape, setShape] = useState<DrawShape>('Point')
+  const [active, setActive] = useState(false)
+  const [filter, setFilter] = useState<MarkupCategory | 'all'>('all')
+  const [status, setStatus] = useState<'all' | 'open' | 'reviewed'>('all')
+  const [message, setMessage] = useState('')
+  const [referenceName, setReferenceName] = useState('')
+  const visible = useMemo(() => rows.filter(row => (filter === 'all' || row.category === filter) && (status === 'all' || row.status === status)), [rows, filter, status])
+
+  useEffect(() => {
+    try {
+      currentRaw.current = localStorage.getItem(storageKey)
+      setRows(decodeMarkup(currentRaw.current, authorId))
+      setStorageReady(true)
+    } catch { setMessage('Saved markups could not be read. The original device record has been retained.') }
+  }, [storageKey, authorId])
+
+  useEffect(() => {
+    if (!target.current) return
+    const map = new Map({ target: target.current, layers: [
+      new VectorLayer({ source: referenceSource, style: new Style({ stroke: new Stroke({ color: '#94a3b8', width: 2 }), fill: new Fill({ color: '#94a3b822' }), image: new Circle({ radius: 4, fill: new Fill({ color: '#94a3b8' }) }) }) }),
+      new VectorLayer({ source: markupSource, style: new Style({ stroke: new Stroke({ color: '#d97706', width: 3, lineDash: [7, 5] }), fill: new Fill({ color: '#f59e0b33' }), image: new Circle({ radius: 7, fill: new Fill({ color: '#f59e0b' }), stroke: new Stroke({ color: '#fff', width: 2 }) }) }) }),
+    ], view: new View({ center: fromLonLat([37.5, -1]), zoom: 6 }) })
+    instance.current = map
+    return () => { map.setTarget(undefined); instance.current = null }
+  }, [referenceSource, markupSource])
+
+  useEffect(() => {
+    markupSource.clear()
+    markupSource.addFeatures(format.readFeatures(markupGeoJSON(visible), projection))
+    const extent = markupSource.getExtent()
+    if (extent && visible.length && !referenceSource.getFeatures().length) instance.current?.getView().fit(extent, { padding: [30, 30, 30, 30], maxZoom: 19 })
+  }, [visible, markupSource, referenceSource])
+
+  function save(next: SurveyMarkup[]) {
+    if (!storageReady) return false
+    try {
+      if (localStorage.getItem(storageKey) !== currentRaw.current) {
+        setMessage('The collection changed in another tab. Reload before saving your changes.')
+        return false
+      }
+      const encoded = JSON.stringify(markupGeoJSON(next))
+      localStorage.setItem(storageKey, encoded)
+      currentRaw.current = encoded
+      setRows(next)
+      setMessage('Markups saved on this device.')
+      return true
+    } catch {
+      setMessage('The device could not save this markup. Existing records were retained.')
+      return false
+    }
+  }
+
+  function stopDrawing() {
+    if (drawing.current) instance.current?.removeInteraction(drawing.current)
+    drawing.current = null
+    setActive(false)
+  }
+
+  function startDrawing() {
+    if (!instance.current || !storageReady || !description.trim()) return
+    const draw = new Draw({ type: shape, stopClick: true })
+    drawing.current = draw
+    draw.once('drawend', event => {
+      const geometry = event.feature.getGeometry()
+      stopDrawing()
+      if (!geometry) return
+      const report = importGeoJSON(JSON.stringify(format.writeFeatureObject(event.feature, projection)))
+      if (report.errors.length || report.skipped.length || report.features.length !== 1 || !isMarkupGeometryInBounds(report.features[0].geometry)) {
+        setMessage('The drawn geometry could not be saved. Try drawing again.')
+        return
+      }
+      const row: SurveyMarkup = { id: crypto.randomUUID(), geometry: report.features[0].geometry, category,
+        description: description.trim(), status: 'open', authorId, createdAt: new Date().toISOString() }
+      if (save([...rows, row])) setDescription('')
+    })
+    instance.current.addInteraction(draw)
+    setActive(true)
+    setMessage(shape === 'Point' ? 'Tap the map to place your issue.' : 'Tap vertices and double-tap the last vertex to finish your markup.')
+  }
+
+  async function loadReference(file?: File) {
+    if (!file) return
+    if (file.size > GEOMETRY_IMPORT_LIMITS.maxBytes) { setMessage('Choose a reference file below 50 MiB.'); return }
+    try {
+      const report = importGeoJSON(await file.text())
+      if (report.errors.length || report.skipped.length || report.truncated || report.metadata.legacyCrs || !report.features.length || report.features.some(feature => !isMarkupGeometryInBounds(feature.geometry))) {
+        setMessage('Choose a valid RFC 7946 WGS 84 GeoJSON reference. No existing reference was replaced.')
+        return
+      }
+      const features = format.readFeatures({ type: 'FeatureCollection', features: report.features.map(feature => ({ type: 'Feature', geometry: feature.geometry, properties: {} })) }, projection)
+      referenceSource.clear()
+      referenceSource.addFeatures(features)
+      const extent = referenceSource.getExtent()
+      if (extent) instance.current?.getView().fit(extent, { padding: [30, 30, 30, 30], maxZoom: 19 })
+      setReferenceName(file.name)
+      setMessage('Read-only reference loaded. It is not included in markup exports.')
+    } catch { setMessage('The reference file could not be read.') }
+  }
+
+  function exportMarkups() {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(markupGeoJSON(rows), null, 2)], { type: 'application/geo+json' }))
+    const link = document.createElement('a')
+    link.href = url; link.download = 'survey-markups.geojson'; link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+
+  return <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+    <div className="min-w-0 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-color)] p-3 text-sm">
+        <label className="min-w-0">Read-only reference (WGS 84 GeoJSON)<input type="file" className="mt-1 block max-w-full text-xs" accept=".geojson,.json" disabled={active} onChange={event => void loadReference(event.target.files?.[0])} /></label>
+        <span className="max-w-full truncate text-xs text-[var(--text-secondary)]">{referenceName || 'No reference loaded'}</span>
+      </div>
+      <div ref={target} className="h-[min(60dvh,560px)] min-h-64 overflow-hidden rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)]" aria-label="Survey markup map" />
+      <p role="status" className="min-h-6 text-sm text-[var(--text-secondary)]">{message}</p>
+      <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]"><span>● Orange — review markups</span><span>● Grey — read-only reference</span></div>
+    </div>
+    <aside className="min-w-0 space-y-4">
+      <section className="space-y-3 rounded-lg border border-[var(--border-color)] p-4">
+        <h2 className="font-semibold">Add a markup</h2>
+        <label className="block text-sm">Issue type<select className={controlClass} value={category} disabled={active} onChange={event => setCategory(event.target.value as MarkupCategory)}>{MARKUP_CATEGORIES.map(value => <option key={value}>{value}</option>)}</select></label>
+        <label className="block text-sm">Geometry<select className={controlClass} value={shape} disabled={active} onChange={event => setShape(event.target.value as DrawShape)}><option value="Point">Point</option><option value="LineString">Line</option><option value="Polygon">Area</option></select></label>
+        <label className="block text-sm">Description<textarea className={controlClass} value={description} disabled={active} maxLength={1000} rows={3} onChange={event => setDescription(event.target.value)} /></label>
+        {active ? <Button className="w-full" variant="outline" onClick={stopDrawing}>Cancel placement</Button> : <Button className="w-full" disabled={!storageReady || !description.trim()} onClick={startDrawing}>Draw markup on map</Button>}
+      </section>
+      <section className="space-y-3 rounded-lg border border-[var(--border-color)] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Saved issues ({rows.length})</h2><Button size="sm" variant="outline" disabled={!rows.length || active} onClick={exportMarkups}>Export GeoJSON</Button></div>
+        <label className="block text-sm">Filter category<select className={controlClass} value={filter} disabled={active} onChange={event => setFilter(event.target.value as MarkupCategory | 'all')}><option value="all">All categories</option>{MARKUP_CATEGORIES.map(value => <option key={value}>{value}</option>)}</select></label>
+        <label className="block text-sm">Review status<select className={controlClass} value={status} disabled={active} onChange={event => setStatus(event.target.value as typeof status)}><option value="all">All statuses</option><option value="open">Open</option><option value="reviewed">Reviewed</option></select></label>
+        {!visible.length && <p className="text-sm text-[var(--text-secondary)]">No issues in this view.</p>}
+        <ul className="max-h-96 space-y-3 overflow-auto">{visible.map(row => <li key={row.id} className="border-b border-[var(--border-color)] pb-3 text-sm">
+          <button className="text-start font-semibold underline" onClick={() => { const [feature] = format.readFeatures({ type: 'Feature', geometry: row.geometry, properties: {} }, projection); const geometry = feature?.getGeometry(); if (geometry) instance.current?.getView().fit(geometry.getExtent(), { maxZoom: 19, padding: [30, 30, 30, 30] }) }}>{row.category} · {row.status}</button>
+          <p className="break-words">{row.description}</p><time className="text-xs text-[var(--text-secondary)]" dateTime={row.createdAt}>{new Date(row.createdAt).toLocaleString()}</time>
+          {row.status === 'open' && <Button size="sm" variant="outline" className="mt-2" disabled={active} onClick={() => save(rows.map(candidate => candidate.id === row.id ? { ...candidate, status: 'reviewed', reviewedAt: new Date().toISOString() } : candidate))}>Mark reviewed</Button>}
+        </li>)}</ul>
+      </section>
+    </aside>
+  </div>
+}

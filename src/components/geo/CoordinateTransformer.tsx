@@ -2,11 +2,12 @@
 
 import { useState } from 'react';
 import { getSupportedCRS, CoordSystem } from '@/lib/geo/transform';
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface Point { id: string; x: string; y: string; z: string; }
 
 export default function CoordinateTransformer({ projectId }: { projectId?: string }) {
+  const tr = useTr()
   const [fromCRS, setFromCRS] = useState<CoordSystem>('Arc1960-UTM37S');
   const [toCRS, setToCRS] = useState<CoordSystem>('WGS84');
   const [rows, setRows] = useState<Point[]>([{ id: '1', x: '', y: '', z: '' }]);

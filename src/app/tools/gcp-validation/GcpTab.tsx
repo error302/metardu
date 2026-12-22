@@ -6,7 +6,7 @@
 
 import type { RefObject } from 'react';
 import type { KnownGCP } from './types';
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface GcpTabProps {
   knownGCPs: KnownGCP[];
@@ -37,6 +37,7 @@ export function GcpTab({
   fileInputRef,
   handleGeoJSONUpload,
 }: GcpTabProps) {
+  const tr = useTr()
   return (
     <div className="space-y-6">
       <div className="card">

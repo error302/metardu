@@ -2,6 +2,7 @@ import type { CADDocument } from '@/components/cad-editor/CADEditor'
 
 export function exportDrawing(patch: Partial<CADDocument> = {}): CADDocument {
   return {
+    layers: [],
     width: 1122, height: 794, metersPerPixel: 0.5, originEasting: 500000, originNorthing: -347, coordinateReferenceSystem: 'EPSG:32636',
     beacons: [{ id: 'a', label: 'CP-01', x: 100, y: 100, easting: 500050, northing: 0 }, { id: 'b', label: 'CP-02', x: 300, y: 100, easting: 500150, northing: 0 }],
     boundaries: [{ id: 'ab', fromId: 'a', toId: 'b', bearing: '0°00\'00"', bearingDeg: 0, distance: '10.000', distanceM: 10, type: 'standard' }],

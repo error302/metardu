@@ -22,7 +22,7 @@ import {
   type VolumeResult,
 } from '@/lib/compute/pointCloudVolume'
 import { Layers, TrendingDown, TrendingUp, ArrowDownToLine, AlertCircle, CheckCircle2 } from 'lucide-react'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface VolumeTabProps {
   /** Points from the imported point cloud */
@@ -30,6 +30,7 @@ interface VolumeTabProps {
 }
 
 export function VolumeTab({ points }: VolumeTabProps) {
+  const tr = useTr()
   const [mode, setMode] = useState<'cutfill' | 'stockpile'>('cutfill')
   const [cellSize, setCellSize] = useState(1.0)
   const [baseElevation, setBaseElevation] = useState(0)

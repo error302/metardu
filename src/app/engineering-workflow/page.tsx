@@ -24,7 +24,7 @@ import { PageHeader } from '@/components/shared/PageHeader'
 import { ProjectPicker } from '@/components/field/ProjectPicker'
 import { RollingNumber } from '@/components/ui/motion-primitives'
 import { resolveDeclaredStageReference, type StageReference } from '@/lib/workspaces/stageReference'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface PipelineStep {
   id: string
@@ -91,6 +91,7 @@ const notesSchema = z.object({ version: z.literal(1), reviewed: z.array(z.string
 const buttonClass = 'inline-flex min-h-11 items-center justify-center rounded-md border border-[var(--border-color)] px-3 py-2 text-sm hover:bg-[var(--bg-secondary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]'
 
 export default function RoadDesignWorkflowPage() {
+  const tr = useTr()
   const { data: session, status } = useSession()
   if (status === 'loading') return <p role="status" className="p-6">{tr('ui.checkingAccount')}</p>
   const userId = session?.user?.id

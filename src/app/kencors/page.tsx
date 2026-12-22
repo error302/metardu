@@ -5,7 +5,7 @@ import {
   STATIONS, NETWORKS, getNearestStations, getCounties, distanceKm,
   CORSStation, NetworkId,
 } from '@/lib/integrations/kencors'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -111,6 +111,7 @@ function NetworkCard({ net }: { net: typeof NETWORKS[NetworkId] }) {
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function KenCORSPage() {
+  const tr = useTr()
   const [filterNetwork, setFilterNetwork] = useState<'' | NetworkId>('')
   const [filterCounty,  setFilterCounty]  = useState('')
   const [search, setSearch]               = useState('')

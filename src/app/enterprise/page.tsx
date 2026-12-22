@@ -1,9 +1,10 @@
-import { tr } from '@/lib/i18n/runtime'
+import { getServerTranslator } from '@/lib/i18n/server'
 
-export default function EnterprisePage() {
+export default async function EnterprisePage() {
+  const t = await getServerTranslator()
   return (
     <main className="max-w-3xl mx-auto px-6 py-24">
-      <h1 className="text-3xl font-bold mb-4">{tr('ui.enterpriseProducts')}</h1>
+      <h1 className="text-3xl font-bold mb-4">{t('ui.enterpriseProducts')}</h1>
       <p className="text-[var(--text-muted)] mb-12">
         Advanced survey technology for specialized operations.
         Join the waitlist to be notified when these products launch.

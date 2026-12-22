@@ -9,7 +9,7 @@ import { dmsToDecimal, bearingToString } from '@/lib/engine/angles'
 import { useCountry } from '@/lib/country'
 
 import type { TraverseLeg as EngineTraverseLeg } from '@/lib/engine/types'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface BlunderResult {
   legName: string
@@ -247,6 +247,7 @@ export default function TraverseModal({
   onTraverseComplete,
   onTraverseResult
 }: TraverseModalProps) {
+  const tr = useTr()
   const { standard } = useCountry()
   const [controlPoints, setControlPoints] = useState<ControlPoint[]>([])
   const [loading, setLoading] = useState(false)

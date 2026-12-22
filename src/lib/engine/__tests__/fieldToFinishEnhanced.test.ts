@@ -35,6 +35,19 @@ describe('fieldToFinish — enhanced features', () => {
       const building = result.features.find(f => f.code === 'BLD')
       expect(building).toBeDefined()
       expect(building!.isClosed).toBe(true)
+      expect(building!.points.map(p => p.name)).toEqual(['P1', 'P2', 'P3', 'P4'])
+      expect(building!.areaSqm).toBe(100)
+    })
+
+    it('keeps repeated start/end feature strings separate and flags an interrupted string', () => {
+      const result = fieldToFinish([
+        point('A', 0, 0, 'FBFNC'), point('B', 10, 0, 'FE'),
+        point('C', 100, 0, 'FBFNC'), point('D', 110, 0, 'FE'),
+        point('E', 200, 0, 'FBFNC'), point('F', 210, 0, 'FNC'),
+      ], { enableStartEndCommands: true })
+      expect(result.features.map(feature => feature.points.map(p => p.name))).toEqual([['A', 'B'], ['C', 'D']])
+      expect(result.unmatchedPoints.map(p => p.name)).toEqual(['E', 'F'])
+      expect(result.uncertainConnections).toEqual([expect.objectContaining({ type: 'unclosed', pointIds: ['E', 'F'] })])
     })
 
     it('treats FB with unknown code as unmatched', () => {

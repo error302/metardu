@@ -163,3 +163,18 @@ caller-supplied review data, not legal title. Access connectivity is geometric c
   fragments are listed in `KNOWN_ISSUES.md`.
 - Checks: `npx tsc --noEmit -p tsconfig.json --incremental false` exit 0; jest
   `SkeletonHandoff.test.tsx` and `motion-primitives.test.tsx` 12 tests passed.
+
+## Integrated checkout audit — 2026-12-22
+
+- Source now contains the seven previously separate commits for reactive language/loading, field-to-finish (including KML, GPX and GeoPackage), professional subdivision deliverables and bounded assistant tools. Existing project and runtime configuration were retained.
+- Reviewed the safety-critical import and assistant paths. Invalid/incomplete coordinate rows block preview; spatial imports reject invalid vertices or unsupported inner rings, preserve line versus polygon shape, and require review before DXF export. Assistant execution uses authenticated approval attribution, deterministic summaries and retry-safe draft identifiers. Cloud planning is opt-in.
+- Added a separately styled, browser-local survey markup tool, with a read-only GeoJSON reference and account-scoped annotations. It is accessible from the tool catalog and map capture panel.
+- The live `/api/health` endpoint responded `ok` with connected database (6 ms) and Redis (10 ms). The source preview verified English/Arabic switching and upload-step layout, but had no synthetic database available for authenticated acceptance. Local Docker inventory failed with `Docker ps failed` and was not interpreted as downtime.
+
+### Verification receipt
+
+- `npm run typecheck`: exit 0 for application, tests and tools.
+- 45 focused CAD/cadastral/field import/CRS/assistant/offline/loading/navigation suites: 506 passing tests.
+- Follow-up localization and import regression: 6 suites, 16 passing tests. Existing terrain, contours, profiles, road sections and as-built checks plus repeated offline/import tests: 11 suites, 113 passing tests. These runs overlap and should not be added as a unique test total.
+- `node scripts/i18n-sync.mjs --check`: 743 keys in each locale; zero missing, unused or parse errors. This checks catalog parity, not translation coverage of all visible text.
+- No migration files changed. The current production deployment remains independent of the feature-branch integration; production promotion requires the backup/recovery and authenticated workflow gates in `docs/DOCKER_RUNTIME_WORKFLOW.md`.

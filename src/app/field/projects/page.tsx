@@ -5,9 +5,10 @@ import { listLocalProjects, deleteProjectLocally } from '@/lib/field/storage';
 import { exportToCSV, exportToKML, downloadBlob } from '@/lib/field/export';
 import { FolderOpen, ArrowLeft, Download, Trash2, MapPin } from 'lucide-react';
 import Link from 'next/link';
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 export default function FieldProjectsPage() {
+  const tr = useTr()
   const [projects, setProjects] = useState<FieldProject[]>([]);
 
   useEffect(() => {

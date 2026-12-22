@@ -8,7 +8,7 @@ import { computeArea } from '@/lib/compute/deedPlan'
 import { saveDeedPlan } from '@/lib/api-client/deedPlans'
 import { printDeedPlan } from '@/lib/print/deedPlanPrint'
 import { trackDeedGenerate, trackDeedDownload } from '@/lib/analytics/events'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface DeedPlanGeneratorProps {
   projectId: string
@@ -56,6 +56,7 @@ const FOUR_ACRE_SAMPLE: DeedPlanInput = {
 }
 
 export default function DeedPlanGenerator({ projectId, initialPoints = [], initialGrid }: DeedPlanGeneratorProps) {
+  const tr = useTr()
   const [step, setStep] = useState<'input' | 'preview' | 'export'>('input')
   const [isGenerating, setIsGenerating] = useState(false)
   const [output, setOutput] = useState<DeedPlanOutput | null>(null)

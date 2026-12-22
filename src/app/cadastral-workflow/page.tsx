@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { SubdivisionReviewDemo } from '@/components/cadastral/SubdivisionReviewDemo'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 /**
  * Cadastral Workflow Hub
@@ -134,6 +134,7 @@ const STEPS = [
 ]
 
 export default function CadastralWorkflowPage() {
+  const tr = useTr()
   const searchParams = useSearchParams()
   const [state, setState] = useState<WorkflowState>(EMPTY_STATE)
   const [mounted, setMounted] = useState(false)

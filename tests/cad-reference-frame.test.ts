@@ -6,6 +6,7 @@ import { applyCadReferenceFrame, calibrateCadScale } from '@/lib/cad/cadReferenc
 
 function drawing(patch: Partial<CADDocument> = {}): CADDocument {
   return {
+    layers: [],
     width: 1122, height: 794,
     beacons: [{ id: 'a', label: 'A', x: 100, y: 100 }, { id: 'b', label: 'B', x: 200, y: 100 }],
     boundaries: [{ id: 'ab', fromId: 'a', toId: 'b', bearing: '', distance: '', type: 'standard' }],

@@ -3,6 +3,27 @@ import { convertDatum } from '@/lib/compute/pythonService'
 import { transformPoint } from '@/lib/spatial/projectCrs'
 import { SRID_32737 } from '@/lib/map/projectionConstants'
 
+// Independent numeric oracle: pyproj/PROJ 9.5.1 (always_xy=True), generated
+// from the EPSG database. For Arc 1960, explicitly selected inverse EPSG:1122
+// to match the operation declared by Metardu; these are synthetic positions.
+test.each([
+  ['EPSG:32637', 39, 1, 500000, 110530.15880237566],
+  ['EPSG:32737', 39, -4, 500000, 9557872.60974689],
+  ['EPSG:32631', 3, 48, 500000, 5316300.224451495],
+  ['EPSG:32756', 151, -33, 313152.77721466334, 6346936.4957081545],
+  ['EPSG:21036', 35, -1, 722478.9606963727, 9889704.48123775],
+  ['EPSG:21037', 39, -4, 499904.00996882486, 9558174.900707837],
+] as const)('matches independent PROJ numeric reference for %s', (toCRS, x, y, easting, northing) => {
+  const source = { id: 'reference', x, y, z: 0 }
+  const result = transformCoordinates({ fromCRS: 'EPSG:4326', toCRS, points: [source] })
+  expect(Math.abs(result.points[0].x - easting)).toBeLessThan(0.02)
+  expect(Math.abs(result.points[0].y - northing)).toBeLessThan(0.02)
+  expect(result.points[0].z).toBe(0)
+  expect(result.verticalTreatment).toBe('preserved-untransformed')
+  expect(source).toEqual({ id: 'reference', x, y, z: 0 })
+  if (toCRS.startsWith('EPSG:210')) expect(result.notes.join(' ')).toMatch(/EPSG:1122.*35 m/)
+})
+
 test('the documented EPSG request uses the project CRS authority without losing precision', () => {
   const source = { id: 'control', x: 36.821912345, y: -1.292123456, z: 1650.123456 }
   const projected = transformCoordinates({ fromCRS: 'EPSG:4326', toCRS: SRID_32737, points: [source] })

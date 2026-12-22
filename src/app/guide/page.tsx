@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useState, useEffect } from 'react';
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface GuideType {
   id: string;
@@ -140,6 +140,7 @@ const readinessChecks = [
 ];
 
 export default function GuidePage() {
+  const tr = useTr()
   const [progress, setProgress] = useState<{ [key: string]: number }>({});
 
   useEffect(() => {

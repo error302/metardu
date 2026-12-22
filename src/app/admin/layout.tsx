@@ -9,9 +9,10 @@ import MetarduLogo from '@/components/MetarduLogo'
 import { OutdoorModeToggle } from '@/components/shared/OutdoorModeToggle'
 import { NotificationBell } from '@/components/notifications/NotificationBell'
 import './admin.css'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
+  const tr = useTr()
   const pathname = usePathname()
   const { data: session, status } = useSession()
   const role = (session?.user as { role?: string } | undefined)?.role

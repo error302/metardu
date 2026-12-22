@@ -181,3 +181,74 @@ Missing translations (still hardcoded English in .tsx UI text):
 - How to represent reviewer decisions relationally without breaking append-only audit and
   migration compatibility.
 - Which authoritative reference datasets and field tests are acceptable for accuracy evidence.
+
+## Reactive i18n + loading consistency pass (2026-12-21)
+
+Done in source:
+
+- `useTr()` (`src/lib/i18n/client.ts`) subscribes to language changes with `useSyncExternalStore`; `setCurrentLanguage()` notifies every subscriber. 94 client files now call `useTr()` instead of non-reactive `tr()`.
+- `LanguageProvider` persists the selected language to localStorage and cookie, updates `<html lang/dir>`, and calls `router.refresh()` so server components re-render with the new cookie.
+- Server pages use `getServerTranslator()` (cookie-based). Class error boundaries and module-level loading fallbacks use `TranslatedText` so they update reactively.
+- `LoadingState` shows one brand lockup (logo + METARDU wordmark) with translated default text; all 7 route `loading.tsx` files use `FullPageLoading`; login, reset-password, checkout and email-verify Suspense fallbacks use `LoadingState`.
+- `messages/*.json` has 695 keys in each locale (en/ar/de/fr) and no used key is missing.
+
+Remaining limits (not fixed in this pass):
+
+- Help page FAQ and category body, map labels, dashboard body text, docs article body and admin page bodies still contain hardcoded English. Only shell, landing, footer, nav, login, notifications and docs shell are wired.
+- Page metadata titles remain English (static metadata).
+- Before the lazy locale chunk loads, client components start in English (server pages use the cookie). After the chunk loads, `useTr()` and `useLanguage()` switch the page together.
+- No browser visual check of Arabic RTL layout was done after this pass. Check `/`, `/login`, `/dashboard`, `/notifications` and one tool page in Arabic on desktop and mobile.
+- `next build` completed with exit 0 on retry (compile, type check and route table passed). The first attempt hit a worker exit 0xC0000142 in this environment. `tsc --noEmit` passes.
+
+## Field-to-finish pass (2026-12-21)
+
+Done in source:
+
+- Added `/tools/field-to-finish` page wiring `FieldCodeLibraryManager` and `ColumnMappingImport`, with a `Field Layout` registry entry (`BETA`) in `src/lib/tools/registry.ts`. Also registered the existing `/tools/cadastral-reconciliation` route in the registry, fixing `registry.test.ts`.
+- Fixed `FieldCodeLibraryManager`: saved libraries are loaded before seeding the default, callbacks use refs, New Code opens the add form and Add Code adds the code, inline edit no longer opens the add form, and import/export JSON is typed and validated.
+- `ColumnMappingImport` derives its preview with `useMemo`, handles quoted CSV fields, uses the supplied code table/library name, and downloads real DXF via `fieldToFinishDXF`.
+- KML and GPX files now load from the `/tools/field-to-finish` upload flow. `src/lib/import/kmlGpxFieldImport.ts` converts parsed geometry features into coded field points, using `DatumTransformer` to project WGS 84 longitude/latitude to Arc 1960 / UTM Zone 37S (EPSG:21037). Features without a library code use `BDY` for lines/polygons and `CP` for points; the UI reports these fallbacks and adapter warnings/errors.
+- GeoPackage feature import now uses a lazy browser SQLite reader (`src/lib/import/geopackageImport.ts`). It reads `gpkg_contents` feature tables, `gpkg_geometry_columns`, non-geometry attributes and GeoPackage/WKB geometry (Point, LineString, Polygon, Multi* / collection forms) with the shared byte, feature and vertex limits. Supported SRS values are EPSG:4326 and EPSG:21037; other SRS tables are skipped with explicit errors. The upload flow accepts `.gpkg` files and reports feature counts, coordinate notes and errors.
+- Added tests: `FieldCodeLibraryManager.test.tsx` (4), `ColumnMappingImport.test.tsx` (7, including KML/GPX/GeoPackage uploads and invalid KML), `field-to-finish/page.test.tsx` (1), `geopackageImport.test.ts` (8), `kmlGpxFieldImport.test.ts` (4); fixed KML/GPX test type narrowing and `ReconciliationDashboard.test.tsx` jest-dom typings.
+
+Remaining limits (not fixed in this pass):
+
+- GeoPackage reader limits: feature tables only (tile tables are ignored); only EPSG:4326 and EPSG:21037 are supported, and mixed-SRS files skip conflicting tables with errors; Z/M ordinates are parsed but reduced to 2D XY; Multi* geometries are flattened into separate features; polygon inner rings stay in the geometry report but field-to-finish point conversion uses the outer ring only. A headless Chromium upload check on `http://127.0.0.1:3117/tools/field-to-finish` loaded `/wasm/sql-wasm-browser.wasm` and showed a synthetic point feature with no console errors. Visual layout, DXF download and transfer time were not measured.
+- KML/GPX coordinates are always projected to UTM Zone 37S; files outside that zone are not re-zoned. The adapters drop KML polygon inner rings and keep only the first geometry of a `MultiGeometry`. KML/GPX linework runs through the same 50 m gap check as field observations, so long segments show uncertain-connection warnings. No browser visual check of the KML/GPX flow was run.
+- Field-code libraries persist in browser `localStorage` only (`metardu_field_code_libraries`, `metardu_active_field_code_library`), not in project or account storage.
+- The new page and components were checked with jsdom component tests, typecheck, the headless Chromium GeoPackage upload check and `next build`; no full browser visual review, real DXF download check or Arabic locale check was run for this route. Full `tsconfig.tests.json` still reports 20 pre-existing errors in unrelated CAD/report fixtures; changed files are clean.
+
+## Phase 4 professional deliverables limits (2026-12-21)
+
+- The composed plan set is a vector A3 PDF built in the browser with jsPDF; it combines the existing plan sheet, cover, parcel and boundary schedules, annotation register, QA/QC checks and reviewer decisions. It covers the synthetic single-boundary straight-cut subdivision only; multi-sheet detail plans for irregular sites still depend on the existing A3 fit limits.
+- Automatic annotations are deterministic presentation labels and drawing anchors (lot labels, road reserve label, boundary point names); they are not legal descriptions, registry labels or field-verified beacon identities. Manual notes are caller-supplied.
+- Company templates are presentation-only and persist in browser `localStorage` under `metardu_company_deliverable_template`; they are not shared company accounts, do not change geometry, areas or draft status, and cannot remove the draft disclaimer. The template controls are not yet translated (Phase 7).
+- The PDF plan set and DXF text encoder require Latin-1-printable text (common typographic dashes and quotes are folded to ASCII); non-Latin text such as Arabic is rejected with a clear error rather than silently corrupted. GeoJSON and CSV remain UTF-8.
+- GeoJSON exports coordinates as `[easting, northing]` in the declared projected CRS with a legacy `crs` member and metadata; it does not transform to WGS 84 and is not an RFC 7946 web map layer without reprojection. DXF uses simple polylines, points and single-line text (no blocks, hatches, xrefs or true Unicode layer names).
+- No second-application round trip (AutoCAD/QGIS/GIS viewer), print-size check or full browser visual review was run for the new plan set, DXF, GeoJSON or company-template UI; automated tests check PDF page counts, DXF parser round trip, GeoJSON structure and jsdom UI behaviour only.
+
+## Phase 5 intelligent assistant limits (2026-12-21)
+
+- Plan state is stateless between API requests. The browser holds the plan and sends it back for execution; the server rebuilds every step from the trusted tool registry, ignores submitted risk flags, approvals, results and project objects, reloads the owned project from the database, and accepts only fresh approvals submitted with the authenticated execute request. The approver name is a typed record, not an independently verified identity; the signed-in account is also recorded in the local trail and in `audit_logs`.
+- Audit events are returned in the plan trail and written one by one to `audit_logs` using the plan UUID as `record_id`. There is no separate assistant plan table. If audit persistence fails before execution, the request stops. For an approved report draft, the draft insert happens inside the write tool before the final execution audit events are written; an audit failure at that point can leave a saved draft without all final audit rows (the draft still has `input_data.assistantPlanId`). No database transaction wraps the draft insert and the audit inserts.
+- The write tool set is limited to saving an unreviewed report draft (`project.reportDraft`). It stores escaped plain text as one `ASSISTANT_DRAFT` section; there is no assistant edit/delete tool, approval-revocation flow, or full report-builder editing in this workspace. Report drafts are verified only against mocked database queries in focused tests, not against a live PostgreSQL instance.
+- Provider adapters: the deterministic planner and NVIDIA NIM adapter are wired to the server route; the offline WebGPU/LLM adapter exists and is unit-tested with an injected chat function but is not wired to server plan execution (the existing chat tab still uses `localLlmService`). NVIDIA calls were tested with fake chat functions only, not against the live NVIDIA API. Provider plan output is validated against tool IDs and Zod input schemas; any invalid proposal falls back to deterministic planning with a recorded reason. If NVIDIA is requested without `NVIDIA_API_KEY`, the route records the fallback and uses deterministic planning.
+- Project-aware reads are limited to owned project fields and resolved CRS labels (`project.summary`). No observations, traverses, levels, documents or reports are loaded into project context yet; the assistant cannot read arbitrary project tables or run arbitrary SQL.
+- Tool registry and computations are limited to grid inverse distance/bearing, coordinate area, grid setting-out bearings/distances from one setup station, deed extraction and project summary. There is no traverse, level-book, backsight orientation, CRS transformation, grid convergence or datum shift tool in the assistant registry; existing standalone tools remain in their own pages.
+- Deed interpretation is deterministic text extraction only. It recognises common quadrant (`N 45°12'30" E`) and whole-circle DMS bearing patterns, distances with `m`/`metres`/`ft`/`feet`, simple parcel references and area mentions. It does not parse decimal/compact bearing shorthand, bearings without degree symbols, links, arcs, road reserves, beacon references, adjoining parcels, signatures or registry stamps; feet are converted at 0.3048 m per foot and flagged. Candidate geometry starts at (0, 0), uses no adjustment and is not georeferenced; a non-closure warning does not prove a deed error. The extractor never gives legal conclusions, ownership findings or title opinions.
+- UI verification: jsdom component tests cover the approval checkbox, approver input, blocked write run, deed result display and audit trail text; route tests use a mocked `apiHandler` and mocked database/audit functions. No authenticated browser walkthrough was run against a live server/database, no live NVIDIA provider check was run, and the new Operations desk is not translated (Phase 7). Export audit JSON uses a browser Blob download and was not clicked in a real browser.
+- Focused Jest tests (30/30 across `assistant.test.ts`, `route.test.ts`, `AssistantWorkspace.test.tsx`), `tsc --noEmit` and focused ESLint passed; the production `next build` was run in this cycle. No full browser visual review, screenshot check, live Postgres report insert or live cloud provider call was done.
+
+### GeoPackage reader dependency choice (2026-12-21)
+
+- Chosen: `sql.js` 1.17.0 (MIT) with `@types/sql.js` as a dev dependency. It is a browser-safe SQLite WebAssembly build that reads an in-memory `.gpkg` file without native modules or a server round trip. `sql.js` has no runtime dependencies; `@types/sql.js` only adds build-time types.
+- Size and loading: the lazy browser wrapper chunk is 56.6 KB raw / 19.4 KB gzip, and the WASM binary is 672 KiB raw / 330 KiB gzip (`public/wasm/sql-wasm-browser.wasm`). Neither is in the `/tools/field-to-finish` initial route chunks (checked in `.next/app-build-manifest.json` after `next build`); the route serves them only after a user selects a `.gpkg` file via dynamic `import('sql.js')` and the `locateFile` hook (`/wasm/sql-wasm-browser.wasm`). `scripts/copy-sql-wasm.mjs` copies the binary from `node_modules/sql.js` on `postinstall`; the committed copy keeps builds reproducible when CI runs `npx next build` without install scripts. `scripts/prepare-standalone.mjs` copies `public/` into the standalone output.
+- Rejected alternatives: `better-sqlite3` is a native Node addon and stays dev-only; `@sqlite.org/sqlite-wasm` and `wa-sqlite` need worker/OPFS setup that adds complexity for read-only in-memory bytes; `@ngageoint/geopackage` brings a much larger dependency tree. A hand-written SQLite B-tree parser was rejected as too risky for survey data.
+
+## 2026-12-22 remaining integration limits
+
+- The integrated phases are source milestones. Complete persisted cadastral/topographic/engineering jobs, plan versioning, authenticated project QA, field equipment, international CRS/jurisdiction validation and production acceptance still require work.
+- Field-to-finish is a local preview/export route; no authoritative project import is committed. KML/GPX WGS 84 conversion is limited to the supported UTM 37S geographic bounds and uses the 35 m EPSG:1122 operation. Imported polygon holes cannot be flattened into a single coded string. Uncoded geometry receives explicitly reported fallback codes for review. Curve/offset/breakline conventions require more substantive independent tests.
+- Markup is an account-scoped device prototype over a separate, imported WGS 84 reference, with no server persistence or team collaboration. The local reference must be selected again on reopen. Authenticated browser acceptance is pending.
+- PROJ 9.9.1 and measured survey-control comparison remain pending; local PROJ 9.5.1 numeric oracle and the 1,000-reading simulated offline benchmark passed. Real device + isolated backend replay and interruption validation remain pending.
+- Arabic/English visual checks verified field-to-finish primary controls and its shell; many technical labels, validation messages and other routes remain English. All-route mobile/desktop review remains open. Production health is operational; the local Docker runtime inventory and recovery rehearsal are still unavailable.

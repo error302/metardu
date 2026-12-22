@@ -79,3 +79,11 @@ training drawing and unrelated dirty work.
 
 **Consequences:** This cycle performed source verification only. Docker access was unavailable
 from the shell, so runtime and production promotion gates remain pending.
+
+## AD-10 — Isolate field issue markup from reference geometry
+
+The markup prototype uses distinct OpenLayers vector sources: an imported WGS 84 read-only reference and a separate editable issue collection. Only the latter enters account-scoped browser storage and its GeoJSON export. Each issue records author, creation date, category and review status. The prototype does not write project or parcel data, sharing requires an explicit export, and project-scoped server persistence remains a later verified milestone.
+
+## AD-11 — Bound assistant and spatial import changes
+
+Cloud planning requires an explicit provider choice. The deterministic planner is the default, and the resulting answer is composed deterministically. Draft report IDs bind the authenticated account/project, plan and exact draft content to avoid duplicate writes after retry. Spatial field imports use the existing CRS authority; the supported GeoPackage SRS/zone limits and EPSG:1122 caveat are disclosed. DXF export is a reviewed draft action.

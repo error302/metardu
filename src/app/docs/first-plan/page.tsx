@@ -1,7 +1,8 @@
 import Link from 'next/link'
-import { tr } from '@/lib/i18n/runtime'
+import { getServerTranslator } from '@/lib/i18n/server'
 
-export default function FirstPlanPage() {
+export default async function FirstPlanPage() {
+  const t = await getServerTranslator()
   return (
     <div className="min-h-screen py-16">
       <div className="max-w-3xl mx-auto px-6">
@@ -9,7 +10,7 @@ export default function FirstPlanPage() {
           ← Back to Knowledge Base
         </Link>
 
-        <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-2">{tr('ui.generatingFirstSurveyPlan')}</h1>
+        <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-2">{t('ui.generatingFirstSurveyPlan')}</h1>
         <p className="text-sm text-[var(--text-muted)] mb-8">
           Survey Act Cap 299 &middot; Land Registration Act 2012 &middot; METARDU Workflow Guide
         </p>

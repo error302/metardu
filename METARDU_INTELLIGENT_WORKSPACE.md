@@ -73,3 +73,7 @@ reviewer decisions, composition, export and QA/QC evidence.
 Each milestone is reported against `WORKFLOW_ACCEPTANCE_MATRIX.md` and measured by a complete
 job path with evidence. Feature counts (routes, components, tests) are context only and are
 never presented as job completion.
+
+## 2026-12-22 integrated checkpoint
+
+The requested implementation sequence has source-level work through Phase 5. The existing Phase 1–5 commits were reconciled into the current checkout; this remains a partial professional workspace. See `WORKFLOW_ACCEPTANCE_MATRIX.md` for the distinction between draft tools and complete project workflows. The new field-to-finish import tool, cadastral deliverables and assistant operations desk are discoverable in the application. The weekly brief adds a browser-local survey markup prototype, an independent numeric CRS oracle and a simulated offline delivery scale test. Phases 6–8 and the production/field acceptance gates remain open.

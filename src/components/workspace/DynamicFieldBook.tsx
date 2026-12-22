@@ -9,7 +9,7 @@ import { getFieldBookTemplate } from '@/lib/workflows/fieldBookTemplates';
 import { applyAutoCalculations, validateFieldBook, FieldBookWarning } from '@/lib/workflows/autoCalculate';
 import { runLevelingComputation, getLevelingClosureStatus } from '@/lib/compute/levelingRunner';
 import { controlDraft, parseControlDraft } from '@/lib/survey/fieldBookControlDraft';
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 interface Props {
   projectId: string;
@@ -25,6 +25,7 @@ function emptyRow(columns: FieldBookColumn[]): FieldBookRow {
 }
 
 export default function DynamicFieldBook({ projectId, surveyType, initialRows = [], openingRL, closingRL, startPoint }: Props) {
+  const tr = useTr()
   const { print, isPrinting, paperSize, setPaperSize, orientation, setOrientation } = usePrint({ title: 'Field Book' });
   const template = getFieldBookTemplate(surveyType);
 

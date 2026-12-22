@@ -5,7 +5,8 @@ import { useSearchParams } from 'next/navigation'
 import { CheckCircle2, Eye, EyeOff, XCircle } from 'lucide-react'
 import { safeRedirectPath } from '@/lib/auth/safeRedirect'
 import { authFetch } from '@/lib/auth/client'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
+import { LoadingState } from '@/components/shared/LoadingState'
 
 function getPasswordStrength(password: string): { label: string; color: string; width: string } {
   if (password.length < 8) return { label: 'Weak', color: 'bg-red-500', width: 'w-1/3' }
@@ -20,6 +21,7 @@ function getPasswordStrength(password: string): { label: string; color: string; 
 }
 
 function ResetPasswordContent() {
+  const tr = useTr()
   const searchParams = useSearchParams()
 
   const token = searchParams.get('token') || ''
@@ -190,8 +192,8 @@ export default function ResetPasswordPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[var(--bg-primary)] flex items-center justify-center">
-          <div className="w-6 h-6 border-2 border-[var(--accent)] border-t-transparent rounded-full animate-spin" />
+        <div className="min-h-screen bg-[var(--bg-primary)]">
+          <LoadingState />
         </div>
       }
     >

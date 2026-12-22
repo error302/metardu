@@ -8,7 +8,7 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 import { logger } from '@/lib/logger'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -34,6 +34,7 @@ interface DroneTask {
 // ─── Upload Section ─────────────────────────────────────────────────────────
 
 function UploadSection({ onTaskCreated }: { onTaskCreated: (taskId: string) => void }) {
+  const tr = useTr()
   const [uploading, setUploading] = useState(false)
   const [progress, setProgress] = useState(0)
   const [taskName, setTaskName] = useState(`Drone Survey ${new Date().toLocaleDateString()}`)

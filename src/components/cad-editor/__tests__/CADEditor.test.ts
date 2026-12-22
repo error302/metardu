@@ -8,6 +8,7 @@ const fixtureCrs21037 = 'EPSG:21037'
 
 describe('CADEditor types and utilities', () => {
   const sampleDoc: CADDocument = {
+    layers: [],
     beacons: [
       { id: 'b1', label: 'B1', x: 100, y: 100, easting: 250100, northing: 9800100 },
       { id: 'b2', label: 'B2', x: 300, y: 100, easting: 250300, northing: 9800100 },

@@ -7,7 +7,7 @@ import { createVerticalityCapture, type VerticalityCaptureSnapshot } from '@/lib
 import { deliverDevicePlumbReading, exportDevicePlumbCsv, listDevicePlumbReadings, plumbScope, retainDevicePlumbReading, type DevicePlumbReading } from '@/lib/field/verticalityQueue'
 import { assertProjectedCrs } from '@/lib/spatial/projectCrs'
 import { normalizeCaptureTime } from '@/lib/field/setoutCapture'
-import { tr } from '@/lib/i18n/runtime'
+import { useTr } from '@/lib/i18n/client'
 
 const EMPTY = { label: '', level: '', baseE: '', baseN: '', baseRL: '', topE: '', topN: '', topRL: '', horizontalUncertainty: '', heightUncertainty: '', observedReference: '', capturedAt: '', instrument: '', notes: '', criteriaName: '', criteriaReference: '', criteriaVersion: '', criteriaApprover: '', maxOffset: '', minRatio: '', criteriaAcknowledged: '', crsConfirmed: '' }
 type Draft = typeof EMPTY
@@ -41,6 +41,7 @@ function download(name: string, content: string, type: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 export default function ColumnPlumbCollector({ projectId }: { projectId: string }) {
+  const tr = useTr()
   const session = useSession()
   const ownerId = session.data?.user.id
   if (!projectId) return <p className="p-4">Select a project from the field collector to record column plumb observations.</p>
@@ -49,6 +50,7 @@ export default function ColumnPlumbCollector({ projectId }: { projectId: string 
   return <OwnedCollector key={plumbScope(ownerId, projectId)} ownerId={ownerId} projectId={projectId} />
 }
 function OwnedCollector({ ownerId, projectId }: { ownerId: string; projectId: string }) {
+  const tr = useTr()
   const prefix = plumbScope(ownerId, projectId), draftKey = prefix + 'form', referenceKey = prefix + 'reference'
   const [initial] = useState(() => initialDraft(draftKey))
   const [form, setForm] = useState<Draft>(initial.form)
