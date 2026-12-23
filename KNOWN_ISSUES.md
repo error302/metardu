@@ -169,11 +169,11 @@ Missing translations (still hardcoded English in .tsx UI text):
   RoadCompletionCertificatePanel validation messages: all of them, including "Project Name is required" (ui.projectNameRequired) and the other validation messages (ui.roadNameRequired, ui.countyRequired, ui.roadClassRequired, ui.designStandardRequired, ui.contractorRequired, ui.clientRequired, ui.completionDateRequired, ui.surveyorRequired, ui.surveyMethodRequired, ui.chainageIntervalInvalid, ui.designParamsInvalid, ui.asBuiltInvalid, ui.defectInvalid).
   ColumnPlumbCollector fallback message (ui.columnPlumbMessage).
   reset-password tail "Request a new one from login." (ui.resetLinkRequest).
-- Still open:
-  help page: many English questions and answers.
-  map page: many English labels.
-  notifications page: other strings (for example "just now", "m ago", "No unread notifications", "View →", "Dismiss").
-  Comments and `.ts` data files are out of scope by the earlier wiring decision.
+- Still open (updated 2026-12-23): notifications page relative time/dismiss strings, other map panels
+  (`CogoToolsPanel`, `IdentifyPanel`, layer/instrument panels), tool/article body copy, admin page
+  bodies and static metadata titles. Help FAQ, dashboard body, docs index/FAQ and the main map dock
+  are now wired; see the 2026-12-23 section below. Comments and `.ts` data files remain out of scope
+  by the earlier wiring decision.
 
 ## Open decisions
 
@@ -194,7 +194,7 @@ Done in source:
 
 Remaining limits (not fixed in this pass):
 
-- Help page FAQ and category body, map labels, dashboard body text, docs article body and admin page bodies still contain hardcoded English. Only shell, landing, footer, nav, login, notifications and docs shell are wired.
+- Help page FAQ and category body, map labels, dashboard body text, docs article body and admin page bodies still contain hardcoded English (help FAQ, dashboard body, docs index/FAQ and the main map dock were wired on 2026-12-23; see below). Only shell, landing, footer, nav, login, notifications and docs shell were wired in this pass.
 - Page metadata titles remain English (static metadata).
 - Before the lazy locale chunk loads, client components start in English (server pages use the cookie). After the chunk loads, `useTr()` and `useLanguage()` switch the page together.
 - No browser visual check of Arabic RTL layout was done after this pass. Check `/`, `/login`, `/dashboard`, `/notifications` and one tool page in Arabic on desktop and mobile.
@@ -252,3 +252,25 @@ Remaining limits (not fixed in this pass):
 - Markup is an account-scoped device prototype over a separate, imported WGS 84 reference, with no server persistence or team collaboration. The local reference must be selected again on reopen. Authenticated browser acceptance is pending.
 - PROJ 9.9.1 and measured survey-control comparison remain pending; local PROJ 9.5.1 numeric oracle and the 1,000-reading simulated offline benchmark passed. Real device + isolated backend replay and interruption validation remain pending.
 - Arabic/English visual checks verified field-to-finish primary controls and its shell; many technical labels, validation messages and other routes remain English. All-route mobile/desktop review remains open. Production health is operational; the local Docker runtime inventory and recovery rehearsal are still unavailable.
+
+## Arabic/RTL page consistency pass (2026-12-23)
+
+Done in source:
+
+- Added nested `ui.help` (15 FAQ Q/A, 8 category filters, search/no-results/support copy), `ui.dash` (dashboard metrics, quick actions, mobile field workspace, notices, empty-state steps, ARIA), `ui.mapDock` (Recon/Capture/Compute/Set Out/Layers/Export panels, project picker/badge, hints, ARIA), `ui.docsIndex` (documentation index labels + bottom CTA) and `ui.docsFaq` (16 FAQ Q/A, 4 category labels + CTA) to `messages/{en,ar,de,fr}.json`. Flattened key parity verified: 1096 keys per locale, 0 missing/extra.
+- `src/app/help/page.tsx` builds its FAQ list on every render instead of memoizing on the stable `tr` identity, so live language switches update questions as well as headings/categories.
+- `MapToolDock` stores translation keys and resolves them at render via reactive `useTr()`/`tr()`. Help/map-dock search and action rows use logical Tailwind utilities (`text-start`, `start-3`, `ps-10`, `pe-4`) for RTL.
+- Dashboard body (server component), docs FAQ page and docs index CTA use `getServerTranslator()`/`t()` keys.
+
+Verified on the host dev server (`127.0.0.1:3100`, synthetic, owned origin):
+
+- Arabic RTL (`<html lang="ar" dir="rtl">`) with `scrollWidth === clientWidth` on `/help`, `/docs/faq`, `/docs` and `/map`; map dock categories render in Arabic (استطلاع/التقاط/حساب/التوقيع/تصدير).
+- Switching EN→AR→EN through the real language menu updated `/help` (client component) and `/docs/faq` (server refresh) without reload: headings, FAQ questions/answers, direction and layout all changed with no horizontal cut-off.
+- `npx tsc --noEmit` exit 0; focused ESLint clean; Jest: help-navigation/loading-state/dashboard suites 12/12, focused map component suites 7 suites / 18 tests, i18n/loading/map suites 5 suites / 27 tests. Root `tests/` batch still has pre-existing failures in `appRecovery.test.tsx` (2 tests) and `standalone-cad-workflow.test.tsx` (4 tests) that reproduce identically at clean HEAD (verified by stashing changes), plus a parallel-run `working-tree-release.test.mjs` flake that passes standalone (66/66).
+- `npx next build` exit 0.
+
+Remaining limits:
+
+- Other map panels (`CogoToolsPanel`, `IdentifyPanel`, other layer/instrument panels), notifications relative times and dismiss strings, tool/article body copy, admin page bodies and static page metadata titles remain hardcoded English.
+- Loading screens are covered by jsdom tests and source review; no browser loading-frame screenshot was captured in this pass.
+- Browser checks are synthetic localhost checks only; no production or field acceptance, and promotion remains gated (KI-03, T-1108).

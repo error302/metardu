@@ -6,33 +6,33 @@ import { useTr } from '@/lib/i18n/client'
 function buildSections(tr: (key: string) => string) {
   return [
   {
-    title: 'Getting Started',
+    title: tr('ui.docsIndex.secGettingStarted'),
     items: [
-      { href: '/docs/quick-start', label: 'Quick Start Guide' },
-      { href: '/project/new', label: 'Creating Your First Project' },
-      { href: '/docs/quick-start#step-3', label: 'Adding Survey Points' },
-      { href: '/tools/traverse', label: 'Running a Traverse' },
+      { href: '/docs/quick-start', label: tr('ui.docsIndex.itemQuickStartGuide') },
+      { href: '/project/new', label: tr('ui.docsIndex.itemCreatingFirstProject') },
+      { href: '/docs/quick-start#step-3', label: tr('ui.docsIndex.itemAddingSurveyPoints') },
+      { href: '/tools/traverse', label: tr('ui.docsIndex.itemRunningTraverse') },
     ]
   },
   {
-    title: 'Quick Tools Reference',
+    title: tr('ui.docsIndex.secToolsReference'),
     items: [
-      { href: '/tools/distance', label: 'Distance & Bearing' },
-      { href: '/tools/traverse', label: 'Traverse Adjustment' },
-      { href: '/tools/leveling', label: 'Leveling' },
-      { href: '/tools/cogo', label: 'COGO Tools' },
-      { href: '/tools/curves', label: 'Horizontal Curves' },
-      { href: '/tools/setting-out', label: 'Setting Out' },
+      { href: '/tools/distance', label: tr('ui.docsIndex.itemDistanceBearing') },
+      { href: '/tools/traverse', label: tr('ui.docsIndex.itemTraverseAdjustment') },
+      { href: '/tools/leveling', label: tr('ui.docsIndex.itemLeveling') },
+      { href: '/tools/cogo', label: tr('ui.docsIndex.itemCogoTools') },
+      { href: '/tools/curves', label: tr('ui.docsIndex.itemHorizontalCurves') },
+      { href: '/tools/setting-out', label: tr('ui.docsIndex.itemSettingOut') },
     ]
   },
   {
-    title: 'Field Guide',
+    title: tr('ui.docsIndex.secFieldGuide'),
     items: [
-      { href: '/guide/closed-traverse', label: 'Closed Traverse' },
-      { href: '/guide/leveling', label: 'Leveling Run' },
-      { href: '/guide/radiation', label: 'Radiation Survey' },
-      { href: '/guide/setting-out', label: 'Setting Out' },
-      { href: '/guide/boundary', label: 'Boundary Survey' },
+      { href: '/guide/closed-traverse', label: tr('ui.docsIndex.itemClosedTraverse') },
+      { href: '/guide/leveling', label: tr('ui.docsIndex.itemLevelingRun') },
+      { href: '/guide/radiation', label: tr('ui.docsIndex.itemRadiationSurvey') },
+      { href: '/guide/setting-out', label: tr('ui.docsIndex.itemSettingOut') },
+      { href: '/guide/boundary', label: tr('ui.docsIndex.itemBoundarySurvey') },
     ]
   },
   {
@@ -44,29 +44,29 @@ function buildSections(tr: (key: string) => string) {
     ]
   },
   {
-    title: 'FAQ',
+    title: tr('ui.docsIndex.secFaq'),
     items: [
-      { href: '/docs/faq', label: 'Common Questions' },
-      { href: '/docs/faq#billing', label: 'Billing' },
-      { href: '/docs/faq#technical', label: 'Technical Issues' },
+      { href: '/docs/faq', label: tr('ui.docsIndex.itemCommonQuestions') },
+      { href: '/docs/faq#billing', label: tr('ui.docsIndex.itemBilling') },
+      { href: '/docs/faq#technical', label: tr('ui.docsIndex.itemTechnicalIssues') },
     ]
   },
   {
-    title: 'Legal',
+    title: tr('ui.docsIndex.secLegal'),
     items: [
-      { href: '/docs/terms', label: 'Terms of Service' },
-      { href: '/docs/privacy', label: 'Privacy Policy' },
-      { href: '/docs/data-protection', label: 'Data Protection Policy' },
-      { href: '/docs/refund', label: 'Refund Policy' },
-      { href: '/docs/cookies', label: 'Cookie Policy' },
-      { href: '/docs/survey-act', label: 'Survey Act Cap 299' },
+      { href: '/docs/terms', label: tr('ui.docsIndex.itemTerms') },
+      { href: '/docs/privacy', label: tr('ui.docsIndex.itemPrivacy') },
+      { href: '/docs/data-protection', label: tr('ui.docsIndex.itemDataProtection') },
+      { href: '/docs/refund', label: tr('ui.docsIndex.itemRefund') },
+      { href: '/docs/cookies', label: tr('ui.docsIndex.itemCookies') },
+      { href: '/docs/survey-act', label: tr('ui.docsIndex.itemSurveyAct') },
     ]
   },
   {
-    title: 'Mobile',
+    title: tr('ui.docsIndex.secMobile'),
     items: [
-      { href: '/field/collect', label: 'Field Data Collector (incl. leveling & traverse)' },
-      { href: '/offline', label: 'Offline Status' },
+      { href: '/field/collect', label: tr('ui.docsIndex.itemFieldDataCollector') },
+      { href: '/offline', label: tr('ui.docsIndex.itemOfflineStatus') },
     ]
   },
   ]
@@ -83,7 +83,7 @@ export default function DocsPage() {
 {tr('ui.metarduDocumentation')}
           </h1>
           <p className="text-[var(--text-secondary)] text-lg">
-            Everything you need to know about METARDU
+            {tr('ui.docsIndex.subtitle')}
           </p>
         </div>
 
@@ -108,23 +108,23 @@ export default function DocsPage() {
         </div>
 
         <div className="mt-16 bg-gradient-to-r from-[#D17B47]/20 to-transparent border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] rounded-xl p-8 text-center">
-          <h2 className="text-2xl font-bold text-[var(--text-primary)] mb-4">Need More Help?</h2>
+          <h2 className="text-2xl font-bold text-[var(--text-primary)] mb-4">{tr('ui.docsIndex.needMoreHelp')}</h2>
           <p className="text-[var(--text-secondary)] mb-6">
-            Can't find what you're looking for? Join our WhatsApp community or contact support.
+            {tr('ui.docsIndex.needMoreHelpBody')}
           </p>
           <div className="flex gap-4 justify-center">
             <Link
               href="/community"
               className="px-6 py-3 bg-[var(--accent)] text-black font-semibold rounded-lg hover:bg-[var(--accent-dim)]"
             >
-              Join Community
+              {tr('ui.docsIndex.joinCommunity')}
             </Link>
             <a
               href="mailto:support@metardu.app"
               suppressHydrationWarning
               className="px-6 py-3 border border-[var(--accent)] text-[var(--accent)] font-semibold rounded-lg hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]"
             >
-              Contact Support
+              {tr('ui.docsIndex.contactSupport')}
             </a>
           </div>
         </div>
