@@ -231,12 +231,15 @@ interface ReconciliationDashboardProps {
   tolerance?: Partial<ReconciliationTolerance>
   /** Enforce parcel-number uniqueness per block. */
   scopeByBlock?: boolean
+  /** When the route already supplies a page header, skip the inner title block. */
+  embedded?: boolean
 }
 
 export function ReconciliationDashboard({
   records: recordsProp = DEMO_RECORDS,
   tolerance: toleranceProp,
   scopeByBlock = false,
+  embedded = false,
 }: ReconciliationDashboardProps) {
   const tr = useTr()
   const [records] = useState<ParcelSourceRecord[]>(recordsProp)
@@ -386,13 +389,15 @@ export function ReconciliationDashboard({
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-6 md:py-10">
-      <PageHeader
-        title={tr('reconciliation.title')}
-        subtitle={tr('reconciliation.subtitle')}
-        reference={tr('reconciliation.reference')}
-        badge="QA/QC"
-      />
+    <div className={embedded ? undefined : 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-6 md:py-10'}>
+      {!embedded && (
+        <PageHeader
+          title={tr('reconciliation.title')}
+          subtitle={tr('reconciliation.subtitle')}
+          reference={tr('reconciliation.reference')}
+          badge="QA/QC"
+        />
+      )}
 
       {/* Demo notice */}
       <div className="mb-6 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">

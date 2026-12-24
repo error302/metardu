@@ -14,19 +14,25 @@ import { deriveBoundaryMeasurements } from '@/lib/cadGeometry'
 import { parseCadDocument } from '@/lib/cad/cadDocumentValidation'
 import { buildDefaultLayers } from '@/lib/cad/cadLayers'
 import workspaceStyles from '@/components/cad-editor/CadWorkspace.module.css'
+import { useTr } from '@/lib/i18n/client'
 
 const projectListSchema = z.object({ data: z.array(z.object({ id: z.string().min(1), name: z.string(), lr_number: z.string().nullable().optional() })) })
 
 // Lazy-load the heavy CADEditor component
 const CADEditor = dynamic(() => import('@/components/cad-editor/CADEditor'), {
   ssr: false,
-  loading: () => (
+  loading: () => <CadCanvasLoading />,
+})
+
+function CadCanvasLoading() {
+  const tr = useTr()
+  return (
     <div className="flex flex-col items-center justify-center h-[70vh] bg-gray-950 text-gray-400 gap-3">
       <Loader2 className="w-8 h-8 animate-spin text-cyan-400" />
-      <span className="text-sm font-mono">Loading METARDU CAD Canvas...</span>
+      <span className="text-sm font-mono">{tr('cadEditor.loadingCanvas')}</span>
     </div>
-  ),
-})
+  )
+}
 
 // ─── Default Blank Sheet ───────────────────────────────────────────────────
 function createDefaultCADDoc(): CADDocument {
@@ -180,7 +186,7 @@ function createSampleBometSubdivisionDoc(): CADDocument {
   }
 }
 
-const starterSheetNames = { 'sample-lot': 'Sample Lot', 'bomet-scheme': 'Bomet Scheme' } as const
+const starterSheetNames = { 'sample-lot': 'sampleLot', 'bomet-scheme': 'bometScheme' } as const
 type StarterSheet = keyof typeof starterSheetNames
 const hiddenStarterKey = 'metardu-standalone-cad-hidden-starter'
 
@@ -193,6 +199,7 @@ function getStarterSheet(doc: CADDocument): StarterSheet | null {
 }
 
 export default function StandaloneCADEditorPage() {
+  const tr = useTr()
   const [doc, setDoc] = useState<CADDocument | null>(null)
   const [editorRevision, setEditorRevision] = useState(0)
   const [hiddenStarter, setHiddenStarter] = useState<StarterSheet | null>(null)
@@ -204,7 +211,7 @@ export default function StandaloneCADEditorPage() {
   const [projectsLoading, setProjectsLoading] = useState(false)
   const [projectError, setProjectError] = useState('')
   const [saveError, setSaveError] = useState('')
-  const [draftWarning, setDraftWarning] = useState('')
+  const [draftWarning, setDraftWarning] = useState<'invalidDraft' | 'unreadableBackup' | 'storageUnavailable' | null>(null)
 
   // Load from local storage or initialize blank
   useEffect(() => {
@@ -218,10 +225,10 @@ export default function StandaloneCADEditorPage() {
           setDoc(parsed)
           return
         }
-        setDraftWarning('The saved local CAD draft is invalid. Its original backup has been retained; review or download it before replacing it.')
+        setDraftWarning('invalidDraft')
       }
     } catch {
-      setDraftWarning('The local CAD backup could not be read. Keep a downloaded CAD file before closing this page.')
+      setDraftWarning('unreadableBackup')
     }
     setDoc(createDefaultCADDoc())
   }, [])
@@ -231,9 +238,9 @@ export default function StandaloneCADEditorPage() {
     setDoc(updatedDoc)
     try {
       localStorage.setItem('metardu-standalone-cad', JSON.stringify(updatedDoc))
-      setDraftWarning('')
+      setDraftWarning(null)
     } catch {
-      setDraftWarning('Local storage is unavailable or full. Your edits are in memory; download a CAD file before closing this page.')
+      setDraftWarning('storageUnavailable')
     }
   }, [])
 
@@ -252,16 +259,16 @@ export default function StandaloneCADEditorPage() {
   }, [setStarterVisibility])
 
   const selectTemplate = useCallback((nextDocument: CADDocument) => {
-    if (!window.confirm('Replace the current local CAD draft? Cancel to export it from the drawing first.')) return
+    if (!window.confirm(tr('cadEditor.replaceDraftConfirm'))) return
     handleOpenDocument(nextDocument)
     setDoc(nextDocument)
     setEditorRevision(revision => revision + 1)
     try {
       localStorage.setItem('metardu-standalone-cad', JSON.stringify(nextDocument))
     } catch {
-      setDraftWarning('Local storage is unavailable or full. Your edits are in memory; download a CAD file before closing this page.')
+      setDraftWarning('storageUnavailable')
     }
-  }, [handleOpenDocument])
+  }, [handleOpenDocument, tr])
 
   // Fetch projects when save-to-project modal opens
   const openSaveToProjectModal = useCallback(async () => {
@@ -273,18 +280,18 @@ export default function StandaloneCADEditorPage() {
     setProjectsLoading(true)
     try {
       const res = await fetch('/api/projects?limit=50')
-      if (!res.ok) throw new Error(res.status === 401 ? 'Sign in to attach this drawing to your project.' : 'Your project list could not be loaded. Retry before saving.')
+      if (!res.ok) throw new Error(res.status === 401 ? tr('cadEditor.signInToAttach') : tr('cadEditor.projectListFailed'))
       const parsed = projectListSchema.safeParse(await res.json() as unknown)
-      if (!parsed.success) throw new Error('Your project list is incomplete. Retry before saving.')
+      if (!parsed.success) throw new Error(tr('cadEditor.projectListIncomplete'))
       const json = parsed.data
       setProjects(json.data)
       setSelectedProjectId(json.data.some((project: { id: string }) => project.id === selectedProjectId) ? selectedProjectId : json.data[0]?.id ?? '')
     } catch (err) {
-      setProjectError(err instanceof Error ? err.message : 'Your project list could not be loaded. Please retry.')
+      setProjectError(err instanceof Error ? err.message : tr('cadEditor.projectListRetry'))
     } finally {
       setProjectsLoading(false)
     }
-  }, [selectedProjectId])
+  }, [selectedProjectId, tr])
 
   // Commit CAD Document directly to project DB
   const handleCommitToProject = useCallback(async () => {
@@ -299,16 +306,16 @@ export default function StandaloneCADEditorPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ document: doc }),
       })
-      if (!response.ok) throw new Error(response.status === 401 ? 'Sign in again before attaching this drawing.' : 'The project drawing could not be saved. Your local draft is retained; retry the save.')
+      if (!response.ok) throw new Error(response.status === 401 ? tr('cadEditor.signInAgain') : tr('cadEditor.saveFailed'))
       const result = z.object({ saved: z.literal(true) }).safeParse(await response.json() as unknown)
-      if (!result.success) throw new Error('The server did not confirm the drawing was saved. Your local draft is retained.')
-      setSaveSuccessMsg('CAD drawing saved to the project. Survey observations and adjusted stations are preserved.')
+      if (!result.success) throw new Error(tr('cadEditor.saveUnconfirmed'))
+      setSaveSuccessMsg(tr('cadEditor.saveSuccess'))
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'The project drawing could not be saved. Your local draft is retained.')
+      setSaveError(err instanceof Error ? err.message : tr('cadEditor.saveFailed'))
     } finally {
       setSavingToProject(false)
     }
-  }, [selectedProjectId, doc])
+  }, [selectedProjectId, doc, tr])
 
   if (!doc) {
     return (
@@ -323,7 +330,7 @@ export default function StandaloneCADEditorPage() {
   return (
     <div className={`${workspaceStyles.workspace} h-full min-h-0 flex flex-col bg-[var(--bg-primary)] text-[var(--text-primary)] overflow-hidden`}>
       {/* Embedded CAD Canvas */}
-      {draftWarning && <p role="status" className="shrink-0 px-4 py-2 text-xs text-amber-200 bg-amber-950">{draftWarning}</p>}
+      {draftWarning && <p role="status" className="shrink-0 px-4 py-2 text-xs text-amber-200 bg-amber-950">{tr(`cadEditor.${draftWarning}`)}</p>}
       <div className="flex-1 overflow-hidden relative">
         <CADEditor
           key={editorRevision}
@@ -334,19 +341,19 @@ export default function StandaloneCADEditorPage() {
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button type="button" className="min-h-11 rounded-lg border border-gray-700 px-3 text-xs text-gray-200 inline-flex items-center gap-1.5">
-                  Sheets <ChevronDown aria-hidden="true" className="size-3.5" />
+                  {tr('cadEditor.sheets')} <ChevronDown aria-hidden="true" className="size-3.5" />
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="start" className="bg-gray-950 text-gray-100 border-gray-700">
-                <DropdownMenuItem onSelect={() => selectTemplate(createDefaultCADDoc())}>Blank Sheet</DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => selectTemplate(createSampleCadastralDoc())}>Sample Lot</DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => selectTemplate(createSampleBometSubdivisionDoc())}>Bomet Scheme</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => selectTemplate(createDefaultCADDoc())}>{tr('cadEditor.blankSheet')}</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => selectTemplate(createSampleCadastralDoc())}>{tr('cadEditor.sampleLot')}</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => selectTemplate(createSampleBometSubdivisionDoc())}>{tr('cadEditor.bometScheme')}</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
             {activeStarter && activeStarter !== hiddenStarter && (
               <div className="inline-flex items-center rounded-lg border border-gray-700 pl-2 text-xs text-gray-200">
-                <span>{starterSheetNames[activeStarter]}</span>
-                <button type="button" aria-label={'Hide ' + starterSheetNames[activeStarter] + ' shortcut'}
+                <span>{tr(`cadEditor.${starterSheetNames[activeStarter]}`)}</span>
+                <button type="button" aria-label={tr('cadEditor.hideStarter', { name: tr(`cadEditor.${starterSheetNames[activeStarter]}`) })}
                   className="inline-grid size-11 place-items-center text-gray-400 hover:text-white"
                   onClick={() => setStarterVisibility(activeStarter)}>
                   <X aria-hidden="true" className="size-4" />
@@ -364,33 +371,33 @@ export default function StandaloneCADEditorPage() {
       {/* Save to Project Modal */}
       {saveModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 backdrop-blur-sm sm:p-4">
-          <div role="dialog" aria-modal="true" aria-label="Save drawing to project" className="max-h-[calc(100dvh-1rem)] w-full max-w-md space-y-4 overflow-y-auto overscroll-contain rounded-xl border border-gray-800 bg-gray-900 p-4 shadow-2xl sm:max-h-[calc(100dvh-2rem)] sm:p-5">
+          <div role="dialog" aria-modal="true" aria-label={tr('cadEditor.saveDialog')} className="max-h-[calc(100dvh-1rem)] w-full max-w-md space-y-4 overflow-y-auto overscroll-contain rounded-xl border border-gray-800 bg-gray-900 p-4 shadow-2xl sm:max-h-[calc(100dvh-2rem)] sm:p-5">
             <div className="flex items-center justify-between gap-2 border-b border-gray-800 pb-3">
               <h3 className="flex min-w-0 items-center gap-2 text-sm font-bold text-gray-100">
-                <FolderOpen className="w-4 h-4 shrink-0 text-cyan-400" /> Save Drawing to Project
+                <FolderOpen className="w-4 h-4 shrink-0 text-cyan-400" /> {tr('cadEditor.saveDialog')}
               </h3>
-              <button type="button" aria-label="Close save dialog" onClick={() => setSaveModalOpen(false)} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded text-gray-400 hover:text-white">
+              <button type="button" aria-label={tr('cadEditor.closeSaveDialog')} onClick={() => setSaveModalOpen(false)} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded text-gray-400 hover:text-white">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <p className="text-xs text-gray-400">
-              Attach this drawing to a project for drafting and review. An unreferenced drawing remains unreferenced; it does not replace survey observations or adjusted stations.
+              {tr('cadEditor.saveDialogHelp')}
             </p>
 
-            {projectsLoading ? <p role="status" className="text-sm text-gray-300">Loading your projects…</p> : projectError ? <div className="space-y-2"><p role="alert" className="text-sm text-amber-200">{projectError}</p><button type="button" onClick={() => { void openSaveToProjectModal() }} className="text-sm underline text-cyan-300">Retry project list</button><Link href="/login?next=%2Ftools%2Fcad-editor" className="ml-4 text-sm underline text-cyan-300">Sign in</Link></div> : saveSuccessMsg ? (
+            {projectsLoading ? <p role="status" className="text-sm text-gray-300">{tr('cadEditor.loadingProjects')}</p> : projectError ? <div className="space-y-2"><p role="alert" className="text-sm text-amber-200">{projectError}</p><button type="button" onClick={() => { void openSaveToProjectModal() }} className="text-sm underline text-cyan-300">{tr('cadEditor.retryProjects')}</button><Link href="/login?next=%2Ftools%2Fcad-editor" className="ml-4 text-sm underline text-cyan-300">{tr('cadEditor.signIn')}</Link></div> : saveSuccessMsg ? (
               <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-lg text-xs text-emerald-400 flex items-center gap-2">
                 <Check className="w-4 h-4" /> {saveSuccessMsg}
               </div>
             ) : projects.length === 0 ? (
               <div className="p-4 bg-gray-950 rounded-lg border border-gray-800 text-center text-xs text-gray-400">
-                No existing projects found. <Link href="/projects/new" className="text-cyan-400 underline">Create one first →</Link>
+                {tr('cadEditor.noProjects')} <Link href="/projects/new" className="text-cyan-400 underline">{tr('cadEditor.createProject')}</Link>
               </div>
             ) : (
               <div className="space-y-3">
                 {saveError && <p role="alert" className="text-sm text-amber-200">{saveError}</p>}
                 <div>
-                  <label className="text-[11px] text-gray-400 uppercase font-mono block mb-1">Select Project</label>
+                  <label className="text-[11px] text-gray-400 uppercase font-mono block mb-1">{tr('cadEditor.selectProject')}</label>
                   <select
                     value={selectedProjectId}
                     onChange={e => setSelectedProjectId(e.target.value)}
@@ -406,7 +413,7 @@ export default function StandaloneCADEditorPage() {
 
                 <div className="flex justify-end gap-2 pt-2">
                   <Button variant="outline" size="sm" onClick={() => setSaveModalOpen(false)} className="min-h-11 text-xs">
-                    Cancel
+                    {tr('cadEditor.cancel')}
                   </Button>
                   <Button
                     size="sm"
@@ -415,7 +422,7 @@ export default function StandaloneCADEditorPage() {
                     className="min-h-11 bg-cyan-600 text-xs font-semibold text-white hover:bg-cyan-500"
                   >
                     {savingToProject ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <Check className="w-3.5 h-3.5 mr-1" />}
-                    Save & Sync
+                    {tr('cadEditor.saveAndSync')}
                   </Button>
                 </div>
               </div>

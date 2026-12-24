@@ -14,7 +14,7 @@ export default function CadastralReconciliationPage() {
         reference={tr('reconciliationPage.reference')}
         badge="QA/QC"
       />
-      <ReconciliationDashboard />
+      <ReconciliationDashboard embedded />
     </div>
   )
 }

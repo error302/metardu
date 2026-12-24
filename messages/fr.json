@@ -1200,7 +1200,7 @@
     "geopackageReadFailed": "Échec de lecture du GeoPackage : {error}.",
     "geopackageReadFailedDisk": "Le fichier GeoPackage n'a pas pu être lu depuis le disque.",
     "headerRequired": "Chaque colonne source nécessite un en-tête unique et non vide.",
-    "defaultLibraryName": "Kenya Cadastral (Default)",
+    "defaultLibraryName": "Cadastre du Kenya (par défaut)",
     "fileLabel": "Fichier :",
     "readingGeoPackage": "Lecture du GeoPackage…",
     "importErrors": "Erreurs d'import :",
@@ -1228,7 +1228,12 @@
     "unmatchedPointsNote": "Ces points portent des codes absents de la bibliothèque de codes active. Ajoutez le code à la bibliothèque ou corrigez le code terrain.",
     "uncertainConnectionsTitle": "⚠ Connexions incertaines à vérifier",
     "rawRows": "Lignes brutes",
-    "sourceFeatures": "Entités sources"
+    "sourceFeatures": "Entités sources",
+    "workingGrid": "Grille de travail pour les imports géographiques",
+    "workingGridHint": "Les fichiers KML, GPX et GeoPackage WGS 84 sont projetés dans la zone UTM Arc 1960 choisie. Le mode auto utilise la zone 36S à l’ouest de 36°E et la zone 37S sinon. Les GeoPackage projetés conservent leur grille déclarée.",
+    "crsAuto": "Auto selon la longitude",
+    "crs21036": "EPSG:21036 · Arc 1960 / UTM 36S",
+    "crs21037": "EPSG:21037 · Arc 1960 / UTM 37S"
   },
   "assistantDesk": {
     "loading": "Chargement des outils de l’assistant et de vos projets…",
@@ -1615,6 +1620,157 @@
     },
     "preparing": "Préparation…",
     "exportFailedPrefix": "Échec de l’export : {error}",
-    "preparedDraftFile": "Fichier brouillon préparé : {filename}"
+    "preparedDraftFile": "Fichier brouillon préparé : {filename}",
+    "exportWhileNotReady": "Ce brouillon n’est pas prêt pour relecture. Les fichiers exportés restent des brouillons et les points bloquants ouverts doivent encore être résolus avant livraison."
+  },
+  "cadastralWorkflow": {
+    "kicker": "Levé cadastral · aide en 6 étapes",
+    "title": "Des dossiers du projet",
+    "titleAccent": "à un brouillon relu.",
+    "intro": "Une liste de contrôle reliant les outils METARDU pour un dossier cadastral. La progression est enregistrée uniquement dans ce navigateur ; elle ne confirme ni l’achèvement terrain, ni le contrôle officiel, ni l’acceptation au registre. METARDU ne consulte pas les registres publics et ne dépose pas les documents à votre place.",
+    "demoIntro": "Sous la liste, l’espace synthétique de revue de lotissement exécute le vrai flux de brouillon dans ce navigateur : construire les lots, détecter les défauts, consigner les décisions et préparer les exports brouillon.",
+    "markedComplete": "{done}/{total} marquées terminées",
+    "reset": "Réinitialiser",
+    "openDemo": "Ouvrir la démo de l’espace ↓",
+    "markComplete": "Marquer l’étape {num} comme terminée",
+    "markIncomplete": "Marquer l’étape {num} comme non terminée",
+    "officialSources": "Sources officielles à vérifier",
+    "supportingDocs": "Pièces justificatives possibles",
+    "relatedWorkspaces": "Espaces associés",
+    "geodesyTools": "Outils de géodésie",
+    "lastUpdated": "Dernière mise à jour {when}",
+    "linkCad": "Toile CAD et éditeur de carte",
+    "linkReconciliation": "Réconciliation cadastrale QA/QC",
+    "linkFieldFinish": "Import terrain vers plan",
+    "linkMarkup": "Revue des annotations de levé",
+    "linkAssistant": "Assistant de levé",
+    "sources": {
+      "item1": "Loi foncière/levé en vigueur et modifications",
+      "item2": "Règlements de levé en vigueur et avis officiels",
+      "item3": "Exigences selon le type et le lieu du levé",
+      "item4": "Procédure et formulaires d’enregistrement foncier actuels",
+      "item5": "Portail officiel Ardhisasa et consignes de dépôt"
+    },
+    "docs": {
+      "item1": "Mise en page du plan de titre — confirmer le formulaire actuel exigé",
+      "item2": "Pièces de consentement — si applicables au dossier",
+      "item3": "Bordereau ou certificat de bornes — vérifier les exigences",
+      "item4": "Dossiers de calcul et notes de terrain",
+      "item5": "Documents de mutation — si applicables"
+    },
+    "tools": {
+      "scaleFactor": "Facteur d’échelle (grille → surface terrain)",
+      "siteCalibration": "Calibration de site (WGS84 → Arc 1960)",
+      "cassiniUtm": "Convertisseur Cassini ↔ UTM",
+      "topologyCheck": "Contrôle topologique préalable",
+      "cogoReconstruct": "Reconstruction COGO du plan de titre"
+    },
+    "steps": {
+      "parcelSearched": {
+        "title": "Vérifier les dossiers METARDU et les sources officielles",
+        "desc": "Recherchez les dossiers enregistrés dans votre compte METARDU ou les références partagées. Une absence locale n’établit ni le statut de la parcelle ni la propriété. Utilisez les services fonciers officiels pour les registres à jour et confirmez les limites auprès du service de levé compétent.",
+        "cta": "Rechercher la parcelle",
+        "reference": "Dossiers parcellaires METARDU · relais vers le portail officiel",
+        "hint1": "Noter l’identifiant et la section d’enregistrement fournis par le client",
+        "hint2": "Obtenir et examiner les dossiers de levé faisant foi pour le dossier",
+        "hint3": "Confirmer les exigences d’avis, de consentement et de riverains pour le type de levé"
+      },
+      "fieldObsRecorded": {
+        "title": "Saisir les données terrain et calculer le cheminement",
+        "desc": "Enregistrez les observations terrain et de canevas dans le carnet du projet ou importez un fichier pris en charge. Calculez le cheminement avec la méthode d’ajustement choisie, puis comparez le résultat aux observations brutes et au système de référence du projet.",
+        "cta": "Ouvrir le carnet numérique",
+        "reference": "Système de référence déclaré du projet · instructions de levé applicables",
+        "hint1": "Vérifier la compatibilité du navigateur et de l’instrument avant de s’appuyer sur une liaison en direct",
+        "hint2": "Conserver les observations d’origine et contrôler la fermeture selon les exigences du dossier",
+        "hint3": "Confirmer l’ajustement et la référence de coordonnées avant d’utiliser les coordonnées exportées"
+      },
+      "boundaryValidated": {
+        "title": "Contrôler la géométrie de limite",
+        "desc": "Lancez les contrôles géométriques sur la limite enregistrée, y compris les auto-intersections et les chevauchements de parcelles lorsque des données de comparaison existent. Ces contrôles ne vérifient ni la propriété, ni la surface du titre, ni les tolérances légales, ni l’acceptation au registre.",
+        "cta": "Lancer le contrôle topologique",
+        "reference": "Contrôles géométriques METARDU · GeoJSON RFC 7946",
+        "hint1": "Comparer les surfaces calculées aux documents sources et à la base de mesure déclarée",
+        "hint2": "Contrôler les chevauchements seulement si une géométrie voisine valide est disponible",
+        "hint3": "Vérifier l’ordre des coordonnées et les alertes topologiques avant d’utiliser le dessin"
+      },
+      "beaconsRecorded": {
+        "title": "Consigner et relire les preuves de bornes",
+        "desc": "Consignez le type de repère observé, son état, ses coordonnées et les notes de terrain lorsque ces preuves existent. METARDU peut préparer un brouillon de certificat ; le géomètre doit vérifier le formulaire applicable et les preuves exigées.",
+        "cta": "Établir le certificat de borne",
+        "reference": "Instructions de levé applicables · preuve source de la borne",
+        "hint1": "Ne pas déduire le type ou l’état d’un repère à partir d’une seule coordonnée",
+        "hint2": "Conserver les notes de terrain et la source d’observation pour les repères retrouvés ou remplacés",
+        "hint3": "Relire le brouillon produit par rapport au formulaire actuel et aux exigences de signature"
+      },
+      "deedPlanGenerated": {
+        "title": "Produire un brouillon de plan de titre",
+        "desc": "Créez un dessin à partir de la géométrie et des métadonnées disponibles du projet. Vérifiez le CRS déclaré, les unités, l’échelle, les gisements, les libellés et la mise en page officielle exigée avant signature ou dépôt ; METARDU ne certifie pas le plan comme formulaire officiel.",
+        "cta": "Générer le plan de titre",
+        "reference": "Instructions actuelles du Survey of Kenya · preuves du projet",
+        "hint1": "Choisir une échelle adaptée au dossier et vérifier la lisibilité au format d’impression final",
+        "hint2": "Confirmer que chaque coordonnée provient du projet prévu et du CRS déclaré",
+        "hint3": "Inspecter le plan exporté et vérifier le format de dépôt actuel avant livraison"
+      },
+      "submissionReady": {
+        "title": "Préparer les fichiers pour un dépôt manuel",
+        "desc": "Rassemblez les documents et données du projet disponibles dans METARDU pour relecture par un géomètre agréé. La plateforme ne les téléverse pas dans un registre public et ne garantit ni l’exhaustivité ni l’acceptation du dossier.",
+        "cta": "Créer le plan de mutation",
+        "reference": "Flux actuel du portail officiel · règles foncières et de levé applicables",
+        "hint1": "Confirmer les plans, formulaires, consentements et pièces applicables à ce dossier",
+        "hint2": "Vérifier les titres professionnels et les exigences de signature auprès de l’organisme compétent",
+        "hint3": "Relire chaque fichier avant d’utiliser le portail officiel ou de remettre le dossier à une autorité"
+      }
+    }
+  },
+  "cadEditor": {
+    "loadingCanvas": "Chargement de la toile CAD METARDU...",
+    "invalidDraft": "Le brouillon CAD local enregistré est invalide. La sauvegarde d’origine a été conservée ; relisez-la ou téléchargez-la avant de la remplacer.",
+    "unreadableBackup": "La sauvegarde CAD locale n’a pas pu être lue. Conservez un fichier CAD téléchargé avant de fermer cette page.",
+    "storageUnavailable": "Le stockage local est indisponible ou plein. Vos modifications sont en mémoire ; téléchargez un fichier CAD avant de fermer cette page.",
+    "replaceDraftConfirm": "Remplacer le brouillon CAD local actuel ? Annulez pour l’exporter d’abord depuis le dessin.",
+    "signInToAttach": "Connectez-vous pour rattacher ce dessin à votre projet.",
+    "projectListFailed": "La liste de vos projets n’a pas pu être chargée. Réessayez avant d’enregistrer.",
+    "projectListIncomplete": "La liste de vos projets est incomplète. Réessayez avant d’enregistrer.",
+    "projectListRetry": "La liste de vos projets n’a pas pu être chargée. Veuillez réessayer.",
+    "signInAgain": "Reconnectez-vous avant de rattacher ce dessin.",
+    "saveFailed": "Le dessin du projet n’a pas pu être enregistré. Votre brouillon local est conservé ; réessayez l’enregistrement.",
+    "saveUnconfirmed": "Le serveur n’a pas confirmé l’enregistrement du dessin. Votre brouillon local est conservé.",
+    "saveSuccess": "Dessin CAD enregistré dans le projet. Les observations de levé et les stations ajustées sont conservées.",
+    "sheets": "Feuilles",
+    "blankSheet": "Feuille vierge",
+    "sampleLot": "Lot d’exemple",
+    "bometScheme": "Schéma de Bomet",
+    "hideStarter": "Masquer le raccourci {name}",
+    "saveDialog": "Enregistrer le dessin dans le projet",
+    "closeSaveDialog": "Fermer la boîte d’enregistrement",
+    "saveDialogHelp": "Rattachez ce dessin à un projet pour le dessin et la relecture. Un dessin non référencé le reste ; il ne remplace ni les observations de levé ni les stations ajustées.",
+    "loadingProjects": "Chargement de vos projets…",
+    "retryProjects": "Recharger la liste des projets",
+    "signIn": "Se connecter",
+    "noProjects": "Aucun projet existant trouvé.",
+    "createProject": "Créez-en un d’abord →",
+    "selectProject": "Choisir le projet",
+    "cancel": "Annuler",
+    "saveAndSync": "Enregistrer et synchroniser"
+  },
+  "surveyAssistantChat": {
+    "title": "Assistant de levé",
+    "welcome": "Bienvenue dans l’assistant de levé METARDU. Je m’appuie sur le LLM WebGPU hors ligne (Phi-3-mini) avec la connaissance du Survey Act Cap 299, des Survey Regulations LN 168/1994 et des normes de dépôt SRVY2025-1.\n\nPosez-moi vos questions sur le levé cadastral kényan, ou essayez l’une des suggestions ci-dessous.",
+    "cloudReady": "IA cloud (NVIDIA NIM) prête",
+    "offlineReady": "LLM WebGPU prêt (hors ligne)",
+    "loadingOffline": "Chargement du modèle hors ligne ({progress}%)...",
+    "offlineUnavailable": "IA hors ligne indisponible",
+    "initializing": "Initialisation...",
+    "loadingModel": "Chargement du modèle WebGPU ({progress}%)...",
+    "webgpuUnavailable": "WebGPU indisponible — vérifiez la prise en charge du navigateur",
+    "askPlaceholder": "Poser une question de levé...",
+    "send": "Envoyer la question",
+    "disclaimer": "Généré par IA — vérifiez toujours auprès des règlements officiels. Le Director of Surveys est l’autorité finale.",
+    "suggest1": "Quelles sont les limites de fermeture de cheminement pour un levé cadastral rural ?",
+    "suggest2": "Que doit contenir un plan de levé pour dépôt auprès du Director ?",
+    "suggest3": "Expliquez la procédure du formulaire de mutation pour modification du RIM.",
+    "suggest4": "Quels contrôles d’équipement sont exigés par le règlement 25 ?",
+    "suggest5": "Comment préparer un dépôt numérique selon SRVY2025-1 ?",
+    "suggest6": "Quelles sont les règles de fermeture angulaire pour les cheminements de classe A ?"
   }
 }
