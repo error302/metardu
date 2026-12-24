@@ -462,19 +462,19 @@ export function ReconciliationDashboard({
           </div>
           <div className="grid md:grid-cols-3 gap-4 text-xs">
             <div>
-              <div className="font-mono text-[var(--text-muted)] mb-1">{tr('reconciliation.nearDupAreaRatio')}</div>
+              <div className="text-xs text-[var(--text-muted)] mb-1">{tr('reconciliation.nearDupAreaRatio')}</div>
               <div className="font-mono text-[var(--text-primary)]">
                 {(tolerance.nearDuplicateAreaRatio ?? DEFAULT_RECONCILIATION_TOLERANCE.nearDuplicateAreaRatio).toFixed(3)}
               </div>
             </div>
             <div>
-              <div className="font-mono text-[var(--text-muted)] mb-1">{tr('reconciliation.nearDupBoundaryDist')}</div>
+              <div className="text-xs text-[var(--text-muted)] mb-1">{tr('reconciliation.nearDupBoundaryDist')}</div>
               <div className="font-mono text-[var(--text-primary)]">
                 {(tolerance.nearDuplicateBoundaryDistanceM ?? DEFAULT_RECONCILIATION_TOLERANCE.nearDuplicateBoundaryDistanceM).toFixed(3)}
               </div>
             </div>
             <div>
-              <div className="font-mono text-[var(--text-muted)] mb-1">{tr('reconciliation.sliverGapMaxWidth')}</div>
+              <div className="text-xs text-[var(--text-muted)] mb-1">{tr('reconciliation.sliverGapMaxWidth')}</div>
               <div className="font-mono text-[var(--text-primary)]">
                 {(tolerance.sliverGapMaxWidthM ?? DEFAULT_RECONCILIATION_TOLERANCE.sliverGapMaxWidthM).toFixed(3)}
               </div>
@@ -644,7 +644,7 @@ export function ReconciliationDashboard({
             </div>
             <div className="p-3 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)]">
               <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase mb-1">{tr('reconciliation.lastValidation')}</div>
-              <div className="font-mono text-sm text-[var(--text-primary)]">{tr('reconciliation.justNow')}</div>
+              <div className="text-sm text-[var(--text-primary)]">{tr('reconciliation.justNow')}</div>
               <div className="text-xs text-[var(--text-muted)] mt-1">{tr('reconciliation.rerunOnChange')}</div>
             </div>
           </div>
@@ -731,7 +731,7 @@ function IssueDetailPanel({
             </div>
             <div className="p-3 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)]">
               <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-1">{tr('reconciliation.observedResult')}</div>
-              <div className="text-sm font-mono text-[var(--text-primary)]">{tr('reconciliation.defectDetected')}</div>
+              <div className="text-sm text-[var(--text-primary)]">{tr('reconciliation.defectDetected')}</div>
             </div>
           </div>
 

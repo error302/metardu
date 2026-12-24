@@ -140,11 +140,11 @@ export default function CadastralWorkflowPage() {
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-10 py-6 md:py-10">
       <div className="mb-8 pb-5 border-b border-[var(--border-color)]">
-        <div className="font-mono text-[11px] text-[var(--accent)] tracking-[0.12em] uppercase mb-2">
+        <div className="font-sans text-[11px] text-[var(--accent)] tracking-[0.12em] uppercase mb-2">
           {tr('cadastralWorkflow.kicker')}
         </div>
-        <h1 className="font-display text-4xl md:text-5xl text-[var(--text-primary)] tracking-[-0.025em] leading-[1.05]">
-          {tr('cadastralWorkflow.title')} <span className="text-[var(--accent)] italic">{tr('cadastralWorkflow.titleAccent')}</span>
+        <h1 className="font-display text-4xl md:text-5xl text-[var(--text-primary)] tracking-[-0.025em] leading-[1.15]">
+          {tr('cadastralWorkflow.title')} <span className="text-[var(--accent)]">{tr('cadastralWorkflow.titleAccent')}</span>
         </h1>
         <p className="text-sm text-[var(--text-secondary)] mt-3 max-w-[60ch] leading-relaxed">
           {tr('cadastralWorkflow.intro')}
@@ -161,20 +161,20 @@ export default function CadastralWorkflowPage() {
             style={{ width: `${progress}%` }}
           />
         </div>
-        <span className="font-mono text-xs text-[var(--text-muted)] tracking-[0.04em]">
+        <span className="font-sans text-xs text-[var(--text-muted)] tracking-[0.04em]">
           {tr('cadastralWorkflow.markedComplete', { done: completedCount, total: STEP_IDS.length })}
         </span>
         {completedCount > 0 && (
           <button
             onClick={resetWorkflow}
-            className="font-mono text-[10px] text-[var(--text-muted)] hover:text-[var(--error)] tracking-[0.06em] uppercase transition-colors"
+            className="font-sans text-[10px] text-[var(--text-muted)] hover:text-[var(--error)] tracking-[0.06em] uppercase transition-colors"
           >
             {tr('cadastralWorkflow.reset')}
           </button>
         )}
         <a
           href="#subdivision-demo-heading"
-          className="font-mono text-[11px] text-[var(--accent)] hover:opacity-80 tracking-[0.04em] uppercase no-underline"
+          className="font-sans text-[11px] text-[var(--accent)] hover:opacity-80 tracking-[0.04em] uppercase no-underline"
         >
           {tr('cadastralWorkflow.openDemo')}
         </a>
@@ -210,7 +210,7 @@ export default function CadastralWorkflowPage() {
                         <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
                       </svg>
                     ) : (
-                      <span className="font-mono text-xs tracking-[0.04em]">{num}</span>
+                      <span className="font-sans text-xs tracking-[0.04em]">{num}</span>
                     )}
                   </button>
 
@@ -220,14 +220,14 @@ export default function CadastralWorkflowPage() {
                         <h2 className={`font-display text-xl text-[var(--text-primary)] tracking-[-0.015em] leading-tight ${isComplete ? 'line-through opacity-60' : ''}`}>
                           {tr(`cadastralWorkflow.steps.${stepId}.title`)}
                         </h2>
-                        <p className="font-mono text-[10px] text-[var(--text-muted)] tracking-[0.04em] mt-1">
+                        <p className="font-sans text-[10px] text-[var(--text-muted)] tracking-[0.04em] mt-1">
                           {tr(`cadastralWorkflow.steps.${stepId}.reference`)}
                         </p>
                       </div>
                       {!isLocked && (
                         <Link
                           href={STEP_HREFS[stepId]}
-                          className="shrink-0 font-mono text-[11px] text-[var(--accent)] hover:opacity-80 tracking-[0.04em] uppercase border-b border-[var(--accent)] pb-0.5 no-underline"
+                          className="shrink-0 font-sans text-[11px] text-[var(--accent)] hover:opacity-80 tracking-[0.04em] uppercase border-b border-[var(--accent)] pb-0.5 no-underline"
                         >
                           {tr(`cadastralWorkflow.steps.${stepId}.cta`)} →
                         </Link>
@@ -242,7 +242,7 @@ export default function CadastralWorkflowPage() {
                       {[1, 2, 3].map(hint => (
                         <li key={hint} className="flex items-start gap-2 text-xs text-[var(--text-muted)]">
                           <span className="text-[var(--accent)] mt-0.5">·</span>
-                          <span className="font-mono leading-relaxed">{tr(`cadastralWorkflow.steps.${stepId}.hint${hint}`)}</span>
+                          <span className="font-sans leading-relaxed">{tr(`cadastralWorkflow.steps.${stepId}.hint${hint}`)}</span>
                         </li>
                       ))}
                     </ul>
@@ -256,33 +256,33 @@ export default function CadastralWorkflowPage() {
 
       <div className="mt-8 grid md:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="border border-[var(--border-color)] bg-[var(--bg-card)] p-5">
-          <div className="font-mono text-[10px] text-[var(--accent)] tracking-[0.08em] uppercase mb-3">
+          <div className="font-sans text-[10px] text-[var(--accent)] tracking-[0.08em] uppercase mb-3">
             {tr('cadastralWorkflow.officialSources')}
           </div>
           <ul className="space-y-2 text-xs text-[var(--text-secondary)]">
             {[1, 2, 3, 4, 5].map(item => (
-              <li key={item} className="font-mono">{tr(`cadastralWorkflow.sources.item${item}`)}</li>
+              <li key={item} className="font-sans">{tr(`cadastralWorkflow.sources.item${item}`)}</li>
             ))}
           </ul>
         </div>
         <div className="border border-[var(--border-color)] bg-[var(--bg-card)] p-5">
-          <div className="font-mono text-[10px] text-[var(--accent)] tracking-[0.08em] uppercase mb-3">
+          <div className="font-sans text-[10px] text-[var(--accent)] tracking-[0.08em] uppercase mb-3">
             {tr('cadastralWorkflow.supportingDocs')}
           </div>
           <ul className="space-y-2 text-xs text-[var(--text-secondary)]">
             {[1, 2, 3, 4, 5].map(item => (
-              <li key={item} className="font-mono">{tr(`cadastralWorkflow.docs.item${item}`)}</li>
+              <li key={item} className="font-sans">{tr(`cadastralWorkflow.docs.item${item}`)}</li>
             ))}
           </ul>
         </div>
         <div className="border border-[var(--border-color)] bg-[var(--bg-card)] p-5">
-          <div className="font-mono text-[10px] text-[var(--accent)] tracking-[0.08em] uppercase mb-3">
+          <div className="font-sans text-[10px] text-[var(--accent)] tracking-[0.08em] uppercase mb-3">
             {tr('cadastralWorkflow.relatedWorkspaces')}
           </div>
           <ul className="space-y-2 text-xs">
             {RELATED_LINKS.map(link => (
               <li key={link.href}>
-                <Link href={link.href} className="text-[var(--text-secondary)] hover:text-[var(--accent)] font-mono no-underline">
+                <Link href={link.href} className="text-[var(--text-secondary)] hover:text-[var(--accent)] font-sans no-underline">
                   {tr(link.key)}
                 </Link>
               </li>
@@ -290,15 +290,15 @@ export default function CadastralWorkflowPage() {
           </ul>
         </div>
         <div className="border border-[var(--border-color)] bg-[var(--bg-card)] p-5">
-          <div className="font-mono text-[10px] text-[var(--accent)] tracking-[0.08em] uppercase mb-3">
+          <div className="font-sans text-[10px] text-[var(--accent)] tracking-[0.08em] uppercase mb-3">
             {tr('cadastralWorkflow.geodesyTools')}
           </div>
           <ul className="space-y-2 text-xs">
-            <li><Link href="/tools/scale-factor" className="text-[var(--text-secondary)] hover:text-[var(--accent)] font-mono no-underline">{tr('cadastralWorkflow.tools.scaleFactor')}</Link></li>
-            <li><Link href="/tools/site-calibration" className="text-[var(--text-secondary)] hover:text-[var(--accent)] font-mono no-underline">{tr('cadastralWorkflow.tools.siteCalibration')}</Link></li>
-            <li><Link href="/tools/cassini-utm" className="text-[var(--text-secondary)] hover:text-[var(--accent)] font-mono no-underline">{tr('cadastralWorkflow.tools.cassiniUtm')}</Link></li>
-            <li><Link href="/tools/topology-check" className="text-[var(--text-secondary)] hover:text-[var(--accent)] font-mono no-underline">{tr('cadastralWorkflow.tools.topologyCheck')}</Link></li>
-            <li><Link href="/tools/cogo-reconstruct" className="text-[var(--text-secondary)] hover:text-[var(--accent)] font-mono no-underline">{tr('cadastralWorkflow.tools.cogoReconstruct')}</Link></li>
+            <li><Link href="/tools/scale-factor" className="text-[var(--text-secondary)] hover:text-[var(--accent)] font-sans no-underline">{tr('cadastralWorkflow.tools.scaleFactor')}</Link></li>
+            <li><Link href="/tools/site-calibration" className="text-[var(--text-secondary)] hover:text-[var(--accent)] font-sans no-underline">{tr('cadastralWorkflow.tools.siteCalibration')}</Link></li>
+            <li><Link href="/tools/cassini-utm" className="text-[var(--text-secondary)] hover:text-[var(--accent)] font-sans no-underline">{tr('cadastralWorkflow.tools.cassiniUtm')}</Link></li>
+            <li><Link href="/tools/topology-check" className="text-[var(--text-secondary)] hover:text-[var(--accent)] font-sans no-underline">{tr('cadastralWorkflow.tools.topologyCheck')}</Link></li>
+            <li><Link href="/tools/cogo-reconstruct" className="text-[var(--text-secondary)] hover:text-[var(--accent)] font-sans no-underline">{tr('cadastralWorkflow.tools.cogoReconstruct')}</Link></li>
           </ul>
         </div>
       </div>
@@ -306,7 +306,7 @@ export default function CadastralWorkflowPage() {
       <SubdivisionReviewDemo />
 
       {state.updatedAt && (
-        <div className="mt-6 text-center font-mono text-[10px] text-[var(--text-muted)] tracking-[0.04em]">
+        <div className="mt-6 text-center font-sans text-[10px] text-[var(--text-muted)] tracking-[0.04em]">
           {tr('cadastralWorkflow.lastUpdated', { when: new Date(state.updatedAt).toLocaleString() })}
         </div>
       )}
