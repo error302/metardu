@@ -6,7 +6,7 @@
 # file without installing the full application dependency tree.
 
 # ── Builder: compile the TS module ─────────────────────────────────────────
-FROM node:20-alpine AS builder
+FROM node:25-alpine AS builder
 
 WORKDIR /app
 
@@ -31,7 +31,7 @@ RUN npx tsc --module commonjs --moduleResolution node --target es2020 \
     --outDir dist src/lib/realtime/collabEntry.ts
 
 # ── Runner: minimal runtime ────────────────────────────────────────────────
-FROM node:20-alpine
+FROM node:25-alpine
 
 WORKDIR /app
 
