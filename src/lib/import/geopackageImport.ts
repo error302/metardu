@@ -15,9 +15,10 @@
  * Limits:
  *  - Reads feature tables only (`data_type = 'features'`); tile tables are
  *    ignored and the report says so when no feature tables exist.
- *  - Supported SRS values are EPSG:4326 (WGS 84 lon/lat) and EPSG:21037
- *    (Arc 1960 / UTM Zone 37S). Other SRS tables are skipped with an explicit
- *    error instead of silently treating coordinates as metres.
+ *  - Supported SRS values are EPSG:4326 (WGS 84 lon/lat), EPSG:21036
+ *    (Arc 1960 / UTM Zone 36S) and EPSG:21037 (Arc 1960 / UTM Zone 37S).
+ *    Other SRS tables are skipped with an explicit error instead of silently
+ *    treating coordinates as metres.
  *  - Supports WKB Point, LineString, Polygon and their Multi* / collection
  *    forms (Multi* is flattened into separate features). Geometry Z/M are
  *    parsed but reduced to 2D XY; polygon inner rings are preserved in the
@@ -39,7 +40,7 @@ import {
 const SQLITE_MAGIC = 'SQLite format 3'
 const GPKG_MAGIC_0 = 0x47 // 'G'
 const GPKG_MAGIC_1 = 0x50 // 'P'
-const SUPPORTED_SRS_IDS = new Set([4326, 21037])
+const SUPPORTED_SRS_IDS = new Set([4326, 21036, 21037])
 
 export interface SqlJsStatementLike {
   getColumnNames(): string[]
@@ -439,7 +440,7 @@ export async function importGeoPackage(
       if (!Number.isFinite(geometryInfo.srsId) || !SUPPORTED_SRS_IDS.has(geometryInfo.srsId)) {
         report.errors.push(
           `Feature table "${tableName}" uses unsupported SRS srs_id=${String(geometryInfo.srsId)}. `
-          + 'Only EPSG:4326 (WGS 84) and EPSG:21037 (Arc 1960 / UTM Zone 37S) are supported; this table was skipped.'
+          + 'Only EPSG:4326 (WGS 84), EPSG:21036 (Arc 1960 / UTM Zone 36S) and EPSG:21037 (Arc 1960 / UTM Zone 37S) are supported; this table was skipped.'
         )
         continue
       }
@@ -547,7 +548,9 @@ export async function importGeoPackage(
       report.metadata.srsId = acceptedSrsId
       report.metadata.crs = acceptedSrsId === 4326
         ? 'EPSG:4326 (WGS 84)'
-        : 'EPSG:21037 (Arc 1960 / UTM Zone 37S)'
+        : acceptedSrsId === 21036
+          ? 'EPSG:21036 (Arc 1960 / UTM Zone 36S)'
+          : 'EPSG:21037 (Arc 1960 / UTM Zone 37S)'
       const srsInfo = readSrsInfo(db, acceptedSrsId)
       if (srsInfo.organization) report.metadata.srsOrganization = srsInfo.organization
       if (srsInfo.organizationCoordsysId !== undefined) {

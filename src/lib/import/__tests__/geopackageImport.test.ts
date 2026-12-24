@@ -1,4 +1,5 @@
 /** @jest-environment node */
+/* eslint-disable no-restricted-syntax -- Explicit synthetic CRS fixtures for Zone 36S/37S import, never map defaults. */
 import path from 'node:path'
 import initSqlJs from 'sql.js'
 import { importGeoPackage, type SqlJsStaticLike } from '@/lib/import/geopackageImport'
@@ -147,6 +148,7 @@ function buildGeoPackage(options: {
     organization_coordsys_id INTEGER NOT NULL, definition TEXT NOT NULL, description TEXT
   )`)
   db.run('INSERT INTO gpkg_spatial_ref_sys VALUES (?,?,?,?,?,?)', ['WGS 84', 4326, 'EPSG', 4326, 'GEOGCS["WGS 84"]', ''])
+  db.run('INSERT INTO gpkg_spatial_ref_sys VALUES (?,?,?,?,?,?)', ['Arc 1960 / UTM 36S', 21036, 'EPSG', 21036, 'PROJCS["Arc 1960 / UTM 36S"]', ''])
   db.run('INSERT INTO gpkg_spatial_ref_sys VALUES (?,?,?,?,?,?)', ['Arc 1960 / UTM 37S', 21037, 'EPSG', 21037, 'PROJCS["Arc 1960 / UTM 37S"]', ''])
   db.run('INSERT INTO gpkg_spatial_ref_sys VALUES (?,?,?,?,?,?)', ['Web Mercator', 3857, 'EPSG', 3857, 'PROJCS["WGS 84 / Pseudo-Mercator"]', ''])
   db.exec(`CREATE TABLE gpkg_contents (
@@ -288,6 +290,42 @@ describe('GeoPackage import reader', () => {
     expect(f2f.summary.featuresGenerated).toBe(1)
     expect(f2f.features[0].isClosed).toBe(true)
     expect(f2f.features[0].areaSqm).toBeCloseTo(10000, 3)
+  })
+
+  it('keeps EPSG:21036 projected coordinates for western Kenya field-to-finish linework', async () => {
+    const report = await importGeoPackage(
+      buildGeoPackage({
+        srsId: 21036,
+        rows: [
+          { geom: gpkgBlob(wkbPoint(720000, 9989000), 21036), name: 'Kisumu Beacon', code: 'BM', elevation: null },
+        ],
+      }),
+      { sqlJs: SQL }
+    )
+
+    expect(report.errors).toEqual([])
+    expect(report.metadata.srsId).toBe(21036)
+    expect(report.metadata.crs).toMatch(/21036/)
+    const converted = geometryReportToFieldPoints(report, KENYA_FIELD_CODE_TABLE)
+    expect(converted.coordinateNote).toMatch(/EPSG:21036/i)
+    const beacon = converted.points.find(point => point.name === 'Kisumu Beacon')
+    expect(beacon?.easting).toBe(720000)
+    expect(beacon?.northing).toBe(9989000)
+  })
+
+  it('refuses a projected GeoPackage whose SRS does not match the selected working grid', async () => {
+    const report = await importGeoPackage(
+      buildGeoPackage({
+        srsId: 21036,
+        rows: [
+          { geom: gpkgBlob(wkbPoint(720000, 9989000), 21036), name: 'Kisumu Beacon', code: 'BM', elevation: null },
+        ],
+      }),
+      { sqlJs: SQL }
+    )
+    const converted = geometryReportToFieldPoints(report, KENYA_FIELD_CODE_TABLE, 'EPSG:21037')
+    expect(converted.points).toEqual([])
+    expect(converted.errors.join(' ')).toMatch(/does not match the selected working grid/i)
   })
 
   it('flattens MultiLineString WKB into separate LineString features with shared attributes', async () => {

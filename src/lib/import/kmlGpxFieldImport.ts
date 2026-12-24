@@ -3,18 +3,21 @@
  * for the field-to-finish engine.
  *
  * KML/GPX adapters keep WGS 84 longitude/latitude unchanged. GeoPackage
- * features keep the SRS declared by the file (EPSG:4326 or EPSG:21037).
- * For linework generation this module either projects EPSG:4326 longitude/
- * latitude to Arc 1960 / UTM Zone 37S (EPSG:21037) with the existing GNSS
- * datum transformer, or uses EPSG:21037 easting/northing directly, so lengths
- * and areas are in metres. Other GeoPackage SRS values are rejected with an
- * explicit error instead of being treated as metres silently.
+ * features keep the SRS declared by the file (EPSG:4326, EPSG:21036 or
+ * EPSG:21037). For linework generation this module either projects
+ * EPSG:4326 longitude/latitude to the declared Arc 1960 UTM zone, or uses
+ * matching projected easting/northing directly, so lengths and areas are in
+ * metres. Other GeoPackage SRS values are rejected with an explicit error
+ * instead of being treated as metres silently.
  */
 
 import { transformPoint } from '@/lib/spatial/projectCrs'
-import { SRID_21037 } from '@/lib/map/projectionConstants'
+import { SRID_21036, SRID_21037 } from '@/lib/map/projectionConstants'
 import type { CodedFieldPoint, FieldCodeDefinition } from '@/lib/engine/fieldToFinish'
 import type { GeometryImportReport, ImportedFeature } from './geometryImport'
+
+export type FieldImportTargetCrs = 'EPSG:21036' | 'EPSG:21037'
+export type FieldImportCrsChoice = FieldImportTargetCrs | 'auto'
 
 export interface KmlGpxFieldImport {
   sourceFormat: GeometryImportReport['sourceFormat']
@@ -25,18 +28,65 @@ export interface KmlGpxFieldImport {
   coordinateNote: string
 }
 
-type CoordinateMode = 'wgs84' | 'utm37s'
+type CoordinateMode = 'wgs84' | 'projected'
 
-const KML_GPX_COORDINATE_NOTE =
-  'KML/GPX coordinates are WGS 84 longitude/latitude. Vertices are projected to Arc 1960 / UTM Zone 37S (EPSG:21037). The EPSG:1122 datum operation has 35 m accuracy; verify the regional applicability and control before survey use.'
-const GEOPACKAGE_WGS84_COORDINATE_NOTE =
-  'GeoPackage coordinates use EPSG:4326 (WGS 84 longitude/latitude). Vertices are projected to Arc 1960 / UTM Zone 37S (EPSG:21037). The EPSG:1122 datum operation has 35 m accuracy; verify control before survey use.'
-const GEOPACKAGE_UTM37S_COORDINATE_NOTE =
-  'GeoPackage coordinates use EPSG:21037 (Arc 1960 / UTM Zone 37S). Easting/northing values are used directly in metres.'
+const ZONE_BOUNDS: Record<FieldImportTargetCrs, { minLon: number; maxLon: number; label: string }> = {
+  'EPSG:21036': { minLon: 30, maxLon: 36, label: 'Arc 1960 / UTM Zone 36S (EPSG:21036)' },
+  'EPSG:21037': { minLon: 36, maxLon: 42, label: 'Arc 1960 / UTM Zone 37S (EPSG:21037)' },
+}
+
+function projectedSrid(crs: FieldImportTargetCrs): string {
+  return crs === 'EPSG:21036' ? SRID_21036 : SRID_21037
+}
+
+function kmlGpxNote(crs: FieldImportTargetCrs): string {
+  return `KML/GPX coordinates are WGS 84 longitude/latitude. Vertices are projected to ${ZONE_BOUNDS[crs].label}. The EPSG:1122 datum operation has 35 m accuracy; verify the regional applicability and control before survey use.`
+}
+
+function geopackageWgs84Note(crs: FieldImportTargetCrs): string {
+  return `GeoPackage coordinates use EPSG:4326 (WGS 84 longitude/latitude). Vertices are projected to ${ZONE_BOUNDS[crs].label}. The EPSG:1122 datum operation has 35 m accuracy; verify control before survey use.`
+}
+
+function geopackageProjectedNote(crs: FieldImportTargetCrs): string {
+  return `GeoPackage coordinates use ${ZONE_BOUNDS[crs].label}. Easting/northing values are used directly in metres.`
+}
+
+function firstGeographicLongitude(report: GeometryImportReport): number | null {
+  for (const feature of report.features) {
+    const geometry = feature.geometry
+    const positions = geometry.type === 'Point'
+      ? [geometry.coordinates]
+      : geometry.type === 'LineString'
+        ? geometry.coordinates
+        : geometry.type === 'Polygon'
+          ? (geometry.coordinates[0] ?? [])
+          : []
+    for (const position of positions) {
+      const lon = position[0]
+      if (typeof lon === 'number' && Number.isFinite(lon)) return lon
+    }
+  }
+  return null
+}
+
+export function resolveFieldImportTargetCrs(
+  report: GeometryImportReport,
+  choice: FieldImportCrsChoice = 'auto'
+): FieldImportTargetCrs {
+  if (choice === 'EPSG:21036' || choice === 'EPSG:21037') return choice
+  if (report.sourceFormat === 'geopackage') {
+    const srsId = typeof report.metadata.srsId === 'number' ? report.metadata.srsId : null
+    if (srsId === 21036) return 'EPSG:21036'
+    if (srsId === 21037) return 'EPSG:21037'
+  }
+  const lon = firstGeographicLongitude(report)
+  return lon !== null && lon < 36 ? 'EPSG:21036' : 'EPSG:21037'
+}
 
 function projectPosition(
   position: number[],
-  mode: CoordinateMode
+  mode: CoordinateMode,
+  targetCrs: FieldImportTargetCrs
 ): { easting: number; northing: number } | null {
   if (!Array.isArray(position) || position.length < 2) return null
   const x = position[0]
@@ -44,10 +94,11 @@ function projectPosition(
   if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) {
     return null
   }
-  if (mode === 'utm37s') return { easting: x, northing: y }
-  if (x < 36 || x > 42 || y < -80 || y > 0) return null
+  if (mode === 'projected') return { easting: x, northing: y }
+  const bounds = ZONE_BOUNDS[targetCrs]
+  if (x < bounds.minLon || x > bounds.maxLon || y < -80 || y > 0) return null
   try {
-    const [easting, northing] = transformPoint(x, y, 'EPSG:4326', SRID_21037)
+    const [easting, northing] = transformPoint(x, y, 'EPSG:4326', projectedSrid(targetCrs))
     if (!Number.isFinite(easting) || !Number.isFinite(northing)) return null
     return { easting, northing }
   } catch {
@@ -118,11 +169,12 @@ function emitPositions(
   featureLabel: string,
   coordinateMode: CoordinateMode,
   sourceShape: NonNullable<CodedFieldPoint['sourceShape']>,
+  targetCrs: FieldImportTargetCrs,
 ): number {
   let skipped = 0
   const featurePoints: CodedFieldPoint[] = []
   positions.forEach((position, index) => {
-    const projected = projectPosition(position, coordinateMode)
+    const projected = projectPosition(position, coordinateMode, targetCrs)
     if (!projected) {
       skipped += 1
       return
@@ -152,22 +204,24 @@ function emitPositions(
  */
 export function geometryReportToFieldPoints(
   report: GeometryImportReport,
-  codeTable: FieldCodeDefinition[]
+  codeTable: FieldCodeDefinition[],
+  choice: FieldImportCrsChoice = 'auto'
 ): KmlGpxFieldImport {
   const warnings = [...report.warnings]
   const errors = [...report.errors]
   const points: CodedFieldPoint[] = []
   let fallbackCount = 0
+  const targetCrs = resolveFieldImportTargetCrs(report, choice)
 
   let coordinateMode: CoordinateMode = 'wgs84'
-  let coordinateNote = KML_GPX_COORDINATE_NOTE
+  let coordinateNote = kmlGpxNote(targetCrs)
 
   if (report.sourceFormat === 'geopackage') {
     const srsId = typeof report.metadata.srsId === 'number' ? report.metadata.srsId : null
-    if (report.features.length > 0 && srsId !== 4326 && srsId !== 21037) {
+    if (report.features.length > 0 && srsId !== 4326 && srsId !== 21036 && srsId !== 21037) {
       errors.push(
         `GeoPackage SRS srs_id=${srsId === null ? 'unknown' : String(srsId)} is not supported. `
-        + 'Only EPSG:4326 (WGS 84) and EPSG:21037 (Arc 1960 / UTM Zone 37S) are supported.'
+        + 'Only EPSG:4326 (WGS 84), EPSG:21036 (Arc 1960 / UTM Zone 36S) and EPSG:21037 (Arc 1960 / UTM Zone 37S) are supported.'
       )
       return {
         sourceFormat: report.sourceFormat,
@@ -178,11 +232,25 @@ export function geometryReportToFieldPoints(
         coordinateNote: 'GeoPackage coordinates were not converted because the SRS is not supported.',
       }
     }
-    if (srsId === 21037) {
-      coordinateMode = 'utm37s'
-      coordinateNote = GEOPACKAGE_UTM37S_COORDINATE_NOTE
+    if (srsId === 21036 || srsId === 21037) {
+      const fileCrs: FieldImportTargetCrs = srsId === 21036 ? 'EPSG:21036' : 'EPSG:21037'
+      if (choice !== 'auto' && choice !== fileCrs) {
+        errors.push(
+          `GeoPackage coordinates are ${ZONE_BOUNDS[fileCrs].label}, which does not match the selected working grid ${ZONE_BOUNDS[choice].label}.`
+        )
+        return {
+          sourceFormat: report.sourceFormat,
+          points: [],
+          featureCount: report.features.length,
+          warnings,
+          errors,
+          coordinateNote: 'GeoPackage coordinates were not converted because the declared grid does not match the file SRS.',
+        }
+      }
+      coordinateMode = 'projected'
+      coordinateNote = geopackageProjectedNote(fileCrs)
     } else if (srsId === 4326) {
-      coordinateNote = GEOPACKAGE_WGS84_COORDINATE_NOTE
+      coordinateNote = geopackageWgs84Note(targetCrs)
     }
   }
 
@@ -199,7 +267,7 @@ export function geometryReportToFieldPoints(
     const geometry = feature.geometry
 
     if (geometry.type === 'Point') {
-      emitPositions([geometry.coordinates], name, resolved.code, elevation, points, errors, `Feature "${name}"`, coordinateMode, 'point')
+      emitPositions([geometry.coordinates], name, resolved.code, elevation, points, errors, `Feature "${name}"`, coordinateMode, 'point', targetCrs)
       return
     }
 
@@ -209,7 +277,7 @@ export function geometryReportToFieldPoints(
         return
       }
       const code = `${resolved.code}_${featureIndex + 1}`
-      emitPositions(geometry.coordinates, name, code, elevation, points, errors, `Feature "${name}"`, coordinateMode, 'line')
+      emitPositions(geometry.coordinates, name, code, elevation, points, errors, `Feature "${name}"`, coordinateMode, 'line', targetCrs)
       return
     }
 
@@ -231,7 +299,7 @@ export function geometryReportToFieldPoints(
         return
       }
       const code = `${resolved.code}_${featureIndex + 1}`
-      emitPositions(vertices, name, code, elevation, points, errors, `Feature "${name}"`, coordinateMode, 'polygon')
+      emitPositions(vertices, name, code, elevation, points, errors, `Feature "${name}"`, coordinateMode, 'polygon', targetCrs)
     }
   })
 

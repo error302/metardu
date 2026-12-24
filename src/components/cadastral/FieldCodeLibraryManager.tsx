@@ -37,6 +37,10 @@ const LIBRARY_STORAGE_KEY = 'metardu_field_code_libraries'
 const ACTIVE_LIBRARY_KEY = 'metardu_active_field_code_library'
 
 const DEFAULT_LIBRARY_NAME = 'Kenya Cadastral (Default)'
+
+function displayLibraryName(name: string, translate: (key: string) => string): string {
+  return name === DEFAULT_LIBRARY_NAME ? translate('fieldFinish.defaultLibraryName') : name
+}
 const DEFAULT_NEW_CODE: Partial<FieldCodeDefinition> = {
   lineType: 'Continuous',
   colorIndex: 7,
@@ -636,12 +640,12 @@ export function FieldCodeLibraryManager({
         </Label>
         <Select value={activeLibraryId ?? ''} onValueChange={id => setActiveLibraryId(id || null)}>
           <SelectTrigger className="w-full sm:w-64">
-            <SelectValue>{activeLibrary?.name ?? tr('fieldFinish.noLibrarySelected')}</SelectValue>
+            <SelectValue>{activeLibrary ? displayLibraryName(activeLibrary.name, tr) : tr('fieldFinish.noLibrarySelected')}</SelectValue>
           </SelectTrigger>
           <SelectContent>
             {libraries.map(lib => (
               <SelectItem key={lib.id} value={lib.id}>
-                {tr('fieldFinish.libraryWithCodes', { name: lib.name, count: lib.codes.length })}
+                {tr('fieldFinish.libraryWithCodes', { name: displayLibraryName(lib.name, tr), count: lib.codes.length })}
               </SelectItem>
             ))}
           </SelectContent>
