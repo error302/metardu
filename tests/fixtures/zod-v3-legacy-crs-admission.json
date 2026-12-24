@@ -1,0 +1,1449 @@
+{
+  "sourceVersion": "3.25.76",
+  "sourceRevision": "af4a47ea",
+  "syntheticOnly": true,
+  "cases": [
+    {
+      "index": 250,
+      "file": "src/lib/validation/apiSchemas.ts",
+      "name": "ComputeTraverseSchema",
+      "input": {
+        "parcel_id": "00000008-0000-4000-8000-000000000001",
+        "backsight_bearing": 0,
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "observations": [
+          {
+            "station": "x",
+            "target": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0
+          },
+          {
+            "station": "x",
+            "target": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0
+          }
+        ]
+      },
+      "success": true,
+      "output": {
+        "parcel_id": "00000008-0000-4000-8000-000000000001",
+        "backsight_bearing": 0,
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "observations": [
+          {
+            "station": "x",
+            "target": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0
+          },
+          {
+            "station": "x",
+            "target": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0
+          }
+        ]
+      }
+    },
+    {
+      "index": 263,
+      "file": "src/lib/validation/apiSchemas.ts",
+      "name": "ComputeTraverseSchema",
+      "input": {
+        "parcel_id": "00000008-0000-4000-8000-000000000001",
+        "backsight_bearing": 0,
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "observations": [
+          {
+            "station": "x",
+            "target": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0
+          },
+          {
+            "station": "x",
+            "target": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0
+          }
+        ]
+      },
+      "success": true,
+      "output": {
+        "parcel_id": "00000008-0000-4000-8000-000000000001",
+        "backsight_bearing": 0,
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "observations": [
+          {
+            "station": "x",
+            "target": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0
+          },
+          {
+            "station": "x",
+            "target": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0
+          }
+        ]
+      }
+    },
+    {
+      "index": 264,
+      "file": "src/lib/validation/apiSchemas.ts",
+      "name": "ComputeTraverseSchema",
+      "input": {
+        "parcel_id": "00000008-0000-4000-8000-000000000001",
+        "backsight_bearing": 0,
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": {
+          "__probeUndefined": true
+        },
+        "observations": [
+          {
+            "station": "x",
+            "target": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0
+          },
+          {
+            "station": "x",
+            "target": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0
+          }
+        ]
+      },
+      "success": true,
+      "output": {
+        "parcel_id": "00000008-0000-4000-8000-000000000001",
+        "backsight_bearing": 0,
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": {
+          "__probeUndefined": true
+        },
+        "observations": [
+          {
+            "station": "x",
+            "target": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0
+          },
+          {
+            "station": "x",
+            "target": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0
+          }
+        ]
+      }
+    },
+    {
+      "index": 289,
+      "file": "src/lib/validation/apiSchemas.ts",
+      "name": "CoordinateSchema",
+      "input": {
+        "point_id": "x",
+        "easting": 500000,
+        "northing": 9800000,
+        "elevation": 0
+      },
+      "success": true,
+      "output": {
+        "point_id": "x",
+        "easting": 500000,
+        "northing": 9800000,
+        "elevation": 0,
+        "srid": 21037
+      }
+    },
+    {
+      "index": 290,
+      "file": "src/lib/validation/apiSchemas.ts",
+      "name": "CoordinateSchema",
+      "input": {
+        "point_id": "x",
+        "easting": 500000,
+        "northing": 9800000,
+        "elevation": 0,
+        "srid": {
+          "__probeUndefined": true
+        }
+      },
+      "success": true,
+      "output": {
+        "point_id": "x",
+        "easting": 500000,
+        "northing": 9800000,
+        "elevation": 0,
+        "srid": 21037
+      }
+    },
+    {
+      "index": 500,
+      "file": "src/lib/validation/apiSchemas.ts",
+      "name": "CreateTraverseObservationSchema",
+      "input": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": 500000,
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      },
+      "success": true,
+      "output": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": 500000,
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      }
+    },
+    {
+      "index": 507,
+      "file": "src/lib/validation/apiSchemas.ts",
+      "name": "CreateTraverseObservationSchema",
+      "input": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": 500000,
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      },
+      "success": true,
+      "output": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": 500000,
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      }
+    },
+    {
+      "index": 508,
+      "file": "src/lib/validation/apiSchemas.ts",
+      "name": "CreateTraverseObservationSchema",
+      "input": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": {
+          "__probeUndefined": true
+        },
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": 500000,
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      },
+      "success": true,
+      "output": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": {
+          "__probeUndefined": true
+        },
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": 500000,
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      }
+    },
+    {
+      "index": 516,
+      "file": "src/lib/validation/apiSchemas.ts",
+      "name": "CreateTraverseObservationSchema",
+      "input": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "closing_easting": 500000,
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      },
+      "success": true,
+      "output": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "closing_easting": 500000,
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      }
+    },
+    {
+      "index": 517,
+      "file": "src/lib/validation/apiSchemas.ts",
+      "name": "CreateTraverseObservationSchema",
+      "input": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": {
+          "__probeUndefined": true
+        },
+        "closing_easting": 500000,
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      },
+      "success": true,
+      "output": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": {
+          "__probeUndefined": true
+        },
+        "closing_easting": 500000,
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      }
+    },
+    {
+      "index": 519,
+      "file": "src/lib/validation/apiSchemas.ts",
+      "name": "CreateTraverseObservationSchema",
+      "input": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      },
+      "success": true,
+      "output": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      }
+    },
+    {
+      "index": 520,
+      "file": "src/lib/validation/apiSchemas.ts",
+      "name": "CreateTraverseObservationSchema",
+      "input": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": {
+          "__probeUndefined": true
+        },
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      },
+      "success": true,
+      "output": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": {
+          "__probeUndefined": true
+        },
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      }
+    },
+    {
+      "index": 522,
+      "file": "src/lib/validation/apiSchemas.ts",
+      "name": "CreateTraverseObservationSchema",
+      "input": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": 500000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      },
+      "success": true,
+      "output": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": 500000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      }
+    },
+    {
+      "index": 523,
+      "file": "src/lib/validation/apiSchemas.ts",
+      "name": "CreateTraverseObservationSchema",
+      "input": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": 500000,
+        "closing_northing": {
+          "__probeUndefined": true
+        },
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      },
+      "success": true,
+      "output": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": 500000,
+        "closing_northing": {
+          "__probeUndefined": true
+        },
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      }
+    },
+    {
+      "index": 525,
+      "file": "src/lib/validation/apiSchemas.ts",
+      "name": "CreateTraverseObservationSchema",
+      "input": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": 500000,
+        "closing_northing": 9800000,
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      },
+      "success": true,
+      "output": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": 500000,
+        "closing_northing": 9800000,
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      }
+    },
+    {
+      "index": 526,
+      "file": "src/lib/validation/apiSchemas.ts",
+      "name": "CreateTraverseObservationSchema",
+      "input": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": 500000,
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": {
+          "__probeUndefined": true
+        },
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      },
+      "success": true,
+      "output": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": 500000,
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": {
+          "__probeUndefined": true
+        },
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      }
+    },
+    {
+      "index": 528,
+      "file": "src/lib/validation/apiSchemas.ts",
+      "name": "CreateTraverseObservationSchema",
+      "input": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": 500000,
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      },
+      "success": true,
+      "output": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": 500000,
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      }
+    },
+    {
+      "index": 529,
+      "file": "src/lib/validation/apiSchemas.ts",
+      "name": "CreateTraverseObservationSchema",
+      "input": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": 500000,
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": {
+          "__probeUndefined": true
+        },
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      },
+      "success": true,
+      "output": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": 500000,
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": {
+          "__probeUndefined": true
+        },
+        "backsight_bearing_sec": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      }
+    },
+    {
+      "index": 531,
+      "file": "src/lib/validation/apiSchemas.ts",
+      "name": "CreateTraverseObservationSchema",
+      "input": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": 500000,
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      },
+      "success": true,
+      "output": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": 500000,
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": 0,
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      }
+    },
+    {
+      "index": 532,
+      "file": "src/lib/validation/apiSchemas.ts",
+      "name": "CreateTraverseObservationSchema",
+      "input": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": 500000,
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": {
+          "__probeUndefined": true
+        },
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      },
+      "success": true,
+      "output": {
+        "parcel_id": 1,
+        "opening_station": "x",
+        "closing_station": "x",
+        "opening_easting": 500000,
+        "opening_northing": 9800000,
+        "opening_rl": 0,
+        "closing_easting": 500000,
+        "closing_northing": 9800000,
+        "backsight_bearing_deg": 0,
+        "backsight_bearing_min": 0,
+        "backsight_bearing_sec": {
+          "__probeUndefined": true
+        },
+        "observations": [
+          {
+            "station": "x",
+            "bs": "x",
+            "fs": "x",
+            "hcl_deg": 0,
+            "hcl_min": 0,
+            "hcl_sec": 0,
+            "hcr_deg": 0,
+            "hcr_min": 0,
+            "hcr_sec": 0,
+            "slope_dist": 1,
+            "va_deg": 0,
+            "va_min": 0,
+            "va_sec": 0,
+            "ih": 0,
+            "th": 0,
+            "remarks": "x"
+          }
+        ]
+      }
+    },
+    {
+      "index": 1790,
+      "file": "src/lib/validation/surveyData.ts",
+      "name": "CoordinateSchema",
+      "input": {
+        "point_id": "x",
+        "easting": 500000,
+        "northing": 9800000,
+        "elevation": 0
+      },
+      "success": true,
+      "output": {
+        "point_id": "x",
+        "easting": 500000,
+        "northing": 9800000,
+        "elevation": 0,
+        "srid": 21037
+      }
+    },
+    {
+      "index": 1791,
+      "file": "src/lib/validation/surveyData.ts",
+      "name": "CoordinateSchema",
+      "input": {
+        "point_id": "x",
+        "easting": 500000,
+        "northing": 9800000,
+        "elevation": 0,
+        "srid": {
+          "__probeUndefined": true
+        }
+      },
+      "success": true,
+      "output": {
+        "point_id": "x",
+        "easting": 500000,
+        "northing": 9800000,
+        "elevation": 0,
+        "srid": 21037
+      }
+    }
+  ]
+}

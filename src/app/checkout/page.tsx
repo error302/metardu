@@ -794,7 +794,7 @@ function CheckoutContent() {
       {/* Mobile sticky footer: the total and the primary action stay in
           thumb reach on every step. */}
       {step < 4 && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border-color)] bg-[var(--bg-primary)]/95 backdrop-blur px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] pt-3 md:hidden">
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border-color)] bg-[color-mix(in_srgb,var(--bg-primary)_95%,transparent)] backdrop-blur px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] pt-3 md:hidden">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="truncate text-xs text-[var(--text-muted)]">{plan.name}{plan.isPerSeat ? ` · ${seatCount} seats` : ''}</p>

@@ -52,16 +52,8 @@ test('oversized constrained arrays are rejected before per-element validation al
   assert.equal(result.error.issues.length, 1)
 })
 
-// MAP-01 (89bb50c5) intentionally requires a declared SRID rather than
-// guessing a coordinate frame. Preserve every other captured v3 wire contract,
-// and require these exact historic inputs to fail ONLY for the missing SRID.
-const explicitCrsCases = new Map([
-  ['ComputeTraverseSchema', new Set([250, 263, 264])],
-  ['CoordinateSchema', new Set([289, 290, 1790, 1791])],
-  ['CreateTraverseObservationSchema', new Set([500, 507, 508, 516, 517, 519, 520, 522, 523, 525, 526, 528, 529, 531, 532])],
-])
-const incompleteClosingCases = new Map([[519, 'closing_easting'], [520, 'closing_easting'], [522, 'closing_northing'], [523, 'closing_northing']])
-test('captured v3 wire contracts preserve outputs except explicit CRS and complete closing coordinate admission', () => {
+// The integrated MAP-01 fixtures declare the grid explicitly, including invalid closing pairs.
+test('captured v3 wire contracts preserve acceptance and exact output keys and values', () => {
   const baseline = JSON.parse(readFileSync('tests/fixtures/zod-v3-wire-contracts.json', 'utf8'))
   assert.equal(baseline.version, '3.25.76')
   assert.equal(baseline.cases.length, 2169)
@@ -69,33 +61,43 @@ test('captured v3 wire contracts preserve outputs except explicit CRS and comple
     const schema = require(path.resolve(item.file))[item.name]
     const result = schema.safeParse(decode(item.input))
     const label = `${item.file}:${item.name} case ${index}`
-    if (explicitCrsCases.get(item.name)?.has(index)) {
-      assert.equal(item.success, true, label)
-      assert.equal(decode(item.input).srid, undefined, label)
-      assert.equal(result.success, false, label)
-      assert.deepEqual(result.error.issues.map(issue => ({path: issue.path, code: issue.code})),
-        [{path: ['srid'], code: 'invalid_type'}], label)
-      // Explicitly declare the grid for these synthetic historic UTM 37S coordinates;
-      // all other accepted values and output keys must still be unchanged.
-      const declared = schema.safeParse({ ...decode(item.input), srid: 21037 })
-      const missingClosing = incompleteClosingCases.get(index)
-      if (missingClosing) {
-        assert.equal(item.name, 'CreateTraverseObservationSchema', label)
-        assert.equal(decode(item.input)[missingClosing], undefined, label)
-        assert.equal(declared.success, false, label + ' with incomplete closing pair')
-        assert.deepEqual(declared.error.issues.map(issue => ({path: issue.path, code: issue.code})),
-          [{path: [missingClosing], code: 'custom'}], label)
-      } else {
-        assert.equal(declared.success, true, label + ' with explicit CRS')
-        assert.deepEqual(encode(declared.data), { ...item.output, srid: 21037 }, label)
-      }
-      continue
-    }
     assert.equal(result.success, item.success, label)
     if (result.success) assert.deepEqual(encode(result.data), item.output, label)
   }
 })
 
+// Also retain exact old pre-MAP-01 requests instead of replacing the safety
+// regression evidence with only the new accepted wire declarations.
+test('historical requests require an explicit CRS and complete closing coordinates', () => {
+  const baseline = JSON.parse(readFileSync('tests/fixtures/zod-v3-legacy-crs-admission.json', 'utf8'))
+  assert.equal(baseline.syntheticOnly, true)
+  assert.equal(baseline.sourceVersion, '3.25.76')
+  assert.equal(baseline.cases.length, 22)
+  const incompleteClosing = new Map([[519, 'closing_easting'], [520, 'closing_easting'], [522, 'closing_northing'], [523, 'closing_northing']])
+  for (const item of baseline.cases) {
+    const schema = require(path.resolve(item.file))[item.name]
+    const label = `${item.name} historical case ${item.index}`
+    assert.equal(item.success, true, label)
+    const input = decode(item.input)
+    assert.equal(input.srid, undefined, label)
+    const rejected = schema.safeParse(input)
+    assert.equal(rejected.success, false, label)
+    assert.deepEqual(rejected.error.issues.map(issue => ({path: issue.path, code: issue.code})),
+      [{path: ['srid'], code: 'invalid_type'}], label)
+    const declared = schema.safeParse({ ...input, srid: 21037 })
+    const missingClosing = incompleteClosing.get(item.index)
+    if (missingClosing) {
+      assert.equal(item.name, 'CreateTraverseObservationSchema', label)
+      assert.equal(input[missingClosing], undefined, label)
+      assert.equal(declared.success, false, label)
+      assert.deepEqual(declared.error.issues.map(issue => ({path: issue.path, code: issue.code})),
+        [{path: [missingClosing], code: 'custom'}], label)
+    } else {
+      assert.equal(declared.success, true, label)
+      assert.deepEqual(encode(declared.data), { ...item.output, srid: 21037 }, label)
+    }
+  }
+})
 test('retained synthetic v3 revisions retain their hashes, original evidence and geometry', () => {
   const baseline = JSON.parse(readFileSync('tests/fixtures/zod-v3-retained-surfaces.json', 'utf8'))
   assert.equal(baseline.syntheticOnly, true)

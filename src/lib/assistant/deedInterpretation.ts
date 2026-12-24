@@ -150,7 +150,8 @@ function collectBearings(text: string): RawBearing[] {
 }
 
 function unitLabel(unit: string): 'm' | 'ft' {
-  return /^ft|feet/i.test(unit) ? 'ft' : 'm'
+  // DISTANCE_RE captures the whole unit token: ft, feet, m, metre(s), meter(s).
+  return /^(?:ft|feet)$/i.test(unit) ? 'ft' : 'm'
 }
 
 export function interpretDeed(text: string, now: Date = new Date()): DeedInterpretation {

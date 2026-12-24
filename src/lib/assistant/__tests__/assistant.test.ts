@@ -86,7 +86,26 @@ describe('deed interpretation', () => {
     const result = interpretDeed(text, new Date('2026-12-21T09:00:00.000Z'))
     expect(result.calls).toHaveLength(3)
     expect(result.calls[0].distanceM).toBeCloseTo(30.48, 6)
+    expect(result.calls[0].distanceUnit).toBe('ft')
     expect(result.uncertainties.join(' ')).toMatch(/Feet were converted/)
+  })
+
+  test('treats the spelled unit feet as feet, including mixed case', () => {
+    const text = 'Thence N 0°00\'00" E 50 FEET to beacon A; thence S 90°00\'00" E 50 Feet; thence S 0°00\'00" W 50 feet.'
+    const result = interpretDeed(text, new Date('2026-12-21T09:00:00.000Z'))
+    expect(result.calls).toHaveLength(3)
+    expect(result.calls.map((call) => call.distanceUnit)).toEqual(['ft', 'ft', 'ft'])
+    expect(result.calls[0].distanceM).toBeCloseTo(15.24, 6)
+    expect(result.uncertainties.join(' ')).toMatch(/Feet were converted/)
+  })
+
+  test('keeps metre calls in metres and does not treat unrelated tokens as feet', () => {
+    const text = 'Thence N 0°00\'00" E 30.0 metres to beacon A; thence S 90°00\'00" E 40 m; thence S 0°00\'00" W 30 meters.'
+    const result = interpretDeed(text, new Date('2026-12-21T09:00:00.000Z'))
+    expect(result.calls).toHaveLength(3)
+    expect(result.calls.map((call) => call.distanceUnit)).toEqual(['m', 'm', 'm'])
+    expect(result.calls[0].distanceM).toBeCloseTo(30, 6)
+    expect(result.uncertainties.join(' ')).not.toMatch(/Feet were converted/)
   })
 })
 

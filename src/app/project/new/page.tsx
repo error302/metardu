@@ -473,7 +473,7 @@ export default function NewProjectPage() {
           {/* Actions — fixed above the global bottom nav on mobile so Create
               stays reachable anywhere in the long form (P0 mobile, verified
               on-device; sticky bottom did not engage under app ancestors). */}
-          <div className="fixed inset-x-0 bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:static md:inset-x-auto z-10 -mx-4 md:mx-0 flex items-center gap-3 border-t border-[var(--border-color)] bg-[var(--bg-primary)]/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:pb-3 backdrop-blur-sm">
+          <div className="fixed inset-x-0 bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:static md:inset-x-auto z-10 -mx-4 md:mx-0 flex items-center gap-3 border-t border-[var(--border-color)] bg-[color-mix(in_srgb,var(--bg-primary)_95%,transparent)] px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:pb-3 backdrop-blur-sm">
             <Link href="/projects"
               className="inline-flex min-h-11 items-center px-5 py-2.5 text-sm text-[var(--text-secondary)] border border-[var(--border-color)] rounded-lg hover:border-[var(--border-hover)] transition-colors">
               Cancel

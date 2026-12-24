@@ -5468,7 +5468,8 @@
             "ih": 0,
             "th": 0
           }
-        ]
+        ],
+        "srid": 21037
       },
       "success": true,
       "output": {
@@ -5510,7 +5511,8 @@
             "ih": 0,
             "th": 0
           }
-        ]
+        ],
+        "srid": 21037
       }
     },
     {
@@ -6110,7 +6112,8 @@
             "ih": 0,
             "th": 0
           }
-        ]
+        ],
+        "srid": 21037
       },
       "success": true,
       "output": {
@@ -6151,7 +6154,8 @@
             "ih": 0,
             "th": 0
           }
-        ]
+        ],
+        "srid": 21037
       }
     },
     {
@@ -6198,7 +6202,8 @@
             "ih": 0,
             "th": 0
           }
-        ]
+        ],
+        "srid": 21037
       },
       "success": true,
       "output": {
@@ -6242,7 +6247,8 @@
             "ih": 0,
             "th": 0
           }
-        ]
+        ],
+        "srid": 21037
       }
     },
     {
@@ -6564,7 +6570,8 @@
         "point_id": "x",
         "easting": 500000,
         "northing": 9800000,
-        "elevation": 0
+        "elevation": 0,
+        "srid": 21037
       },
       "success": true,
       "output": {
@@ -6583,9 +6590,7 @@
         "easting": 500000,
         "northing": 9800000,
         "elevation": 0,
-        "srid": {
-          "__probeUndefined": true
-        }
+        "srid": 21037
       },
       "success": true,
       "output": {
@@ -10255,7 +10260,8 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       },
       "success": true,
       "output": {
@@ -10289,7 +10295,8 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       }
     },
     {
@@ -10555,7 +10562,8 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       },
       "success": true,
       "output": {
@@ -10588,7 +10596,8 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       }
     },
     {
@@ -10627,7 +10636,8 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       },
       "success": true,
       "output": {
@@ -10663,7 +10673,8 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       }
     },
     {
@@ -10967,7 +10978,8 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       },
       "success": true,
       "output": {
@@ -11000,7 +11012,8 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       }
     },
     {
@@ -11039,7 +11052,8 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       },
       "success": true,
       "output": {
@@ -11075,7 +11089,8 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       }
     },
     {
@@ -11149,41 +11164,10 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       },
-      "success": true,
-      "output": {
-        "parcel_id": 1,
-        "opening_station": "x",
-        "closing_station": "x",
-        "opening_easting": 500000,
-        "opening_northing": 9800000,
-        "opening_rl": 0,
-        "closing_northing": 9800000,
-        "backsight_bearing_deg": 0,
-        "backsight_bearing_min": 0,
-        "backsight_bearing_sec": 0,
-        "observations": [
-          {
-            "station": "x",
-            "bs": "x",
-            "fs": "x",
-            "hcl_deg": 0,
-            "hcl_min": 0,
-            "hcl_sec": 0,
-            "hcr_deg": 0,
-            "hcr_min": 0,
-            "hcr_sec": 0,
-            "slope_dist": 1,
-            "va_deg": 0,
-            "va_min": 0,
-            "va_sec": 0,
-            "ih": 0,
-            "th": 0,
-            "remarks": "x"
-          }
-        ]
-      }
+      "success": false
     },
     {
       "file": "src/lib/validation/apiSchemas.ts",
@@ -11221,44 +11205,10 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       },
-      "success": true,
-      "output": {
-        "parcel_id": 1,
-        "opening_station": "x",
-        "closing_station": "x",
-        "opening_easting": 500000,
-        "opening_northing": 9800000,
-        "opening_rl": 0,
-        "closing_easting": {
-          "__probeUndefined": true
-        },
-        "closing_northing": 9800000,
-        "backsight_bearing_deg": 0,
-        "backsight_bearing_min": 0,
-        "backsight_bearing_sec": 0,
-        "observations": [
-          {
-            "station": "x",
-            "bs": "x",
-            "fs": "x",
-            "hcl_deg": 0,
-            "hcl_min": 0,
-            "hcl_sec": 0,
-            "hcr_deg": 0,
-            "hcr_min": 0,
-            "hcr_sec": 0,
-            "slope_dist": 1,
-            "va_deg": 0,
-            "va_min": 0,
-            "va_sec": 0,
-            "ih": 0,
-            "th": 0,
-            "remarks": "x"
-          }
-        ]
-      }
+      "success": false
     },
     {
       "file": "src/lib/validation/apiSchemas.ts",
@@ -11331,41 +11281,10 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       },
-      "success": true,
-      "output": {
-        "parcel_id": 1,
-        "opening_station": "x",
-        "closing_station": "x",
-        "opening_easting": 500000,
-        "opening_northing": 9800000,
-        "opening_rl": 0,
-        "closing_easting": 500000,
-        "backsight_bearing_deg": 0,
-        "backsight_bearing_min": 0,
-        "backsight_bearing_sec": 0,
-        "observations": [
-          {
-            "station": "x",
-            "bs": "x",
-            "fs": "x",
-            "hcl_deg": 0,
-            "hcl_min": 0,
-            "hcl_sec": 0,
-            "hcr_deg": 0,
-            "hcr_min": 0,
-            "hcr_sec": 0,
-            "slope_dist": 1,
-            "va_deg": 0,
-            "va_min": 0,
-            "va_sec": 0,
-            "ih": 0,
-            "th": 0,
-            "remarks": "x"
-          }
-        ]
-      }
+      "success": false
     },
     {
       "file": "src/lib/validation/apiSchemas.ts",
@@ -11403,44 +11322,10 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       },
-      "success": true,
-      "output": {
-        "parcel_id": 1,
-        "opening_station": "x",
-        "closing_station": "x",
-        "opening_easting": 500000,
-        "opening_northing": 9800000,
-        "opening_rl": 0,
-        "closing_easting": 500000,
-        "closing_northing": {
-          "__probeUndefined": true
-        },
-        "backsight_bearing_deg": 0,
-        "backsight_bearing_min": 0,
-        "backsight_bearing_sec": 0,
-        "observations": [
-          {
-            "station": "x",
-            "bs": "x",
-            "fs": "x",
-            "hcl_deg": 0,
-            "hcl_min": 0,
-            "hcl_sec": 0,
-            "hcr_deg": 0,
-            "hcr_min": 0,
-            "hcr_sec": 0,
-            "slope_dist": 1,
-            "va_deg": 0,
-            "va_min": 0,
-            "va_sec": 0,
-            "ih": 0,
-            "th": 0,
-            "remarks": "x"
-          }
-        ]
-      }
+      "success": false
     },
     {
       "file": "src/lib/validation/apiSchemas.ts",
@@ -11513,7 +11398,8 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       },
       "success": true,
       "output": {
@@ -11546,7 +11432,8 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       }
     },
     {
@@ -11585,7 +11472,8 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       },
       "success": true,
       "output": {
@@ -11621,7 +11509,8 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       }
     },
     {
@@ -11695,7 +11584,8 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       },
       "success": true,
       "output": {
@@ -11728,7 +11618,8 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       }
     },
     {
@@ -11767,7 +11658,8 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       },
       "success": true,
       "output": {
@@ -11803,7 +11695,8 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       }
     },
     {
@@ -11877,7 +11770,8 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       },
       "success": true,
       "output": {
@@ -11910,7 +11804,8 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       }
     },
     {
@@ -11949,7 +11844,8 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       },
       "success": true,
       "output": {
@@ -11985,7 +11881,8 @@
             "th": 0,
             "remarks": "x"
           }
-        ]
+        ],
+        "srid": 21037
       }
     },
     {
@@ -37252,7 +37149,8 @@
         "point_id": "x",
         "easting": 500000,
         "northing": 9800000,
-        "elevation": 0
+        "elevation": 0,
+        "srid": 21037
       },
       "success": true,
       "output": {
@@ -37271,9 +37169,7 @@
         "easting": 500000,
         "northing": 9800000,
         "elevation": 0,
-        "srid": {
-          "__probeUndefined": true
-        }
+        "srid": 21037
       },
       "success": true,
       "output": {
