@@ -8,9 +8,11 @@ let mockOwner: string | null = '11111111-1111-4111-8111-111111111111'
 const mockReplace = jest.fn()
 jest.mock('next-auth/react', () => ({ useSession: () => ({ status: mockOwner ? 'authenticated' : 'unauthenticated', data: mockOwner ? { user: { id: mockOwner } } : null }) }))
 
+let mockSearch = new URLSearchParams()
 jest.mock('next/navigation', () => ({
   redirect: (url: string) => { throw new Error(`NEXT_REDIRECT:${url}`) },
   useRouter: () => ({ replace: mockReplace }),
+  useSearchParams: () => mockSearch,
 }))
 jest.mock('@/lib/mobile/syncService', () => ({ syncService: {
   startAutoSync: jest.fn(), stopAutoSync: jest.fn(), syncPending: jest.fn(), forceSync: jest.fn(), getSyncStatus: jest.fn(),
@@ -33,6 +35,7 @@ jest.mock('@/components/fieldbook/UniversalMobileObservationForm', () => ({ Univ
 
 beforeEach(() => {
   jest.clearAllMocks()
+  mockSearch = new URLSearchParams()
   mockOwner = '11111111-1111-4111-8111-111111111111'
   mockRow = { station: 'P1', easting: '0', northing: '10' }
   mockPulledReading = undefined
@@ -49,9 +52,14 @@ afterEach(() => jest.restoreAllMocks())
 const renderEntry = () => render(<MobileObservationEntry projectId="synthetic-project" />)
 
 test('legacy /mobile/field links redirect into the standard collector with their project and workflow', async () => {
-  await expect(MobileFieldPage({ searchParams: Promise.resolve({ project: 'chosen-project', survey: 'traverse' }) }))
-    .rejects.toThrow('NEXT_REDIRECT:/field/collect?projectId=chosen-project&workflow=traverse')
-  await expect(MobileFieldPage({ searchParams: Promise.resolve({}) })).rejects.toThrow('NEXT_REDIRECT:/field/collect')
+  mockSearch = new URLSearchParams('project=chosen-project&survey=traverse')
+  const first = render(<MobileFieldPage />)
+  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/field/collect?projectId=chosen-project&workflow=traverse'))
+  first.unmount()
+  mockReplace.mockClear()
+  mockSearch = new URLSearchParams()
+  render(<MobileFieldPage />)
+  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/field/collect'))
 })
 
 test('a paused attempt explains retained records and never labels the attempt as a completed sync', async () => {
