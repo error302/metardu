@@ -19,7 +19,7 @@ import { Card } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/components/ui/table'
 import { Toaster } from '@/components/ui/sonner'
-import { Plus, Upload, Play, Download } from 'lucide-react'
+import { AlertTriangle, Plus, Upload, Play, Download } from 'lucide-react'
 import {
   fieldToFinish,
   fieldToFinishDXF,
@@ -473,7 +473,7 @@ export function ColumnMappingImport({
               {hasRequiredMappings ? (
                 <span className="ms-2 text-xs text-[var(--success)] font-semibold">✓ {tr('fieldFinish.ready')}</span>
               ) : (
-                <span className="ms-2 text-xs text-[var(--text-muted)]">⚠ {tr('fieldFinish.required')}</span>
+                <span className="ms-2 text-xs text-[var(--text-muted)]"><AlertTriangle className="inline size-3 me-1" aria-hidden="true" />{tr('fieldFinish.required')}</span>
               )}
             </div>
             {dataLines.length > preview.length && <p role="alert" className="mt-2 text-sm text-[var(--warning)]">{tr('fieldFinish.rowsInvalid', { count: dataLines.length - preview.length })}</p>}

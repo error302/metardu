@@ -41,7 +41,7 @@ h1, h2, h3 { text-wrap: balance; }
   --surface-overlay: #222427;
   --ink: #F7F4F0;
   --ink-secondary: #B8B2AB;
-  --ink-muted: #8D8880;
+  --ink-muted: #A39E96;
   --line: #2B2F31;
   --line-hover: #3E4447;
 
@@ -209,7 +209,7 @@ html[data-theme="light"] {
   --surface-overlay: #222427;
   --ink: #F7F4F0;
   --ink-secondary: #B8B2AB;
-  --ink-muted: #8D8880;
+  --ink-muted: #A39E96;
   --line: #2B2F31;
   --line-hover: #3E4447;
 
