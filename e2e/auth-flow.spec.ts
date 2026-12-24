@@ -90,19 +90,29 @@ test.describe('Authentication Flow — Login', () => {
 
   test('OAuth buttons are visible (Google & Microsoft)', async ({ page }) => {
     await page.goto('/login')
-    await expect(page.locator('text=Continue with Google')).toBeVisible()
-    await expect(page.locator('text=Continue with Microsoft')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Continue with Google', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Continue with Microsoft', exact: true })).toBeVisible()
   })
 
   test('OAuth buttons show loading state on click', async ({ page }) => {
     await page.goto('/login')
 
-    // Click Google OAuth button
-    await page.locator('text=Continue with Google').click()
-    // Should show connecting state (even if it fails)
-    await expect(page.locator('text=Connecting').first()).toBeVisible({ timeout: 5000 }).catch(() => {
-      // OAuth flow might redirect or fail — that's okay for UI testing
+    const google = page.getByRole('button', { name: 'Continue with Google', exact: true })
+    await expect(google).toBeVisible()
+    // Hold synthetic provider discovery to observe loading without third-party OAuth.
+    let release: () => void = () => {}
+    const pending = new Promise<void>(resolve => { release = resolve })
+    await page.route('**/api/auth/providers', async route => {
+      await pending
+      await route.fulfill({ status: 503, body: '{}' })
     })
+    try {
+      await google.click()
+      await expect(page.getByRole('button', { name: 'Connecting...', exact: true })).toBeDisabled()
+      await expect(page.getByRole('button', { name: 'Continue with Microsoft', exact: true })).toBeDisabled()
+    } finally {
+      release()
+    }
   })
 })
 

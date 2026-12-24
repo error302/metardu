@@ -7,10 +7,11 @@ async function expectNoHorizontalOverflow(page: Page) {
 }
 
 async function expectCurrentPricing(page: Page) {
+  await page.getByRole('combobox', { name: 'Pricing currency' }).selectOption('KES')
   for (const id of ['free', 'pro', 'team']) {
     const plan = PLAN_CATALOG.find(item => item.id === id)
     if (!plan) throw new Error('Missing maintained plan: ' + id)
-    const card = page.getByRole('heading', { name: id[0].toUpperCase() + id.slice(1), exact: true }).locator('..')
+    const card = page.getByRole('heading', { name: id[0].toUpperCase() + id.slice(1), exact: true }).locator('../..')
     await expect(card).toContainText('KSh ' + plan.prices.KES.toLocaleString('en-KE'))
   }
 }
@@ -26,10 +27,10 @@ test.describe('Responsive Design — Mobile', () => {
 
   test('pricing cards visible on mobile', async ({ page }) => {
     await page.goto('/')
-    // Scroll to pricing section first
-    await page.locator('text=Start free, scale as you grow').scrollIntoViewIfNeeded()
+    await page.getByRole('link', { name: 'View plans and pricing', exact: true }).click()
+    await expect(page).toHaveURL(/\/pricing$/)
     await expectCurrentPricing(page)
-    await expect(page.getByRole('link', { name: 'Start Pro', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Choose Pro', exact: true })).toBeVisible()
     await expectNoHorizontalOverflow(page)
   })
 
@@ -84,7 +85,10 @@ test.describe('Responsive Design — Desktop', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Field evidence in.\s*Checked drawings out./)
     await expectNoHorizontalOverflow(page)
     await expect(page.getByRole('heading', { name: 'Bring in observations', exact: true })).toBeVisible()
+    await page.getByRole('link', { name: 'View plans and pricing', exact: true }).click()
+    await expect(page).toHaveURL(/\/pricing$/)
     await expectCurrentPricing(page)
+    await expectNoHorizontalOverflow(page)
   })
 })
 
