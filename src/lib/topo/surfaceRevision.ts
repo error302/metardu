@@ -6,6 +6,7 @@ import { AppError, NotFoundError } from '@/lib/api/errors'
 import { canonicalJson } from '@/lib/provenance/canonicalJson'
 import { pointImportReferenceHash } from '@/lib/import/pointImportServer'
 import { resolveStageReference } from '@/lib/workspaces/stageReference'
+import { fromReferenceSystemRow } from '@/lib/spatial/projectReferenceSystem'
 import { retainedRequestSchema, terrainDomainSchema, surfaceBreakline } from './surfaceRequest'
 import { normalizeTerrainDomain } from './terrainDomainValidation'
 
@@ -48,6 +49,20 @@ function invalid(): never {
   throw new AppError('This saved surface lacks consistent source and output evidence. Review or recompute a new revision; the retained original was not changed.', 409, 'SURFACE_REVISION_UNVERIFIED')
 }
 
+/**
+ * Surface-source-v2 snapshots pre-date the authority-derived axisOrder metadata.
+ * The old normalizer always used metres and the legacy easting/northing axis
+ * convention. Match the exact historical canonical hash only for that frame;
+ * never rewrite the retained snapshot or accept an arbitrary digest.
+ */
+function matchesRetainedReferenceHash(reference: Record<string, unknown>, expected: string): boolean {
+  if (pointImportReferenceHash(reference) === expected) return true
+  const record = fromReferenceSystemRow(reference)
+  if (!record || record.prs.units !== 'metres' || record.prs.axisOrder !== 'easting_northing') return false
+  const { axisOrder: _axisOrder, ...legacyPrs } = record.prs
+  const legacyHash = createHash('sha256').update(canonicalJson({ ...record, prs: legacyPrs }), 'utf8').digest('hex')
+  return legacyHash === expected
+}
 export function verifySurfaceRevision(row: SurfaceRevisionRow) {
   const result = resultSchema.safeParse(row.result), contours = contoursSchema.safeParse(row.lines)
   if (!result.success || !contours.success) return invalid()
@@ -80,7 +95,7 @@ export function verifySurfaceRevision(row: SurfaceRevisionRow) {
   } else if (result.data.domain || raw.sourceMesh || result.data.outputIntegrity.domainHash || result.data.outputIntegrity.sourceMeshHash) return invalid()
   if (!reference.code || !reference.verticalDatum || reference.code !== row.crs || row.contour_crs !== row.crs
     || snapshot.reference.project_id !== row.project_id
-    || pointImportReferenceHash(snapshot.reference) !== snapshot.referenceHash
+    || !matchesRetainedReferenceHash(snapshot.reference, snapshot.referenceHash)
     || hashSurfaceValue(raw.snapshot) !== row.input_hash
     || hashSurfaceValue(row.lines) !== result.data.outputIntegrity.contoursHash
     || hashSurfaceValue(raw.mesh) !== result.data.outputIntegrity.meshHash
