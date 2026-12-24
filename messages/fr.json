@@ -102,6 +102,7 @@
     "new": "Nouveau",
     "tryAgain": "Réessayer",
     "pageLoadFailed": "Un problème est survenu lors du chargement de cette page. Il s'agit généralement d'un problème temporaire.",
+    "assetLoadFailed": "Une partie de la page n'a pas pu être chargée. Enregistrez tout travail accessible dans d'autres onglets avant de recharger cette page.",
     "reload": "Recharger la page",
     "exportPdf": "Exporter au PDF",
     "exportCsv": "Exporter au CSV",

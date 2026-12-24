@@ -102,6 +102,7 @@
     "new": "Neu",
     "tryAgain": "Erneut versuchen",
     "pageLoadFailed": "Beim Laden dieser Seite ist ein Problem aufgetreten. Dies ist normalerweise ein vorübergehendes Problem.",
+    "assetLoadFailed": "Ein Teil der Seite konnte nicht geladen werden. Speichern Sie alle Arbeiten, auf die Sie in anderen Tabs zugreifen können, bevor Sie diese Seite neu laden.",
     "reload": "Seite neu laden",
     "exportPdf": "PDF exportieren",
     "exportCsv": "CSV exportieren",

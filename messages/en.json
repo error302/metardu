@@ -102,6 +102,7 @@
     "new": "New",
     "tryAgain": "Try again",
     "pageLoadFailed": "There was a problem loading this page. This is usually a temporary issue.",
+    "assetLoadFailed": "Part of the page could not load. Save any work you can access in other tabs before reloading this page.",
     "reload": "Reload page",
     "exportPdf": "Export PDF",
     "exportCsv": "Export CSV",

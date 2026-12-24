@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react'
 import Link from 'next/link'
-import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { useTr } from '@/lib/i18n/client'
 import { logger } from '@/lib/logger'
 import { isAssetLoadError, reloadCurrentDocument } from '@/lib/app/documentRecovery'
 
@@ -27,7 +27,7 @@ interface AppErrorBoundaryProps {
  * - Supports a context prop for area-specific messages
  */
 export default function AppErrorBoundary({ error, reset, context }: AppErrorBoundaryProps) {
-  const { t } = useLanguage()
+  const tr = useTr()
   const assetFailed = isAssetLoadError(error)
   useEffect(() => {
     // Report to Sentry via dynamic import
@@ -65,13 +65,13 @@ export default function AppErrorBoundary({ error, reset, context }: AppErrorBoun
           className="text-xl font-semibold mb-2"
           style={{ color: 'var(--text-primary)' }}
         >
-          {context ?? t('common.error')}
+          {context ?? tr('common.error')}
         </h2>
 
         <p className="text-sm mb-6 break-words [overflow-wrap:anywhere]" style={{ color: 'var(--text-muted)' }}>
-          {error.message ?? t('common.pageLoadFailed')}
+          {error.message ?? tr('common.pageLoadFailed')}
         </p>
-        {assetFailed && <p className="text-sm mb-6" style={{ color: 'var(--text-secondary)' }}>{t('common.error')}</p>}
+        {assetFailed && <p className="text-sm mb-6" style={{ color: 'var(--text-secondary)' }}>{tr('common.assetLoadFailed')}</p>}
 
         <div className="flex gap-3 justify-center flex-wrap">
           <button
@@ -79,14 +79,14 @@ export default function AppErrorBoundary({ error, reset, context }: AppErrorBoun
             className="px-5 py-2.5 rounded-lg font-semibold text-sm transition-colors"
             style={{ background: 'var(--accent)', color: '#000' }}
           >
-            {assetFailed ? t('common.reload') : t('common.tryAgain')}
+            {assetFailed ? tr('common.reload') : tr('common.tryAgain')}
           </button>
           <Link
             href="/dashboard"
             className="px-5 py-2.5 rounded-lg font-semibold text-sm transition-colors inline-flex items-center gap-1.5"
             style={{ border: '1px solid var(--border-color)', color: 'var(--text-secondary)' }}
           >
-            {t('nav.dashboard')}
+            {tr('nav.dashboard')}
           </Link>
         </div>
 
