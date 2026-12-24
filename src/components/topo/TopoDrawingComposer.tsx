@@ -281,7 +281,6 @@ export default function TopoDrawingComposer({ projectId }: TopoDrawingComposerPr
 }
 
 function DrawingWorkspace({ projectId }: TopoDrawingComposerProps) {
-  const tr = useTr()
   const [points, setPoints] = useState<SurveyPointRow[]>([])
   const [horizontalCrs, setHorizontalCrs] = useState('')
   const [verticalDatum, setVerticalDatum] = useState('')

@@ -103,7 +103,7 @@ function OwnedCollector({ ownerId, projectId }: { ownerId: string; projectId: st
     }
     void load()
     return () => { active = false; controller.abort() }
-  }, [ownerId, projectId, referenceKey])
+  }, [ownerId, projectId, referenceKey, tr])
   const preview = useMemo((): { snapshot: VerticalityCaptureSnapshot | null; error: string | null } => {
     if (!reference) return { snapshot: null, error: 'A declared project reference is required.' }
     try {

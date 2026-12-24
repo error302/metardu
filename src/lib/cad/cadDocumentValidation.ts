@@ -20,6 +20,22 @@ const point = z.object({
   northing: finiteCoordinate.optional(),
   symbol: z.string().max(64).optional(),
   locked: z.boolean().optional(),
+  layerId: z.string().min(1).max(128).optional(),
+})
+
+const validLayerWeights = [0.05, 0.09, 0.13, 0.18, 0.25, 0.35, 0.5, 0.7, 1.0, 1.4, 2.0] as const
+const layerSchema = z.object({
+  id: z.string().min(1).max(128),
+  name: z.string().trim().min(1).max(64),
+  type: z.enum(['standard', 'annotation', 'survey-control', 'reference', 'qc']),
+  visible: z.boolean(),
+  locked: z.boolean(),
+  order: z.number().finite().min(-1_000_000).max(1_000_000),
+  color: z.string().min(1).max(32),
+  lineWeight: z.union(validLayerWeights.map(weight => z.literal(weight))),
+  lineType: z.enum(['CONTINUOUS', 'DASHED', 'DOTTED', 'CENTER', 'PHANTOM']),
+  description: z.string().max(256).optional(),
+  system: z.boolean().optional(),
 })
 
 export const cadDocumentSchema = z.object({
@@ -34,6 +50,7 @@ export const cadDocumentSchema = z.object({
     distanceM: z.number().finite().nonnegative().optional(),
     type: z.enum(['standard', 'road', 'water', 'fence']),
     roadLabel: z.string().max(128).optional(),
+    layerId: z.string().min(1).max(128).optional(),
   })).max(20_000),
   annotations: z.array(z.object({
     id: z.string().min(1).max(128),
@@ -46,6 +63,7 @@ export const cadDocumentSchema = z.object({
     color: z.string().max(32).optional(),
     x2: z.number().finite().optional(),
     y2: z.number().finite().optional(),
+    layerId: z.string().min(1).max(128).optional(),
   })).max(20_000),
   northArrow: z.object({
     x: z.number().finite(),
@@ -88,6 +106,8 @@ export const cadDocumentSchema = z.object({
   originNorthing: finiteCoordinate.optional(),
   coordinateReferenceSystem: z.string().trim().min(1).max(64).optional(),
   starterSheet: z.enum(['sample-lot', 'bomet-scheme']).optional(),
+  layers: z.array(layerSchema).max(1_000).optional(),
+  activeLayerId: z.string().min(1).max(128).optional(),
 }).superRefine((document, context) => {
   for (const [index, shape] of document.annotations.entries()) {
     if (shape.type !== 'rectangle' && shape.type !== 'circle') continue

@@ -43,7 +43,6 @@ interface CrossSection {
 }
 
 export default function ProfilesPage() {
-  const tr = useTr()
   const params = useParams<{ id: string }>()
   const dbClient = createClient();
   const [project, setProject] = useState<Project | null>(null);

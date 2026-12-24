@@ -1,3 +1,4 @@
+/* eslint-disable no-restricted-syntax -- Explicit synthetic CRS oracle fixtures, never map/project defaults. */
 import { transformCoordinates, getSupportedCRS } from '../transform'
 import { convertDatum } from '@/lib/compute/pythonService'
 import { transformPoint } from '@/lib/spatial/projectCrs'

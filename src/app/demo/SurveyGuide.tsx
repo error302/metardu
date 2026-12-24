@@ -81,7 +81,6 @@ function Evidence({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export default function SurveyGuide() {
-  const tr = useTr()
   const [step, setStep] = useState(0)
   const [furthest, setFurthest] = useState(0)
   const [selected, setSelected] = useState(0)

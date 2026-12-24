@@ -49,6 +49,11 @@ function sel(beaconIds: string[] = [], boundaryIds: string[] = [], annotationIds
   }
 }
 
+function expectOk<T>(value: T | null): T {
+  if (value === null) throw new Error('expected a non-null result')
+  return value
+}
+
 describe('cadGeometryEditing — primitives', () => {
   describe('rotatePoint', () => {
     it('rotates 90° about origin', () => {
@@ -176,15 +181,14 @@ describe('cadGeometryEditing — document operations', () => {
   describe('splitBoundary', () => {
     it('splits a boundary at its midpoint', () => {
       const doc = makeDoc([b1, b2], [e1])
-      const res = splitBoundary(doc, 'e1', 50, 0)
-      expect(res).not.toBeNull()
-      expect(res!.doc.beacons).toHaveLength(3)
-      expect(res!.doc.boundaries).toHaveLength(2)
+      const res = expectOk(splitBoundary(doc, 'e1', 50, 0))
+      expect(res.doc.beacons).toHaveLength(3)
+      expect(res.doc.boundaries).toHaveLength(2)
       // New beacon at (50,0)
-      const nb = res!.doc.beacons.find(b => b.label === 'B3')
+      const nb = res.doc.beacons.find(b => b.label === 'B3')
       expect(nb?.x).toBeCloseTo(50, 4)
       expect(nb?.y).toBeCloseTo(0, 4)
-      expect(res!.message).toContain('Split boundary into two legs')
+      expect(res.message).toContain('Split boundary into two legs')
     })
 
     it('returns null when point is not on segment', () => {
@@ -206,13 +210,12 @@ describe('cadGeometryEditing — document operations', () => {
 
       // Collinear case
       const doc2 = makeDoc([b1, bMid, b3c], [e1c, e2c])
-      const res = joinBoundaries(doc2, 'e1c', 'e2c')
-      expect(res).not.toBeNull()
-      expect(res!.doc.beacons).toHaveLength(2) // bMid removed
-      expect(res!.doc.boundaries).toHaveLength(1)
-      expect(res!.doc.boundaries[0].fromId).toBe('b1')
-      expect(res!.doc.boundaries[0].toId).toBe('b3c')
-      expect(res!.message).toContain('Joined two boundaries into one')
+      const res = expectOk(joinBoundaries(doc2, 'e1c', 'e2c'))
+      expect(res.doc.beacons).toHaveLength(2) // bMid removed
+      expect(res.doc.boundaries).toHaveLength(1)
+      expect(res.doc.boundaries[0].fromId).toBe('b1')
+      expect(res.doc.boundaries[0].toId).toBe('b3c')
+      expect(res.message).toContain('Joined two boundaries into one')
     })
 
     it('returns null for non-adjacent boundaries', () => {
@@ -226,21 +229,19 @@ describe('cadGeometryEditing — document operations', () => {
   describe('trimBoundary', () => {
     it('trims keeping from-end', () => {
       const doc = makeDoc([b1, b2], [e1])
-      const res = trimBoundary(doc, 'e1', 30, 0, true)
-      expect(res).not.toBeNull()
-      const edge = res!.doc.boundaries.find(b => b.id === 'e1')
+      const res = expectOk(trimBoundary(doc, 'e1', 30, 0, true))
+      const edge = res.doc.boundaries.find(b => b.id === 'e1')
       expect(edge?.toId).not.toBe('b2')
-      expect(res!.doc.beacons).toHaveLength(3) // new beacon added
-      expect(res!.message).toContain('kept from-end')
+      expect(res.doc.beacons).toHaveLength(3) // new beacon added
+      expect(res.message).toContain('kept from-end')
     })
 
     it('trims keeping to-end', () => {
       const doc = makeDoc([b1, b2], [e1])
-      const res = trimBoundary(doc, 'e1', 70, 0, false)
-      expect(res).not.toBeNull()
-      const edge = res!.doc.boundaries.find(b => b.id === 'e1')
+      const res = expectOk(trimBoundary(doc, 'e1', 70, 0, false))
+      const edge = res.doc.boundaries.find(b => b.id === 'e1')
       expect(edge?.fromId).not.toBe('b1')
-      expect(res!.message).toContain('kept to-end')
+      expect(res.message).toContain('kept to-end')
     })
 
     it('returns null when cut point off segment', () => {
@@ -258,12 +259,11 @@ describe('cadGeometryEditing — document operations', () => {
       const doc = makeDoc([b1, b2, t1, t2], [e1, e3])
       // Extend e1's to-end (b2 at 100,0) toward... actually extend from-end or to-end to meet x=150
       // Extend to-end (b2) toward from (b1): line b1->b2 extended meets x=150 at (150,0)
-      const res = extendBoundary(doc, 'e1', false, 'e3')
-      expect(res).not.toBeNull()
-      const moved = res!.doc.beacons.find(b => b.id === 'b2')
+      const res = expectOk(extendBoundary(doc, 'e1', false, 'e3'))
+      const moved = res.doc.beacons.find(b => b.id === 'b2')
       expect(moved?.x).toBeCloseTo(150, 4)
       expect(moved?.y).toBeCloseTo(0, 4)
-      expect(res!.message).toContain('Extended boundary to meet target boundary')
+      expect(res.message).toContain('Extended boundary to meet target boundary')
     })
 
     it('returns null for parallel lines', () => {
@@ -282,12 +282,11 @@ describe('cadGeometryEditing — document operations', () => {
       const e1 = boundary('e1', 'b1', 'bMid') // horizontal
       const e2 = boundary('e2', 'bMid', 'bEnd') // vertical
       const doc = makeDoc([b1, bMid, bEnd], [e1, e2])
-      const res = filletCorner(doc, 'e1', 'e2', 20)
-      expect(res).not.toBeNull()
+      const res = expectOk(filletCorner(doc, 'e1', 'e2', 20))
       // Corner beacon removed, two fillet beacons added
-      expect(res!.doc.beacons.find(b => b.id === 'bMid')).toBeUndefined()
-      expect(res!.doc.beacons.filter(b => b.label.startsWith('F'))).toHaveLength(2)
-      expect(res!.message).toContain('Fillet corner radius 20.00')
+      expect(res.doc.beacons.find(b => b.id === 'bMid')).toBeUndefined()
+      expect(res.doc.beacons.filter(b => b.label.startsWith('F'))).toHaveLength(2)
+      expect(res.message).toContain('Fillet corner radius 20.00')
     })
 
     it('returns null when radius too large', () => {

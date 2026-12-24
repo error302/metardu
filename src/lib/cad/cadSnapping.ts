@@ -78,12 +78,6 @@ function resolveGridPx(opts: SnapOptions): number {
   return opts.gridSizePx ?? 50
 }
 
-function dist2(x1: number, y1: number, x2: number, y2: number): number {
-  const dx = x2 - x1
-  const dy = y2 - y1
-  return dx * dx + dy * dy
-}
-
 /** Distance from point P to the line segment AB, plus the closest point on
  * the segment and the parameter t (0 = at A, 1 = at B). */
 function pointToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
@@ -174,7 +168,6 @@ function collectPoints(opts: SnapOptions): Array<{ id: string; x: number; y: num
         pts.push({ id: `${a.id}-br`, x: a.x2, y: a.y2, kind: 'vertex' })
       }
       if (a.type === 'circle') {
-        const r = Math.hypot(a.x2 - a.x, a.y2 - a.y)
         pts.push({ id: `${a.id}-center`, x: a.x, y: a.y, kind: 'vertex' })
       }
     }

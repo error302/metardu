@@ -17,7 +17,7 @@
  * default.
  */
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -231,7 +231,7 @@ export function ReconciliationDashboard({
   tolerance: toleranceProp,
   scopeByBlock = false,
 }: ReconciliationDashboardProps) {
-  const [records, setRecords] = useState<ParcelSourceRecord[]>(recordsProp)
+  const [records] = useState<ParcelSourceRecord[]>(recordsProp)
   const [tolerance, setTolerance] = useState<Partial<ReconciliationTolerance>>(
     toleranceProp ?? {}
   )
@@ -260,9 +260,9 @@ export function ReconciliationDashboard({
   }, [records, tolerance, scopeByBlock])
 
   // Run scan on mount and whenever inputs change
-  useMemo(() => {
+  useEffect(() => {
     runScan()
-  }, [records, JSON.stringify(tolerance), scopeByBlock, runScan])
+  }, [runScan])
 
   const issues = useMemo(() => {
     if (!scanResult) return []
@@ -338,11 +338,6 @@ export function ReconciliationDashboard({
     setOpenReviewDialog(false)
     setSelectedIssue(null)
   }
-
-  const highlightedSourceIds = useMemo(() => {
-    if (!selectedIssue) return new Set<string>()
-    return new Set(selectedIssue.sourceIds)
-  }, [selectedIssue])
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-6 md:py-10">

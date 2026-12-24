@@ -3,8 +3,6 @@ import {
   fieldToFinish,
   type CodedFieldPoint,
   type FieldToFinishOptions,
-  type FieldToFinishResult,
-  type UncertainConnection,
 } from '../fieldToFinish'
 
 function point(
@@ -34,9 +32,10 @@ describe('fieldToFinish — enhanced features', () => {
       expect(result.summary.featuresGenerated).toBeGreaterThanOrEqual(1)
       const building = result.features.find(f => f.code === 'BLD')
       expect(building).toBeDefined()
-      expect(building!.isClosed).toBe(true)
-      expect(building!.points.map(p => p.name)).toEqual(['P1', 'P2', 'P3', 'P4'])
-      expect(building!.areaSqm).toBe(100)
+      if (!building) throw new Error('expected a BLD feature')
+      expect(building.isClosed).toBe(true)
+      expect(building.points.map(p => p.name)).toEqual(['P1', 'P2', 'P3', 'P4'])
+      expect(building.areaSqm).toBe(100)
     })
 
     it('keeps repeated start/end feature strings separate and flags an interrupted string', () => {

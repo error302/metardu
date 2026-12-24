@@ -20,59 +20,15 @@ import {
   emptyGeometryImportReport,
   GEOMETRY_IMPORT_LIMITS,
   type GeometryImportReport,
-  type ImportedFeature,
   type ImportedGeometry,
 } from './geometryImport'
 
 type Position = number[]
 
-function isPosition(value: unknown): value is Position {
-  return (
-    Array.isArray(value) &&
-    value.length === 2 &&
-    value.every((ordinate) => typeof ordinate === 'number' && Number.isFinite(ordinate))
-  )
-}
-
 /** Parse a GPX coordinate pair (lat, lon) into [lon, lat] position. */
 function parseGpxPosition(lat: number, lon: number): Position | null {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null
   return [lon, lat]
-}
-
-/** Extract text content from an XML element by tag name. */
-function getElementText(xml: string, tagName: string): string | null {
-  const regex = new RegExp(`<${tagName}[^>]*>([\\s\\S]*?)<\\/${tagName}>`, 'i')
-  const match = regex.exec(xml)
-  return match ? match[1].trim() : null
-}
-
-/** Parse all extensions into a properties object (best-effort). */
-function parseExtensions(xml: string): Record<string, unknown> {
-  const properties: Record<string, unknown> = {}
-  // Match <extensions>...</extensions> content and extract simple key/value pairs
-  const extMatch = xml.match(/<extensions>([\s\S]*?)<\/extensions>/i)
-  if (!extMatch) return properties
-  const extContent = extMatch[1]
-  const tagRegex = /<([a-zA-Z0-9:_\-]+)[^>]*>([^\<]*?)<\/\1>/gi
-  let match: RegExpExecArray | null
-  while ((match = tagRegex.exec(extContent)) !== null) {
-    properties[match[1]] = match[2].trim()
-  }
-  return properties
-}
-
-/** Validate one GPX waypoint, returning the importable geometry or a rejection reason. */
-function validateGpxWaypoint(wptXml: string): { ok: true; geometry: ImportedGeometry } | { ok: false; reason: string } {
-  const latMatch = wptXml.match(/lat=["']([\d\.\-]+)["']/i)
-  const lonMatch = wptXml.match(/lon=["']([\d\.\-]+)["']/i)
-  if (!latMatch || !lonMatch) return { ok: false, reason: 'Waypoint missing lat/lon attributes.' }
-  const lat = Number(latMatch[1])
-  const lon = Number(lonMatch[1])
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return { ok: false, reason: 'Waypoint has invalid coordinates.' }
-  const pos = parseGpxPosition(lat, lon)
-  if (!pos) return { ok: false, reason: 'Waypoint has invalid coordinates.' }
-  return { ok: true, geometry: { type: 'Point', coordinates: pos } }
 }
 
 /**
@@ -125,7 +81,6 @@ export function importGpx(input: string | Uint8Array | ArrayBuffer): GeometryImp
   const version = gpx[0].getAttribute('version') || '1.0'
   report.metadata.gpxVersion = version
 
-  const features: ImportedFeature[] = []
   let vertices = 0
   let sourceIndex = 0
 
@@ -171,8 +126,8 @@ export function importGpx(input: string | Uint8Array | ArrayBuffer): GeometryImp
     for (let i = 0; i < wptXmls.length; i++) {
       if (report.truncated) break
       const wptXml = wptXmls[i]
-      const latMatch = wptXml.match(/lat="([\d\.\-]+)"/i)
-      const lonMatch = wptXml.match(/lon="([\d\.\-]+)"/i)
+      const latMatch = wptXml.match(/lat="([\d.-]+)"/i)
+      const lonMatch = wptXml.match(/lon="([\d.-]+)"/i)
       if (!latMatch || !lonMatch) {
         report.skipped.push({ sourceIndex: i, reason: 'Waypoint missing lat/lon attributes.' })
         continue
@@ -219,8 +174,8 @@ export function importGpx(input: string | Uint8Array | ArrayBuffer): GeometryImp
       const positions: Position[] = []
       if (rteptMatches) {
         for (const rteptXml of rteptMatches) {
-          const latMatch = rteptXml.match(/lat="([\d\.\-]+)"/i)
-          const lonMatch = rteptXml.match(/lon="([\d\.\-]+)"/i)
+          const latMatch = rteptXml.match(/lat="([\d.-]+)"/i)
+          const lonMatch = rteptXml.match(/lon="([\d.-]+)"/i)
           if (!latMatch || !lonMatch) continue
           const lat = Number(latMatch[1])
           const lon = Number(lonMatch[1])
@@ -258,8 +213,8 @@ export function importGpx(input: string | Uint8Array | ArrayBuffer): GeometryImp
       const allPositions: Position[] = []
       if (trkptMatches) {
         for (const trkptXml of trkptMatches) {
-          const latMatch = trkptXml.match(/lat="([\d\.\-]+)"/i)
-          const lonMatch = trkptXml.match(/lon="([\d\.\-]+)"/i)
+          const latMatch = trkptXml.match(/lat="([\d.-]+)"/i)
+          const lonMatch = trkptXml.match(/lon="([\d.-]+)"/i)
           if (!latMatch || !lonMatch) continue
           const lat = Number(latMatch[1])
           const lon = Number(lonMatch[1])

@@ -65,7 +65,6 @@ const DEFAULT_VIPS: VIPInput[] = [
 // ─── Page ────────────────────────────────────────────────────────────────────
 
 export default function VerticalCurveDesignerPage() {
-  const tr = useTr()
   const [vips, setVips] = useState<VIPInput[]>(DEFAULT_VIPS);
   const [designSpeed, setDesignSpeed] = useState(80);
   const [showStations, setShowStations] = useState(true);
@@ -697,7 +696,6 @@ function ComplianceTable({
   curves: AlignmentCurve[];
   vips: VIPInput[];
 }) {
-  const tr = useTr()
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-xs">

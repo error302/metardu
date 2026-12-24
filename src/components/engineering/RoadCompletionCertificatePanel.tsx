@@ -469,7 +469,6 @@ export default function RoadCompletionCertificatePanel({
 // ─── CERTIFICATE PREVIEW ──────────────────────────────────────────────────────
 
 function CertificatePreview({ certificate }: { certificate: ReturnType<typeof generateCertificate> }) {
-  const tr = useTr()
   return (
     <div className="space-y-4 text-sm">
       {/* Header */}

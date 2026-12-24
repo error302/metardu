@@ -26,8 +26,7 @@ import {
   Undo2, Redo2, Trash2, Plus, Minus, Lock, Unlock, X,
   MapPin, PenTool, Image as ImageIcon, Ruler,
   Maximize2, Eye, EyeOff, Check, FolderOpen,
-  Compass, Scaling, RotateCw, Maximize, Scissors,
-  Link, Edit3, MoveDiagonal
+  Compass, Scaling,
 } from 'lucide-react'
 import { cadCanvasToProject, projectToCadCanvas } from '@/lib/cad/projectCadDocument'
 import { parseCadDocument, parseCadGridCoordinate } from '@/lib/cad/cadDocumentValidation'
@@ -41,29 +40,22 @@ import { useCadTopology } from '@/lib/cad/useCadTopology'
 import type { CadTopologyInput } from '@/lib/cad/cadTopologyProtocol'
 import { CadMeasurementsPanel } from './CadMeasurementsPanel'
 import { cadViewport, fitCadGeometry } from '@/lib/cad/cadViewport'
-import { snapToGeometry, type SnapOptions, type SnapType, hasSnap } from '@/lib/cad/cadSnapping'
+import { snapToGeometry, type SnapType } from '@/lib/cad/cadSnapping'
 import {
   CADLayer,
   buildDefaultLayers,
-  validateLayer,
   sortLayers,
-  layerId,
   setActiveLayer,
   toggleLayerVisibility,
   toggleLayerLocked,
-  setLayerColor,
   moveLayer,
   addLayer,
   deleteLayer,
-  DEFAULT_LAYER_TEMPLATE,
-  type CADLayerTemplate,
 } from '@/lib/cad/cadLayers'
 import {
-  rotatePoint, mirrorPoint, scalePoint,
   moveSelection, rotateSelection, mirrorSelection, scaleSelection,
   splitBoundary, joinBoundaries, trimBoundary, extendBoundary,
-  filletCorner, moveBeacon,
-  type CadEditSelection,
+  filletCorner,
 } from '@/lib/cad/cadGeometryEditing'
 import { useCadCamera } from './useCadCamera'
 import { CadCopyControls, CadDraftShape, CadLineStyleControl, CadRasterRotation } from './CadDraftControls'
@@ -398,12 +390,14 @@ export default function CADEditor({
   const [selected, setSelected] = useState<SelectedItem>(null)
   const [orthoSnap, setOrthoSnap] = useState(false)
   const [snappingEnabled, setSnappingEnabled] = useState(true)
-  const [snapToleranceM, setSnapToleranceM] = useState(0.5) // 0.5 m default tolerance
+  const [snapToleranceM] = useState(0.5) // 0.5 m default tolerance
+  // 'coordinate' snapping rounds to whole canvas units, so keep it opt-in
+  // rather than defaulting every freehand placement to an integer coordinate.
   const defaultSnapTypes: ReadonlySet<SnapType> = new Set([
     'endpoint', 'midpoint', 'intersection', 'perpendicular', 'nearest',
-    'monument', 'grid', 'tangent', 'extension', 'coordinate',
+    'monument', 'grid', 'tangent', 'extension',
   ])
-  const [snapTypes, setSnapTypes] = useState<ReadonlySet<SnapType>>(defaultSnapTypes)
+  const [snapTypes] = useState<ReadonlySet<SnapType>>(defaultSnapTypes)
   const [newLayerName, setNewLayerName] = useState('')
   const [propertiesOpen, setPropertiesOpen] = useState(false)
   const [toolsCollapsed,setToolsCollapsed]=useState(false)
@@ -613,7 +607,7 @@ export default function CADEditor({
       type: res.type,
       distancePx: res.distancePx,
     }
-  }, [doc.beacons, doc.boundaries, doc.annotations, doc.metersPerPixel, snappingEnabled, camera.scale, snapTypes, snapToleranceM])
+  }, [doc, snappingEnabled, camera.scale, snapTypes, snapToleranceM])
 
   // Convert client mouse coordinates to SVG diagram space
   const clientToSvgCoords = useCallback((clientX: number, clientY: number): { x: number; y: number } => {
@@ -984,17 +978,15 @@ export default function CADEditor({
     return Number.isFinite(v) ? v : null
   }
 
-  function selectedBeaconIds(): string[] {
-    const sel = selected
-    if (!sel || sel.type !== 'beacon') return []
-    return [sel.id]
-  }
+  const selectedBeaconIds = useCallback((): string[] => {
+    if (!selected || selected.type !== 'beacon') return []
+    return [selected.id]
+  }, [selected])
 
-  function selectedBoundaryIds(): string[] {
-    const sel = selected
-    if (!sel || sel.type !== 'boundary') return []
-    return [sel.id]
-  }
+  const selectedBoundaryIds = useCallback((): string[] => {
+    if (!selected || selected.type !== 'boundary') return []
+    return [selected.id]
+  }, [selected])
 
   /** Move selected beacon(s) by entered delta. */
   const handleEditMove = useCallback(() => {
@@ -1015,7 +1007,7 @@ export default function CADEditor({
     setEditMoveDx('')
     setEditMoveDy('')
     setCmdLog(`Command: MOVE > ${res.message}`)
-  }, [doc, editMoveDx, editMoveDy, pushHistory, setDoc, selected, setCoordinateError, setCmdLog])
+  }, [doc, editMoveDx, editMoveDy, pushHistory, setDoc, selectedBeaconIds, setCoordinateError, setCmdLog])
 
   /** Rotate selected beacon(s) about entered centre by angle. */
   const handleEditRotate = useCallback(() => {
@@ -1038,7 +1030,7 @@ export default function CADEditor({
     setEditRotateCx('')
     setEditRotateCy('')
     setCmdLog(`Command: ROTATE > ${res.message}`)
-  }, [doc, editRotateAngle, editRotateCx, editRotateCy, pushHistory, setDoc, selected, setCoordinateError, setCmdLog])
+  }, [doc, editRotateAngle, editRotateCx, editRotateCy, pushHistory, setDoc, selectedBeaconIds, setCoordinateError, setCmdLog])
 
   /** Mirror selected beacon(s) across entered axis. */
   const handleEditMirror = useCallback(() => {
@@ -1063,7 +1055,7 @@ export default function CADEditor({
     setEditMirrorBx('')
     setEditMirrorBy('')
     setCmdLog(`Command: MIRROR > ${res.message}`)
-  }, [doc, editMirrorAx, editMirrorAy, editMirrorBx, editMirrorBy, pushHistory, setDoc, selected, setCoordinateError, setCmdLog])
+  }, [doc, editMirrorAx, editMirrorAy, editMirrorBx, editMirrorBy, pushHistory, setDoc, selectedBeaconIds, setCoordinateError, setCmdLog])
 
   /** Scale selected beacon(s) about entered centre by factors. */
   const handleEditScale = useCallback(() => {
@@ -1088,7 +1080,7 @@ export default function CADEditor({
     setEditScaleSx('')
     setEditScaleSy('')
     setCmdLog(`Command: SCALE > ${res.message}`)
-  }, [doc, editScaleCx, editScaleCy, editScaleSx, editScaleSy, pushHistory, setDoc, selected, setCoordinateError, setCmdLog])
+  }, [doc, editScaleCx, editScaleCy, editScaleSx, editScaleSy, pushHistory, setDoc, selectedBeaconIds, setCoordinateError, setCmdLog])
 
   /** Split selected boundary at entered point. */
   const handleEditSplit = useCallback(() => {
@@ -1113,7 +1105,7 @@ export default function CADEditor({
     setEditSplitX('')
     setEditSplitY('')
     setCmdLog(`Command: SPLIT > ${res.message}`)
-  }, [doc, editSplitX, editSplitY, pushHistory, setDoc, selected, setCoordinateError, setCmdLog])
+  }, [doc, editSplitX, editSplitY, pushHistory, setDoc, selectedBoundaryIds, setCoordinateError, setCmdLog])
 
   /** Join selected boundary with target boundary. */
   const handleEditJoin = useCallback(() => {
@@ -1136,7 +1128,7 @@ export default function CADEditor({
     pushHistory(res.doc)
     setEditExtendTarget('')
     setCmdLog(`Command: JOIN > ${res.message}`)
-  }, [doc, editExtendTarget, pushHistory, setDoc, selected, setCoordinateError, setCmdLog])
+  }, [doc, editExtendTarget, pushHistory, setDoc, selectedBoundaryIds, setCoordinateError, setCmdLog])
 
   /** Trim selected boundary at entered point. */
   const handleEditTrim = useCallback(() => {
@@ -1161,7 +1153,7 @@ export default function CADEditor({
     setEditTrimX('')
     setEditTrimY('')
     setCmdLog(`Command: TRIM > ${res.message}`)
-  }, [doc, editTrimX, editTrimY, editTrimKeepFrom, pushHistory, setDoc, selected, setCoordinateError, setCmdLog])
+  }, [doc, editTrimX, editTrimY, editTrimKeepFrom, pushHistory, setDoc, selectedBoundaryIds, setCoordinateError, setCmdLog])
 
   /** Extend selected boundary to meet target boundary. */
   const handleEditExtend = useCallback(() => {
@@ -1184,7 +1176,7 @@ export default function CADEditor({
     pushHistory(res.doc)
     setEditExtendTarget('')
     setCmdLog(`Command: EXTEND > ${res.message}`)
-  }, [doc, editExtendTarget, editExtendFrom, pushHistory, setDoc, selected, setCoordinateError, setCmdLog])
+  }, [doc, editExtendTarget, editExtendFrom, pushHistory, setDoc, selectedBoundaryIds, setCoordinateError, setCmdLog])
 
   /** Fillet corner between selected boundary and target boundary. */
   const handleEditFillet = useCallback(() => {
@@ -1213,7 +1205,7 @@ export default function CADEditor({
     setEditFilletRadius('')
     setEditFilletTarget('')
     setCmdLog(`Command: FILLET > ${res.message}`)
-  }, [doc, editFilletRadius, editFilletTarget, pushHistory, setDoc, selected, setCoordinateError, setCmdLog])
+  }, [doc, editFilletRadius, editFilletTarget, pushHistory, setDoc, selectedBoundaryIds, setCoordinateError, setCmdLog])
 
   // ─── Canvas Mouse Handling ───────────────────────────────────────────────
 

@@ -19,7 +19,6 @@
 import type {
   CADBeacon,
   CADBoundary,
-  CADAnnotation,
   CADDocument,
 } from '@/components/cad-editor/CADEditor'
 import { measureCadCanvasSegment } from '../cadGeometry'

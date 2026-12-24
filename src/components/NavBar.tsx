@@ -313,7 +313,7 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
       return last.charAt(0).toUpperCase() + last.slice(1).replace(/-/g, ' ')
     }
     return 'METARDU'
-  }, [pathname, language, tr])
+  }, [pathname, tr])
 
   // Fetch user subscription plan when session changes (uses server API which detects admin emails)
   useEffect(() => {

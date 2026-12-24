@@ -1,3 +1,4 @@
+/* eslint-disable no-restricted-syntax -- Explicit synthetic EPSG:21037 round-trip fixture, never a production default. */
 /**
  * Independent second-application round-trip verification for the
  * cadastral subdivision deliverables.
@@ -101,7 +102,8 @@ async function main(): Promise<void> {
     const value = lines[i + 1] ?? ''
     if (code === '0') {
       if (currentType === 'LWPOLYLINE' && current) {
-        polylines.push({ layer: current.layer, closed: current.closed, verts: current.xs.map((x, k) => [x, current!.ys[k]] as [number, number]) })
+        const ys = current.ys
+        polylines.push({ layer: current.layer, closed: current.closed, verts: current.xs.map((x, k) => [x, ys[k]] as [number, number]) })
       }
       if (currentType === 'POINT' && current && current.xs.length === 1) {
         points.push({ layer: current.layer, x: current.xs[0], y: current.ys[0] })
@@ -119,7 +121,8 @@ async function main(): Promise<void> {
     else if (code === '20') current.ys.push(parseFloat(value))
   }
   if (currentType === 'LWPOLYLINE' && current) {
-    polylines.push({ layer: current.layer, closed: current.closed, verts: current.xs.map((x, k) => [x, current!.ys[k]] as [number, number]) })
+    const ys = current.ys
+    polylines.push({ layer: current.layer, closed: current.closed, verts: current.xs.map((x, k) => [x, ys[k]] as [number, number]) })
   }
   if (currentType === 'POINT' && current && current.xs.length === 1) {
     points.push({ layer: current.layer, x: current.xs[0], y: current.ys[0] })
@@ -173,8 +176,19 @@ async function main(): Promise<void> {
   )
 
   // -------------------------------------------------------------- LandXML ---
+  interface LandXmlCgPoint { '#text'?: string }
+  interface LandXmlPlanFeature { '@_name'?: string }
+  interface LandXmlDocument {
+    LandXML?: {
+      '@_version'?: string
+      Units?: { Metric?: { '@_linearUnit'?: string; '@_areaUnit'?: string } }
+      CoordinateSystem?: { '@_epsgCode'?: string }
+      CgPoints?: { CgPoint?: LandXmlCgPoint | LandXmlCgPoint[] }
+      PlanFeatures?: { PlanFeature?: LandXmlPlanFeature | LandXmlPlanFeature[] }
+    }
+  }
   const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_', parseTagValue: false, parseAttributeValue: false })
-  const xml = parser.parse(files.landXml)
+  const xml = parser.parse(files.landXml) as LandXmlDocument
   const root = xml?.LandXML
   check('landxml.root', !!root && root['@_version'] === '1.2', `version ${root?.['@_version'] ?? 'missing'}`)
   const units = root?.Units?.Metric
@@ -197,8 +211,8 @@ async function main(): Promise<void> {
     `${cgList.length} CgPoint entries vs ${result.plan.vertices.length} plan vertices`,
   )
   const cgCoordinates = new Set(
-    (cgList ?? []).map((p: { '#text': string }) => {
-      const [northing, easting] = String(p['#text']).trim().split(/\s+/)
+    (cgList ?? []).map(p => {
+      const [northing, easting] = String(p?.['#text'] ?? '').trim().split(/\s+/)
       return `${parseFloat(easting).toFixed(6)},${parseFloat(northing).toFixed(6)}`
     }),
   )
@@ -209,7 +223,7 @@ async function main(): Promise<void> {
   )
   const planFeatures = root?.PlanFeatures?.PlanFeature
   const planList = Array.isArray(planFeatures) ? planFeatures : [planFeatures]
-  const planNames = planList.map((f: { '@_name': string }) => f['@_name'])
+  const planNames = planList.map(f => f?.['@_name'])
   check(
     'landxml.plan-features',
     planNames.length === 5 && planNames.includes('ROAD_RESERVE'),

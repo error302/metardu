@@ -20,19 +20,10 @@ import {
   emptyGeometryImportReport,
   GEOMETRY_IMPORT_LIMITS,
   type GeometryImportReport,
-  type ImportedFeature,
   type ImportedGeometry,
 } from './geometryImport'
 
 type Position = number[]
-
-function isPosition(value: unknown): value is Position {
-  return (
-    Array.isArray(value) &&
-    value.length >= 2 &&
-    value.every((ordinate) => typeof ordinate === 'number' && Number.isFinite(ordinate))
-  )
-}
 
 /** Parse a KML coordinate string ("lon,lat[,alt] lon,lat[,alt] ...") into positions. */
 function parseKmlCoordinates(text: string): Position[] {
@@ -46,21 +37,6 @@ function parseKmlCoordinates(text: string): Position[] {
       return [parts[0], parts[1]] as Position
     })
     .filter((p): p is Position => p !== null)
-}
-
-/** Extract text content from an XML element by tag name. */
-function getElementText(xml: string, tagName: string): string | null {
-  const regex = new RegExp(`<${tagName}[^>]*>([\\s\\S]*?)<\\/${tagName}>`, 'i')
-  const match = regex.exec(xml)
-  return match ? match[1].trim() : null
-}
-
-/** Extract the first value of an ExtendedData/Data element by name. */
-function getExtendedData(xml: string, dataName: string): string | null {
-  // Match <Data name="foo">value</Data> or <Data name="foo"><value>val</value></Data>
-  const regex = new RegExp(`<Data[^>]*name=["']${dataName}["'][^>]*>(?:<value>)?([\\s\\S]*?)(?:</value>)?<\\/Data>`, 'i')
-  const match = regex.exec(xml)
-  return match ? match[1].trim() : null
 }
 
 /** Parse all ExtendedData elements into a properties object. */

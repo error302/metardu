@@ -3,8 +3,6 @@ import {
   fieldToFinish,
   fieldToFinishDXF,
   type CodedFieldPoint,
-  type FieldCodeDefinition,
-  type FieldToFinishResult,
 } from '../fieldToFinish'
 
 function point(

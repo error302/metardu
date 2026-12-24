@@ -15,6 +15,7 @@ import {
   DEFAULT_LAYER_TEMPLATE,
   DEFAULT_LAYERS,
   type CADLayer,
+  type CadLayeredDoc,
 } from '../cadLayers'
 
 const base: CADLayer = {
@@ -27,6 +28,27 @@ const base: CADLayer = {
   color: '#FFFFFF',
   lineWeight: 0.25,
   lineType: 'CONTINUOUS',
+}
+
+function makeDoc(overrides: Partial<CadLayeredDoc> = {}): CadLayeredDoc {
+  return {
+    layers: buildDefaultLayers(),
+    beacons: [],
+    boundaries: [],
+    annotations: [],
+    ...overrides,
+  }
+}
+
+function expectOk<T>(value: T | null): T {
+  if (value === null) throw new Error('expected a non-null result')
+  return value
+}
+
+function findLayer(layers: CADLayer[], name: string): CADLayer {
+  const layer = layers.find(l => l.name === name)
+  if (!layer) throw new Error(`missing layer: ${name}`)
+  return layer
 }
 
 describe('cadLayers', () => {
@@ -88,11 +110,11 @@ describe('cadLayers', () => {
     })
 
     it('rejects invalid line weight', () => {
-      expect(validateLayer({ ...base, lineWeight: 999 as any })).toContain('Invalid line weight.')
+      expect(validateLayer({ ...base, lineWeight: 999 as unknown as CADLayer['lineWeight'] })).toContain('Invalid line weight.')
     })
 
     it('rejects invalid line type', () => {
-      expect(validateLayer({ ...base, lineType: 'INVALID' as any })).toContain('Invalid line type.')
+      expect(validateLayer({ ...base, lineType: 'INVALID' as unknown as CADLayer['lineType'] })).toContain('Invalid line type.')
     })
   })
 
@@ -125,13 +147,12 @@ describe('cadLayers', () => {
   })
 
   describe('addLayer', () => {
-    const doc: any = { layers: buildDefaultLayers() }
+    const doc = makeDoc()
 
     it('adds a new layer', () => {
-      const next = addLayer(doc, 'NEW LAYER')
-      expect(next).not.toBeNull()
-      expect(next!.layers).toHaveLength(doc.layers.length + 1)
-      expect(next!.layers.some((l: CADLayer) => l.name === 'NEW LAYER')).toBe(true)
+      const next = expectOk(addLayer(doc, 'NEW LAYER'))
+      expect(next.layers).toHaveLength(doc.layers.length + 1)
+      expect(next.layers.some(l => l.name === 'NEW LAYER')).toBe(true)
     })
 
     it('rejects blank names', () => {
@@ -151,22 +172,22 @@ describe('cadLayers', () => {
   })
 
   describe('deleteLayer', () => {
-    const doc: any = { layers: buildDefaultLayers(), beacons: [], boundaries: [], annotations: [] }
+    const doc = makeDoc()
 
     it('deletes a non-system layer', () => {
-      const next = addLayer(doc, 'TEMP')
-      const after = deleteLayer(next!, next!.layers.find((l: any) => l.name === 'TEMP').id)
-      expect(after).not.toBeNull()
-      expect(after!.layers.some((l: any) => l.name === 'TEMP')).toBe(false)
+      const next = expectOk(addLayer(doc, 'TEMP'))
+      const temp = findLayer(next.layers, 'TEMP')
+      const after = expectOk(deleteLayer(next, temp.id))
+      expect(after.layers.some(l => l.name === 'TEMP')).toBe(false)
     })
 
     it('refuses to delete a system layer', () => {
-      const l0 = doc.layers.find((l: any) => l.name === '0')
+      const l0 = findLayer(doc.layers, '0')
       expect(deleteLayer(doc, l0.id)).toBeNull()
     })
 
     it('refuses to delete the last layer', () => {
-      const single: any = { layers: [buildDefaultLayers()[0]] }
+      const single = makeDoc({ layers: [buildDefaultLayers()[0]] })
       expect(deleteLayer(single, single.layers[0].id)).toBeNull()
     })
 
@@ -182,80 +203,79 @@ describe('cadLayers', () => {
         lineWeight: 0.25,
         lineType: 'CONTINUOUS',
       }
-      const withGeom: any = {
+      const withGeom: CadLayeredDoc = {
         layers: [...buildDefaultLayers(), { ...delBase, system: false }],
-        beacons: [{ id: 'b1', label: 'B1', x: 0, y: 0, layerId: layerId('DELME') }],
+        beacons: [{ id: 'b1', layerId: layerId('DELME') }],
         boundaries: [],
         annotations: [],
       }
-      const after = deleteLayer(withGeom, layerId('DELME'))
-      expect(after).not.toBeNull()
-      const zeroLayer = after!.layers.find((l: any) => l.name === '0')
-      expect(after!.beacons[0].layerId).toBe(zeroLayer.id)
+      const after = expectOk(deleteLayer(withGeom, layerId('DELME')))
+      const zeroLayer = findLayer(after.layers, '0')
+      expect(after.beacons[0]?.layerId).toBe(zeroLayer.id)
     })
   })
 
   describe('setActiveLayer', () => {
-    const doc: any = { layers: buildDefaultLayers(), activeLayerId: 'layer-0' }
+    const doc = makeDoc({ activeLayerId: 'layer-0' })
 
     it('sets the active layer', () => {
-      const boundaries = doc.layers.find((l: any) => l.name === 'BOUNDARIES')
+      const boundaries = findLayer(doc.layers, 'BOUNDARIES')
       const next = setActiveLayer(doc, boundaries.id)
       expect(next.activeLayerId).toBe(boundaries.id)
     })
   })
 
   describe('toggleLayerVisibility / Locked', () => {
-    const doc: any = { layers: buildDefaultLayers() }
+    const doc = makeDoc()
 
     it('toggles visibility', () => {
-      const l0 = doc.layers.find((l: any) => l.name === '0')
+      const l0 = findLayer(doc.layers, '0')
       const next = toggleLayerVisibility(doc, l0.id)
-      expect(next.layers.find((l: any) => l.id === l0.id).visible).toBe(false)
+      expect(findLayer(next.layers, '0').visible).toBe(false)
     })
 
     it('toggles locked', () => {
-      const l0 = doc.layers.find((l: any) => l.name === '0')
+      const l0 = findLayer(doc.layers, '0')
       const next = toggleLayerLocked(doc, l0.id)
-      expect(next.layers.find((l: any) => l.id === l0.id).locked).toBe(true)
+      expect(findLayer(next.layers, '0').locked).toBe(true)
     })
   })
 
   describe('setLayerColor', () => {
-    const doc: any = { layers: buildDefaultLayers() }
+    const doc = makeDoc()
 
     it('sets colour', () => {
-      const l0 = doc.layers.find((l: any) => l.name === '0')
+      const l0 = findLayer(doc.layers, '0')
       const next = setLayerColor(doc, l0.id, '#FF0000')
-      expect(next.layers.find((l: any) => l.id === l0.id).color).toBe('#FF0000')
+      expect(findLayer(next.layers, '0').color).toBe('#FF0000')
     })
   })
 
   describe('moveLayer', () => {
-    const doc: any = { layers: buildDefaultLayers() }
+    const doc = makeDoc()
 
     it('moves a layer up', () => {
-      const qc = doc.layers.find((l: any) => l.name === 'QC')
-      const idx = doc.layers.findIndex((l: any) => l.id === qc.id)
+      const qc = findLayer(doc.layers, 'QC')
+      const idx = doc.layers.findIndex(l => l.id === qc.id)
       const next = moveLayer(doc, qc.id, -1)
-      const nextIdx = next.layers.findIndex((l: any) => l.id === qc.id)
+      const nextIdx = next.layers.findIndex(l => l.id === qc.id)
       expect(nextIdx).toBe(idx - 1)
     })
 
     it('clamps at the top', () => {
-      const l0 = doc.layers.find((l: any) => l.name === '0')
+      const l0 = findLayer(doc.layers, '0')
       const next = moveLayer(doc, l0.id, -1)
       expect(next.layers[0].id).toBe(l0.id)
     })
   })
 
   describe('applyLayerTemplate', () => {
-    const doc: any = { layers: buildDefaultLayers() }
+    const doc = makeDoc()
 
     it('applies a template preserving existing layers by name', () => {
       const next = applyLayerTemplate(doc.layers, DEFAULT_LAYER_TEMPLATE)
       // Template adds ROADS and EASEMENTS
-      const names = next.map((l: any) => l.name)
+      const names = next.map(l => l.name)
       expect(names).toContain('ROADS')
       expect(names).toContain('EASEMENTS')
       expect(names).toContain('BEACONS')
