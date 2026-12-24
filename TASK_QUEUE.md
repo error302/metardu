@@ -234,3 +234,10 @@ Added: 2026-12-21
 | T-1106 | Simulate 1,000 offline observations and interruption | verified-synthetic | `offlineResilience.test.ts` uses fake IndexedDB with actual storage/sync service and a simulated receipt endpoint; no loss or duplicates, replay preserved; real backend/device benchmark pending |
 | T-1107 | Localized field-to-finish UI | verified-browser-partial | 127.0.0.1:3021, EN → AR → EN; localized headline/navigation/file controls; full all-route translation pending |
 | T-1108 | Production deployment and field acceptance | pending | Public health works; Docker inventory unavailable and no independent recovery or field acceptance in this cycle |
+
+## CAD round-trip, error-boundary i18n and pre-push lint cleanup — 2026-12-24
+
+| ID | Task | Status | Evidence |
+| --- | --- | --- | --- |
+| T-810 | Preserve CAD layer metadata in draft validation and keep coordinate snap opt-in | done | `cadDocumentValidation.ts` accepts optional `layers`/`activeLayerId` and per-feature `layerId` (legacy drafts stay valid); `CADEditor.tsx` defaults exclude `'coordinate'`. `tests/standalone-cad-workflow.test.tsx` + `src/lib/cad/__tests__`: 9 suites, 177 tests pass; app and test `tsc --noEmit` exit 0 |
+| T-811 | Fix `AppErrorBoundary` i18n regression and clear changed-file lint gate | done | `AppErrorBoundary` uses `useTr()` + localized `common.assetLoadFailed` (en/ar/de/fr parity 1097 keys); `tests/appRecovery.test.tsx` 8/8; 339 changed `.ts/.tsx` files pass `scripts/lint-changed-files.mjs`; related Jest 37 suites/374 tests; security/schema/api-row gates pass. Synthetic/source verification only; production/field acceptance remains gated (`KNOWN_ISSUES.md`) |

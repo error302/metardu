@@ -267,10 +267,16 @@ Verified on the host dev server (`127.0.0.1:3100`, synthetic, owned origin):
 - Arabic RTL (`<html lang="ar" dir="rtl">`) with `scrollWidth === clientWidth` on `/help`, `/docs/faq`, `/docs` and `/map`; map dock categories render in Arabic (استطلاع/التقاط/حساب/التوقيع/تصدير).
 - Switching EN→AR→EN through the real language menu updated `/help` (client component) and `/docs/faq` (server refresh) without reload: headings, FAQ questions/answers, direction and layout all changed with no horizontal cut-off.
 - `npx tsc --noEmit` exit 0; focused ESLint clean; Jest: help-navigation/loading-state/dashboard suites 12/12, focused map component suites 7 suites / 18 tests, i18n/loading/map suites 5 suites / 27 tests. Root `tests/` batch still has pre-existing failures in `appRecovery.test.tsx` (2 tests) and `standalone-cad-workflow.test.tsx` (4 tests) that reproduce identically at clean HEAD (verified by stashing changes), plus a parallel-run `working-tree-release.test.mjs` flake that passes standalone (66/66).
-- `npx next build` exit 0.
-
-Remaining limits:
+- `npx next build` exit 0. (The 2 `appRecovery.test.tsx` failures recorded in the first pass were a branch regression from commit `9cb48486`, and the 4 `standalone-cad-workflow.test.tsx` failures came from CAD layer/snap changes; both are fixed in the 2026-12-24 cleanup below. `working-tree-release.test.mjs` still flakes only under parallel runs and passes standalone, 66/66.)
 
 - Other map panels (`CogoToolsPanel`, `IdentifyPanel`, other layer/instrument panels), notifications relative times and dismiss strings, tool/article body copy, admin page bodies and static page metadata titles remain hardcoded English.
 - Loading screens are covered by jsdom tests and source review; no browser loading-frame screenshot was captured in this pass.
 - Browser checks are synthetic localhost checks only; no production or field acceptance, and promotion remains gated (KI-03, T-1108).
+
+## CAD round-trip, error-boundary i18n and pre-push lint cleanup (2026-12-24)
+
+- CAD draft persistence: `src/lib/cad/cadDocumentValidation.ts` now accepts optional `layers`/`activeLayerId` and per-feature `layerId` fields using a layer schema aligned with `CADLayer`; older drafts without layers remain valid. `src/components/cad-editor/CADEditor.tsx` removed `'coordinate'` from the default snap set (still opt-in) so freehand placement is not rounded to integer canvas coordinates. Verified: `tests/standalone-cad-workflow.test.tsx` plus `src/lib/cad/__tests__` (9 suites, 177 tests) pass; `tsc --noEmit` passes for app and tests.
+- Error boundary i18n regression: `AppErrorBoundary` from branch commit `9cb48486` used `useLanguage()` without a provider and lost the asset-failure save-work message. It now uses reactive `useTr()` and `common.assetLoadFailed` added to all four locales (parity 1097 keys each); `tests/appRecovery.test.tsx` 8/8 passes.
+- Lint gate: the 251 pre-existing ESLint errors across changed files were fixed with typed helpers, dead-code removal and justified fixture-only `no-restricted-syntax` disables (`transformIntegrity.test.ts`, `scripts/verify-subdivision-roundtrip.ts`); all 339 changed `.ts/.tsx` files pass `scripts/lint-changed-files.mjs`. Related Jest for the touched files (37 suites, 374 tests) and security/schema/api-row gates pass locally.
+- Unstaged pre-existing `tsconfig.json` (`.next-source-qa/types` include) was left untouched and out of the commit.
+- CI note: `.github/workflows/ci.yml` only triggers on push/PR to `main` and `codex/**`, and `deploy.yml` only on `main`; a push to `feature/collect-merge-2026-12-08` alone does not start CI, and no PR exists yet. Production promotion and field acceptance remain gated (KI-03, T-1108).
