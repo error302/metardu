@@ -1,12 +1,14 @@
+'use client'
+
+import { Suspense } from 'react'
+import { useSearchParams } from 'next/navigation'
 import GeofenceMonitor from '@/components/survey/GeofenceMonitor'
 import { ToolGate } from '@/components/shared/ToolGate'
 import { PageHeader } from '@/components/shared/PageHeader'
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb';
 
 
-export default async function GeofencePage({ searchParams }: { searchParams: Promise<{ projectId?: string | string[] }> }) {
-  const { projectId } = await searchParams
-  const project = typeof projectId === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(projectId) ? projectId : null
+export default function GeofencePage() {
   return (
     <ToolGate toolPath="/tools/geofence">
       <div className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] py-6 px-4 sm:px-6 lg:px-8">
@@ -30,14 +32,24 @@ export default async function GeofencePage({ searchParams }: { searchParams: Pro
           />
 
           <main>
-            {projectId !== undefined && !project ? (
-              <p role="alert">Open the geofence from a valid project workspace.</p>
-            ) : (
-              <GeofenceMonitor key={project ?? 'standalone'} projectId={project ?? undefined} />
-            )}
+            <Suspense fallback={<p role="status">Loading geofence.</p>}>
+              <GeofenceQueryMonitor />
+            </Suspense>
           </main>
         </div>
       </div>
     </ToolGate>
   )
+}
+
+// Read query parameters on the client so the Android static export does not
+// depend on a server request. Keep duplicate/empty IDs fail-closed.
+function GeofenceQueryMonitor() {
+  const params = useSearchParams()
+  const values = params.getAll('projectId')
+  const project = values.length === 1 && /^[a-zA-Z0-9_-]{1,128}$/.test(values[0]) ? values[0] : null
+  if (values.length > 0 && !project) {
+    return <p role="alert">Open the geofence from a valid project workspace.</p>
+  }
+  return <GeofenceMonitor key={project ?? 'standalone'} projectId={project ?? undefined} />
 }
