@@ -10,6 +10,14 @@ import { pointImportSchema, preparePointImport, MAX_POINT_IMPORT_BYTES } from '.
 
 const hash=(text:string)=>createHash('sha256').update(text,'utf8').digest('hex')
 export const pointImportReferenceHash=(row:Record<string,unknown>|null|undefined)=>hash(canonicalJson(fromReferenceSystemRow(row)))
+/** Retained revisions hashed the reconstructed PRS before axisOrder was derived onto it. */
+export function retainedPointImportReferenceHashMatches(row:Record<string,unknown>|null|undefined, stored:string):boolean {
+  if (pointImportReferenceHash(row)===stored) return true
+  const record=fromReferenceSystemRow(row)
+  if (!record) return hash(canonicalJson(record))===stored
+  const { axisOrder: _axisOrder, ...prs }=record.prs
+  return hash(canonicalJson({ ...record, prs }))===stored
+}
 interface StoredReceipt {
   id:string
   created_by:string|null
