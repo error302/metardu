@@ -758,7 +758,7 @@ function IssueDetailPanel({
             <div className="p-3 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)]">
               <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-2">{tr('reconciliation.reviewerDecision')}</div>
               <Select value={reviewAction} onValueChange={setReviewAction}>
-                <SelectTrigger className="text-xs">
+                <SelectTrigger className="text-xs" aria-label={tr('reconciliation.reviewerDecision')}>
                   <SelectValue placeholder={reviewAction} />
                 </SelectTrigger>
                 <SelectContent>
