@@ -91,6 +91,17 @@ export default function ComputeStagePanel({ projectId, projectName: _projectName
             </div>
             <ArrowRight className="w-3.5 h-3.5 text-[var(--text-muted)]" />
           </Link>
+
+          <Link
+            href="/tools/field-to-finish"
+            className="flex items-center justify-between p-2.5 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] hover:border-[var(--accent)] transition-colors"
+          >
+            <div className="flex items-center gap-2">
+              <Calculator className="w-4 h-4 text-amber-400" />
+              <span>Coded field-to-finish import</span>
+            </div>
+            <ArrowRight className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+          </Link>
         </div>
       </div>
     </div>

@@ -1208,6 +1208,11 @@ export function SubdivisionReviewDemo() {
                 <p className="text-xs text-[var(--text-muted)] mb-3 leading-relaxed">
                   {tr('subdivisionDemo.deliverablesNote', { name: companyTemplate.name || tr('subdivisionDemo.unnamed') })}
                 </p>
+                {!result.qa.draftReadyForReview && (
+                  <p role="status" className="text-xs text-[var(--warning)] mb-3 leading-relaxed">
+                    {tr('subdivisionDemo.exportWhileNotReady')}
+                  </p>
+                )}
                 <div className="flex flex-wrap gap-2" aria-busy={exporting !== null}>
                   {DELIVERABLE_ACTIONS.map(action => (
                     <button

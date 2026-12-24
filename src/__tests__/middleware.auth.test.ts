@@ -52,6 +52,26 @@ it('keeps non-admin redirects on the current browser origin', async () => {
   expect(response.headers.get('location')).toBe('http://127.0.0.1:3021/dashboard')
 })
 
+it('does not treat /cadastral-workflow as the protected /cadastra prefix', async () => {
+  jest.mocked(getToken).mockResolvedValue(null)
+  const workflow = await middleware(new NextRequest('https://metardu.space/cadastral-workflow'))
+  expect(workflow.headers.get('location')).toBeNull()
+  expect(workflow.headers.get('x-middleware-next')).toBe('1')
+  const cadastra = await middleware(new NextRequest('https://metardu.space/cadastra'))
+  expect(cadastra.status).toBe(307)
+  expect(cadastra.headers.get('location')).toBe('https://metardu.space/login?next=%2Fcadastra')
+})
+
+it('does not treat /field-records as the protected /field prefix', async () => {
+  jest.mocked(getToken).mockResolvedValue(null)
+  const records = await middleware(new NextRequest('https://metardu.space/field-records'))
+  expect(records.headers.get('location')).toBeNull()
+  expect(records.headers.get('x-middleware-next')).toBe('1')
+  const field = await middleware(new NextRequest('https://metardu.space/field/collect'))
+  expect(field.status).toBe(307)
+  expect(field.headers.get('location')).toBe('https://metardu.space/login?next=%2Ffield%2Fcollect')
+})
+
 it('does not reflect arbitrary or credential-bearing hosts into a redirect', async () => {
   jest.mocked(getToken).mockResolvedValue(null)
   for (const host of ['other.example', 'other.example@localhost:3021', 'localhost:3021/other']) {

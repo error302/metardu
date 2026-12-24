@@ -1200,7 +1200,7 @@
     "geopackageReadFailed": "GeoPackage konnte nicht gelesen werden: {error}.",
     "geopackageReadFailedDisk": "Die GeoPackage-Datei konnte nicht vom Datenträger gelesen werden.",
     "headerRequired": "Jede Quellspalte benötigt eine eindeutige, nicht leere Kopfzeile.",
-    "defaultLibraryName": "Kenya Cadastral (Default)",
+    "defaultLibraryName": "Kenia-Kataster (Standard)",
     "fileLabel": "Datei:",
     "readingGeoPackage": "GeoPackage wird gelesen…",
     "importErrors": "Importfehler:",
@@ -1228,7 +1228,12 @@
     "unmatchedPointsNote": "Diese Punkte haben Codes, die nicht in der aktiven Codebibliothek enthalten sind. Fügen Sie den Code der Bibliothek hinzu oder korrigieren Sie den Feldcode.",
     "uncertainConnectionsTitle": "⚠ Unsichere Verbindungen, die einer Prüfung bedürfen",
     "rawRows": "Rohzeilen",
-    "sourceFeatures": "Quelldaten-Features"
+    "sourceFeatures": "Quelldaten-Features",
+    "workingGrid": "Arbeitsgitter für geografische Importe",
+    "workingGridHint": "KML-, GPX- und WGS-84-GeoPackage-Dateien werden in die gewählte Arc-1960-UTM-Zone projiziert. Automatisch gilt Zone 36S westlich von 36°O, sonst Zone 37S. Projizierte GeoPackage-Dateien behalten ihr deklariertes Gitter.",
+    "crsAuto": "Automatisch nach Länge",
+    "crs21036": "EPSG:21036 · Arc 1960 / UTM 36S",
+    "crs21037": "EPSG:21037 · Arc 1960 / UTM 37S"
   },
   "assistantDesk": {
     "loading": "Assistentenwerkzeuge und Ihre Projekte werden geladen…",
@@ -1615,6 +1620,157 @@
     },
     "preparing": "Wird vorbereitet…",
     "exportFailedPrefix": "Export fehlgeschlagen: {error}",
-    "preparedDraftFile": "Vorbereitete Entwurfsdatei: {filename}"
+    "preparedDraftFile": "Vorbereitete Entwurfsdatei: {filename}",
+    "exportWhileNotReady": "Dieser Entwurf ist nicht prüfbereit. Exportierte Dateien bleiben Entwürfe und erfordern weiterhin die Klärung offener blockierender Punkte vor der Übergabe."
+  },
+  "cadastralWorkflow": {
+    "kicker": "Katastervermessung · 6-Schritt-Ablaufhilfe",
+    "title": "Von den Projektunterlagen",
+    "titleAccent": "zu einem geprüften Entwurf.",
+    "intro": "Eine Checkliste mit METARDU-Werkzeugen für einen Katasterauftrag. Der Fortschritt wird nur in diesem Browser gespeichert; er bestätigt weder Feldabschluss noch amtliche Prüfung oder Registerannahme. METARDU durchsucht keine Behördenregister und reicht keine Unterlagen für Sie ein.",
+    "demoIntro": "Unter der Checkliste führt der synthetische Teilungsprüfbereich den echten Entwurfsablauf in diesem Browser aus: Lose bilden, Mängel prüfen, Prüfentscheidungen erfassen und Entwurfsausgaben vorbereiten.",
+    "markedComplete": "{done}/{total} als erledigt markiert",
+    "reset": "Zurücksetzen",
+    "openDemo": "Arbeitsbereich-Demo öffnen ↓",
+    "markComplete": "Schritt {num} als erledigt markieren",
+    "markIncomplete": "Schritt {num} als unerledigt markieren",
+    "officialSources": "Amtliche Quellen prüfen",
+    "supportingDocs": "Mögliche Begleitunterlagen",
+    "relatedWorkspaces": "Verwandte Arbeitsbereiche",
+    "geodesyTools": "Geodäsie-Werkzeuge",
+    "lastUpdated": "Zuletzt aktualisiert {when}",
+    "linkCad": "CAD-Zeichenfläche und Karteneditor",
+    "linkReconciliation": "Katasterabgleich QA/QC",
+    "linkFieldFinish": "Feld-zu-Plan-Import",
+    "linkMarkup": "Vermessungsmarkierung prüfen",
+    "linkAssistant": "Vermessungsassistent",
+    "sources": {
+      "item1": "Geltendes Vermessungsgesetz und Änderungen",
+      "item2": "Geltende Vermessungsvorschriften und amtliche Hinweise",
+      "item3": "Anforderungen für Vermessungsart und Lage",
+      "item4": "Aktuelles Grundbuchverfahren und Formulare",
+      "item5": "Amtliches Ardhisasa-Portal und Einreichungshinweise"
+    },
+    "docs": {
+      "item1": "Lageplan zum Titel — aktuelles Pflichtformular bestätigen",
+      "item2": "Zustimmungsunterlagen — soweit für den Auftrag nötig",
+      "item3": "Grenzsteinverzeichnis oder -zertifikat — Anforderungen prüfen",
+      "item4": "Berechnungsunterlagen und Feldnotizen",
+      "item5": "Mutationsunterlagen — soweit zutreffend"
+    },
+    "tools": {
+      "scaleFactor": "Maßstabsfaktor (Gitter → Geländefläche)",
+      "siteCalibration": "Standortkalibrierung (WGS84 → Arc 1960)",
+      "cassiniUtm": "Cassini ↔ UTM-Umrechner",
+      "topologyCheck": "Topologie-Vorprüfung",
+      "cogoReconstruct": "COGO-Lageplanrekonstruktion"
+    },
+    "steps": {
+      "parcelSearched": {
+        "title": "METARDU-Unterlagen und amtliche Quellen prüfen",
+        "desc": "Durchsuchen Sie Unterlagen in Ihrem METARDU-Konto oder gemeinsame Referenzen. Ein lokaler Fehlschlag belegt weder Flurstücksstatus noch Eigentum. Nutzen Sie die amtlichen Landdienste für aktuelle Register und bestätigen Sie Grenzen beim zuständigen Vermessungsamt.",
+        "cta": "Flurstück suchen",
+        "reference": "METARDU-Flurstücksunterlagen · Übergabe an das amtliche Portal",
+        "hint1": "Kennung und Registerabschnitt des Auftraggebers erfassen",
+        "hint2": "Maßgebliche Vermessungsunterlagen für den Auftrag beschaffen und prüfen",
+        "hint3": "Hinweis-, Zustimmungs- und Nachbarschaftspflichten für die Vermessungsart bestätigen"
+      },
+      "fieldObsRecorded": {
+        "title": "Felddaten erfassen und den Zug berechnen",
+        "desc": "Erfassen Sie Feld- und Festpunktbeobachtungen im Projektfeldbuch oder importieren Sie eine unterstützte Datei. Berechnen Sie den Zug mit dem gewählten Ausgleich und vergleichen Sie das Ergebnis mit den Rohbeobachtungen und dem Projektreferenzsystem.",
+        "cta": "Digitales Feldbuch öffnen",
+        "reference": "Deklariertes Projektreferenzsystem · geltende Vermessungsanweisungen",
+        "hint1": "Browser- und Gerätekompatibilität prüfen, bevor eine Live-Verbindung genutzt wird",
+        "hint2": "Originalbeobachtungen behalten und den Abschluss gegen die Auftragsanforderungen prüfen",
+        "hint3": "Ausgleich und Koordinatenreferenz bestätigen, bevor exportierte Koordinaten verwendet werden"
+      },
+      "boundaryValidated": {
+        "title": "Grenzgeometrie prüfen",
+        "desc": "Führen Sie Geometrieprüfungen an der gespeicherten Grenze durch, einschließlich Selbstüberschneidungen und Flurstücksüberlagerungen, soweit Vergleichsdaten vorliegen. Diese Prüfungen bestätigen weder Eigentum, Titelfläche, rechtliche Toleranzen noch Registerannahme.",
+        "cta": "Topologieprüfung starten",
+        "reference": "METARDU-Geometrieprüfungen · GeoJSON RFC 7946",
+        "hint1": "Berechnete Flächen mit Quellunterlagen und deklarierter Messgrundlage vergleichen",
+        "hint2": "Überlagerungen nur prüfen, wenn gültige Nachbargeometrie vorliegt",
+        "hint3": "Koordinatenreihenfolge und Topologiewarnungen vor Nutzung der Zeichnung prüfen"
+      },
+      "beaconsRecorded": {
+        "title": "Grenzsteinnachweise erfassen und prüfen",
+        "desc": "Erfassen Sie beobachteten Markentyp, Status, Koordinaten und Feldnotizen, soweit diese Nachweise vorliegen. METARDU kann einen Zertifikatsentwurf erstellen; der Vermesser muss Formular und erforderliche Nachweise prüfen.",
+        "cta": "Grenzsteinzertifikat erstellen",
+        "reference": "Geltende Vermessungsanweisungen · Quellnachweis zum Grenzstein",
+        "hint1": "Markentyp oder Status nicht allein aus einer Koordinate ableiten",
+        "hint2": "Feldnotizen und Beobachtungsquelle für wiedergefundene oder ersetzte Marken behalten",
+        "hint3": "Erzeugten Entwurf gegen aktuelles Formular und Unterschriftsanforderungen prüfen"
+      },
+      "deedPlanGenerated": {
+        "title": "Lageplanentwurf erzeugen",
+        "desc": "Erzeugen Sie eine Zeichnung aus vorhandener Projektgeometrie und Metadaten. Prüfen Sie deklariertes CRS, Einheiten, Maßstab, Richtungen, Beschriftungen und das geforderte amtliche Layout vor Unterschrift oder Einreichung; METARDU zertifiziert den Plan nicht als amtliches Formular.",
+        "cta": "Lageplan erzeugen",
+        "reference": "Aktuelle Anweisungen der Survey of Kenya · Projektnachweise",
+        "hint1": "Einen zum Auftrag passenden Maßstab wählen und die Lesbarkeit im Enddruck prüfen",
+        "hint2": "Bestätigen, dass jede Koordinate aus dem vorgesehenen Projekt und deklarierten CRS stammt",
+        "hint3": "Exportierten Plan prüfen und das aktuelle Einreichungsformat vor der Übergabe kontrollieren"
+      },
+      "submissionReady": {
+        "title": "Dateien für die manuelle Einreichung vorbereiten",
+        "desc": "Stellen Sie die in METARDU verfügbaren Projektunterlagen für die Prüfung durch einen zugelassenen Vermesser zusammen. Die Plattform lädt sie nicht in ein Behördenregister und garantiert weder Vollständigkeit noch Annahme.",
+        "cta": "Mutationsplan erstellen",
+        "reference": "Aktueller amtlicher Portalablauf · geltende Land- und Vermessungsregeln",
+        "hint1": "Bestätigen, welche Pläne, Formulare, Zustimmungen und Begleitunterlagen für diesen Fall gelten",
+        "hint2": "Berufliche Qualifikation und Unterschriftsanforderungen bei der zuständigen Stelle prüfen",
+        "hint3": "Jede Datei prüfen, bevor das amtliche Portal genutzt oder an eine Behörde übergeben wird"
+      }
+    }
+  },
+  "cadEditor": {
+    "loadingCanvas": "METARDU-CAD-Zeichenfläche wird geladen...",
+    "invalidDraft": "Der gespeicherte lokale CAD-Entwurf ist ungültig. Die ursprüngliche Sicherung bleibt erhalten; prüfen oder laden Sie sie herunter, bevor Sie sie ersetzen.",
+    "unreadableBackup": "Die lokale CAD-Sicherung konnte nicht gelesen werden. Behalten Sie eine heruntergeladene CAD-Datei, bevor Sie diese Seite schließen.",
+    "storageUnavailable": "Lokaler Speicher ist nicht verfügbar oder voll. Ihre Änderungen liegen im Speicher; laden Sie eine CAD-Datei herunter, bevor Sie diese Seite schließen.",
+    "replaceDraftConfirm": "Aktuellen lokalen CAD-Entwurf ersetzen? Abbrechen, um ihn zuerst aus der Zeichnung zu exportieren.",
+    "signInToAttach": "Melden Sie sich an, um diese Zeichnung Ihrem Projekt zuzuordnen.",
+    "projectListFailed": "Ihre Projektliste konnte nicht geladen werden. Versuchen Sie es vor dem Speichern erneut.",
+    "projectListIncomplete": "Ihre Projektliste ist unvollständig. Versuchen Sie es vor dem Speichern erneut.",
+    "projectListRetry": "Ihre Projektliste konnte nicht geladen werden. Bitte erneut versuchen.",
+    "signInAgain": "Melden Sie sich erneut an, bevor Sie diese Zeichnung zuordnen.",
+    "saveFailed": "Die Projektzeichnung konnte nicht gespeichert werden. Ihr lokaler Entwurf bleibt erhalten; speichern Sie erneut.",
+    "saveUnconfirmed": "Der Server hat das Speichern der Zeichnung nicht bestätigt. Ihr lokaler Entwurf bleibt erhalten.",
+    "saveSuccess": "CAD-Zeichnung im Projekt gespeichert. Vermessungsbeobachtungen und ausgeglichene Stationen bleiben erhalten.",
+    "sheets": "Blätter",
+    "blankSheet": "Leeres Blatt",
+    "sampleLot": "Beispielgrundstück",
+    "bometScheme": "Bomet-Schema",
+    "hideStarter": "Verknüpfung {name} ausblenden",
+    "saveDialog": "Zeichnung im Projekt speichern",
+    "closeSaveDialog": "Speicherdialog schließen",
+    "saveDialogHelp": "Ordnen Sie diese Zeichnung einem Projekt für Entwurf und Prüfung zu. Eine nicht referenzierte Zeichnung bleibt unreferenziert; sie ersetzt weder Vermessungsbeobachtungen noch ausgeglichene Stationen.",
+    "loadingProjects": "Ihre Projekte werden geladen…",
+    "retryProjects": "Projektliste erneut laden",
+    "signIn": "Anmelden",
+    "noProjects": "Keine vorhandenen Projekte gefunden.",
+    "createProject": "Zuerst eines anlegen →",
+    "selectProject": "Projekt wählen",
+    "cancel": "Abbrechen",
+    "saveAndSync": "Speichern und synchronisieren"
+  },
+  "surveyAssistantChat": {
+    "title": "Vermessungsassistent",
+    "welcome": "Willkommen beim METARDU-Vermessungsassistenten. Ich nutze das Offline-WebGPU-LLM (Phi-3-mini) mit Kenntnissen zum Survey Act Cap 299, den Survey Regulations LN 168/1994 und den SRVY2025-1-Einreichungsstandards.\n\nFragen Sie mich zur kenianischen Katastervermessung oder nutzen Sie einen der Vorschläge unten.",
+    "cloudReady": "Cloud-KI (NVIDIA NIM) bereit",
+    "offlineReady": "WebGPU-LLM bereit (offline)",
+    "loadingOffline": "Offline-Modell wird geladen ({progress}%)...",
+    "offlineUnavailable": "Offline-KI nicht verfügbar",
+    "initializing": "Initialisierung...",
+    "loadingModel": "WebGPU-Modell wird geladen ({progress}%)...",
+    "webgpuUnavailable": "WebGPU nicht verfügbar — Browserunterstützung prüfen",
+    "askPlaceholder": "Vermessungsfrage stellen...",
+    "send": "Frage senden",
+    "disclaimer": "KI-erzeugt — immer gegen amtliche Vorschriften prüfen. Der Director of Surveys ist die letzte Instanz.",
+    "suggest1": "Welche Zugabschlussgrenzen gelten für eine ländliche Katastervermessung?",
+    "suggest2": "Was muss ein Vermessungsplan für die Einreichung beim Director enthalten?",
+    "suggest3": "Erklären Sie das Mutationsformularverfahren zur RIM-Änderung.",
+    "suggest4": "Welche Geräteprüfungen verlangt Regulation 25?",
+    "suggest5": "Wie bereite ich eine digitale Einreichung nach SRVY2025-1 vor?",
+    "suggest6": "Welche Winkelabschlussregeln gelten für Züge der Klasse A?"
   }
 }

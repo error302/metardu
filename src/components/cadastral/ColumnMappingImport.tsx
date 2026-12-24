@@ -32,7 +32,7 @@ import { useTr } from '@/lib/i18n/client'
 import { importKml } from '@/lib/import/kmlImport'
 import { importGpx } from '@/lib/import/gpxImport'
 import { importGeoPackage } from '@/lib/import/geopackageImport'
-import { geometryReportToFieldPoints } from '@/lib/import/kmlGpxFieldImport'
+import { geometryReportToFieldPoints, type FieldImportCrsChoice } from '@/lib/import/kmlGpxFieldImport'
 import { emptyGeometryImportReport, GEOMETRY_IMPORT_LIMITS, type GeometryImportReport } from '@/lib/import/geometryImport'
 
 type ColumnMappingValue = 'pointName' | 'easting' | 'northing' | 'elevation' | 'code' | 'ignore'
@@ -122,13 +122,14 @@ export function ColumnMappingImport({
   const [readingGeoPackage, setReadingGeoPackage] = useState(false)
   const [fileError, setFileError] = useState('')
   const [reviewConfirmed, setReviewConfirmed] = useState(false)
+  const [crsChoice, setCrsChoice] = useState<FieldImportCrsChoice>('auto')
 
   const fileInputRef = useRef<HTMLInputElement>(null)
   const readTokenRef = useRef(0)
 
   const geometryImport = useMemo(
-    () => (geometryReport ? geometryReportToFieldPoints(geometryReport, codeTable) : null),
-    [geometryReport, codeTable]
+    () => (geometryReport ? geometryReportToFieldPoints(geometryReport, codeTable, crsChoice) : null),
+    [geometryReport, codeTable, crsChoice]
   )
 
   const dataLines = useMemo(
@@ -344,6 +345,22 @@ export function ColumnMappingImport({
           <p className="text-sm text-[var(--text-muted)] mb-4">
             {tr('fieldFinish.formats')}<br />{tr('fieldFinish.activeLibrary')}: <span className="font-medium text-[var(--text-primary)]">{libraryName ?? tr('fieldFinish.defaultLibraryName')}</span> ({codeTable.length} codes).
           </p>
+          <div className="mb-4 max-w-md">
+            <label htmlFor="field-finish-crs" className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
+              {tr('fieldFinish.workingGrid')}
+            </label>
+            <Select value={crsChoice} onValueChange={value => setCrsChoice(value as FieldImportCrsChoice)}>
+              <SelectTrigger id="field-finish-crs" aria-label={tr('fieldFinish.workingGrid')}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">{tr('fieldFinish.crsAuto')}</SelectItem>
+                <SelectItem value="EPSG:21036">{tr('fieldFinish.crs21036')}</SelectItem>
+                <SelectItem value="EPSG:21037">{tr('fieldFinish.crs21037')}</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">{tr('fieldFinish.workingGridHint')}</p>
+          </div>
           <div className="border border-dashed border-[var(--border-color)] rounded-lg p-8 text-center hover:bg-[var(--bg-tertiary)] transition-colors">
             <input
               ref={fileInputRef}

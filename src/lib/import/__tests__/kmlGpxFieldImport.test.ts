@@ -1,4 +1,5 @@
 /** @jest-environment jsdom */
+/* eslint-disable no-restricted-syntax -- Explicit synthetic CRS fixtures for Zone 36S/37S import, never map defaults. */
 import { importKml } from '@/lib/import/kmlImport'
 import { importGpx } from '@/lib/import/gpxImport'
 import { geometryReportToFieldPoints } from '@/lib/import/kmlGpxFieldImport'
@@ -140,5 +141,28 @@ describe('KML/GPX to field points', () => {
     const converted = geometryReportToFieldPoints(report, KENYA_FIELD_CODE_TABLE)
     expect(converted.points).toEqual([])
     expect(converted.errors.length).toBeGreaterThan(0)
+  })
+
+  it('projects western Kenya KML longitudes to UTM Zone 36S instead of dropping them', () => {
+    const kisumu = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document>
+  <Placemark><name>Kisumu BM</name><Point><coordinates>34.75,-0.10,1130</coordinates></Point></Placemark>
+</Document></kml>`
+    const converted = geometryReportToFieldPoints(importKml(kisumu), KENYA_FIELD_CODE_TABLE)
+    expect(converted.errors).toEqual([])
+    expect(converted.points).toHaveLength(1)
+    expect(converted.coordinateNote).toMatch(/UTM Zone 36S/i)
+    expect(converted.points[0].easting).toBeGreaterThan(100000)
+    expect(converted.points[0].northing).toBeGreaterThan(9000000)
+  })
+
+  it('refuses a Zone 36S KML when the working grid is forced to Zone 37S', () => {
+    const kisumu = `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document>
+  <Placemark><name>Kisumu BM</name><Point><coordinates>34.75,-0.10,1130</coordinates></Point></Placemark>
+</Document></kml>`
+    const converted = geometryReportToFieldPoints(importKml(kisumu), KENYA_FIELD_CODE_TABLE, 'EPSG:21037')
+    expect(converted.points).toEqual([])
+    expect(converted.errors.join(' ')).toMatch(/outside the supported grid/i)
   })
 })

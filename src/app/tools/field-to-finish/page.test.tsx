@@ -22,5 +22,6 @@ it('renders the field-to-finish workspace with the code library and import steps
   expect(screen.getByText('Field-to-Finish Import')).toBeInTheDocument()
   expect(screen.getByText('Field-Code Library Manager')).toBeInTheDocument()
   expect(screen.getByText('1. Select File')).toBeInTheDocument()
+  expect(screen.getByLabelText('Working grid for geographic imports')).toBeInTheDocument()
   await waitFor(() => expect(screen.getByText('MB')).toBeInTheDocument())
 })

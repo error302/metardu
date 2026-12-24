@@ -5,28 +5,28 @@ import { smartChat } from '@/lib/ai/smartAiService'
 import type { InitProgressReport } from '@mlc-ai/web-llm'
 import { Send, Bot, User, Wifi, WifiOff, Loader2, Sparkles, AlertTriangle } from 'lucide-react'
 import { logger } from '@/lib/logger'
+import { useTr } from '@/lib/i18n/client'
 
 interface Message {
   role: 'user' | 'assistant'
   content: string
 }
 
-const SUGGESTIONS = [
-  'What are the traverse misclosure limits for a rural cadastral survey?',
-  'What must a survey plan include for submission to the Director?',
-  'Explain the mutation form process for RIM amendment.',
-  'What equipment checks are required under Regulation 25?',
-  'How do I prepare a digital submission per SRVY2025-1?',
-  'What are the angular misclosure rules for Class A traverses?',
-]
+const SUGGESTION_KEYS = [
+  'surveyAssistantChat.suggest1',
+  'surveyAssistantChat.suggest2',
+  'surveyAssistantChat.suggest3',
+  'surveyAssistantChat.suggest4',
+  'surveyAssistantChat.suggest5',
+  'surveyAssistantChat.suggest6',
+] as const
 
 export default function SurveyAssistant() {
+  const tr = useTr()
   const [messages, setMessages] = useState<Message[]>([
     {
       role: 'assistant',
-      content: `Welcome to METARDU Survey Assistant. I'm powered by the offline WebGPU LLM (Phi-3-mini) with full Survey Act Cap 299, Survey Regulations LN 168/1994, and SRVY2025-1 Submission Standards knowledge.
-
-Ask me anything about Kenyan cadastral surveying, or try one of the suggestions below.`,
+      content: tr('surveyAssistantChat.welcome'),
     },
   ])
   const [input, setInput] = useState('')
@@ -147,7 +147,7 @@ Ask me anything about Kenyan cadastral surveying, or try one of the suggestions 
             <Sparkles className="w-4 h-4 text-white" />
           </div>
           <div>
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">Survey Assistant</h2>
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">{tr('surveyAssistantChat.title')}</h2>
             <div className="flex items-center gap-1.5 mt-0.5">
               <span className={`inline-block w-1.5 h-1.5 rounded-full ${
                 modelStatus === 'ready' ? 'bg-green-500' :
@@ -157,14 +157,14 @@ Ask me anything about Kenyan cadastral surveying, or try one of the suggestions 
               }`} />
               <span className="text-[10px] text-[var(--text-muted)]">
                 {isOnline
-                  ? 'Cloud AI (NVIDIA NIM) ready'
+                  ? tr('surveyAssistantChat.cloudReady')
                   : modelStatus === 'ready'
-                  ? 'WebGPU LLM ready (offline)'
+                  ? tr('surveyAssistantChat.offlineReady')
                   : modelStatus === 'loading'
-                  ? `Loading offline model (${loadProgress}%)...`
+                  ? tr('surveyAssistantChat.loadingOffline', { progress: loadProgress })
                   : modelStatus === 'error'
-                  ? 'Offline AI unavailable'
-                  : 'Initializing...'}
+                  ? tr('surveyAssistantChat.offlineUnavailable')
+                  : tr('surveyAssistantChat.initializing')}
               </span>
               {isOnline ? (
                 <Wifi className="w-3 h-3 text-green-500 ml-1" />
@@ -221,18 +221,21 @@ Ask me anything about Kenyan cadastral surveying, or try one of the suggestions 
       {messages.length === 1 && (
         <div className="shrink-0 px-4 pb-2">
           <div className="flex flex-wrap gap-1.5">
-            {SUGGESTIONS.map((s, i) => (
+            {SUGGESTION_KEYS.map(key => {
+              const suggestion = tr(key)
+              return (
               <button
-                key={i}
+                key={key}
                 onClick={() => {
-                  setInput(s)
+                  setInput(suggestion)
                   inputRef.current?.focus()
                 }}
                 className="text-[11px] px-2.5 py-1 rounded-full bg-[var(--bg-tertiary)] border border-[var(--border-color)] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors whitespace-nowrap"
               >
-                {s}
+                {suggestion}
               </button>
-            ))}
+              )
+            })}
           </div>
         </div>
       )}
@@ -247,10 +250,10 @@ Ask me anything about Kenyan cadastral surveying, or try one of the suggestions 
             onKeyDown={handleKeyDown}
             placeholder={
               modelStatus === 'loading'
-                ? `Loading WebGPU model (${loadProgress}%)...`
+                ? tr('surveyAssistantChat.loadingModel', { progress: loadProgress })
                 : modelStatus === 'error'
-                ? 'WebGPU unavailable — check browser support'
-                : 'Ask a survey question...'
+                ? tr('surveyAssistantChat.webgpuUnavailable')
+                : tr('surveyAssistantChat.askPlaceholder')
             }
             disabled={loading || modelStatus === 'loading'}
             rows={1}
@@ -259,6 +262,7 @@ Ask me anything about Kenyan cadastral surveying, or try one of the suggestions 
           <button
             onClick={handleSend}
             disabled={!input.trim() || loading || modelStatus === 'loading'}
+            aria-label={tr('surveyAssistantChat.send')}
             className="shrink-0 w-9 h-9 rounded-lg bg-[var(--accent)] text-black flex items-center justify-center hover:bg-[var(--accent-dim)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Send className="w-4 h-4" />
@@ -266,7 +270,7 @@ Ask me anything about Kenyan cadastral surveying, or try one of the suggestions 
         </div>
         <p className="mt-1.5 text-[10px] text-[var(--text-muted)] flex items-center gap-1">
           <AlertTriangle className="w-3 h-3" />
-          AI-generated — always verify against official regulations. The Director of Surveys is the final authority.
+          {tr('surveyAssistantChat.disclaimer')}
         </p>
       </div>
     </div>

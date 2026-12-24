@@ -50,7 +50,7 @@ export async function middleware(request: NextRequest) {
 
   // ─── Protected routes ───
   const protectedPaths = [
-    '/dashboard', '/project', '/fieldbook', '/deed-plan', '/schedule',
+    '/dashboard', '/project', '/projects', '/fieldbook', '/deed-plan', '/schedule',
     '/tools/survey-report-builder', '/fieldguard', '/cadastra',
     '/minetwin', '/automator', '/hydrolive', '/usv',
     '/equipment', '/cpd', '/jobs',
@@ -61,14 +61,17 @@ export async function middleware(request: NextRequest) {
     '/drone',
   ]
 
+  const matchesRoute = (pathname: string, route: string) =>
+    pathname === route || pathname.startsWith(`${route}/`)
+
   const isProtected = protectedPaths.some(path =>
-    request.nextUrl.pathname.startsWith(path)
+    matchesRoute(request.nextUrl.pathname, path)
   )
 
   // ─── Admin-only routes ───
   const adminPaths = ['/audit-logs', '/admin']
   const isAdminRoute = adminPaths.some(path =>
-    request.nextUrl.pathname.startsWith(path)
+    matchesRoute(request.nextUrl.pathname, path)
   )
 
   // ─── Auth routes ───

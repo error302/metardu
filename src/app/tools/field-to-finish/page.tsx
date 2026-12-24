@@ -10,7 +10,7 @@ import { useTr } from '@/lib/i18n/client'
 export default function FieldToFinishPage() {
   const tr = useTr()
   const [codeTable, setCodeTable] = useState<FieldCodeDefinition[]>(KENYA_FIELD_CODE_TABLE)
-  const [libraryName, setLibraryName] = useState('Kenya Cadastral (Default)')
+  const [libraryName, setLibraryName] = useState(tr('fieldFinish.defaultLibraryName'))
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-6 md:py-10">
@@ -27,7 +27,11 @@ export default function FieldToFinishPage() {
             <FieldCodeLibraryManager
               onLibraryChange={(library) => {
                 setCodeTable(library.codes)
-                setLibraryName(library.name)
+                setLibraryName(
+                  library.name === 'Kenya Cadastral (Default)'
+                    ? tr('fieldFinish.defaultLibraryName')
+                    : library.name
+                )
               }}
               onCodesChange={setCodeTable}
             />

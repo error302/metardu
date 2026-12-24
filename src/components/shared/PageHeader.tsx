@@ -12,8 +12,8 @@ interface PageHeaderProps {
 /**
  * PageHeader — v0.3 editorial dark header for all tool pages.
  *
- * Uses font-display (Instrument Serif) for the title, font-mono for the
- * reference crumb, and a flat badge. Applied across 56+ tool pages.
+ * Uses the navigation Geist face for the title, badge and reference crumb.
+ * Applied across 56+ tool pages.
  *
  * Usage:
  * ```tsx
@@ -31,11 +31,11 @@ export function PageHeader({ title, subtitle, reference, badge }: PageHeaderProp
       <div className="flex items-end justify-between gap-4">
         <div className="min-w-0">
           {badge && (
-            <div className="font-mono text-[10px] text-[var(--accent)] tracking-[0.12em] uppercase mb-2">
+            <div className="text-[10px] font-medium text-[var(--accent)] tracking-[0.12em] uppercase mb-2">
               {badge}
             </div>
           )}
-          <h1 className="font-display text-3xl md:text-4xl text-[var(--text-primary)] tracking-[-0.025em] leading-[1.1]">
+          <h1 className="font-display text-3xl md:text-4xl text-[var(--text-primary)] tracking-[-0.025em] leading-[1.15]">
             {title}
           </h1>
           {subtitle && (
@@ -44,7 +44,7 @@ export function PageHeader({ title, subtitle, reference, badge }: PageHeaderProp
             </p>
           )}
           {reference && (
-            <p className="font-mono text-[11px] text-[var(--text-muted)] mt-2 leading-relaxed tracking-[0.02em]">
+            <p className="text-[11px] text-[var(--text-muted)] mt-2 leading-relaxed tracking-[0.02em]">
               {reference}
             </p>
           )}
