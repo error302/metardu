@@ -14,7 +14,6 @@ import {
 } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import pg from 'pg'
 import {
   assertBuildSpace,
   assertPromotionBackupCheckpoint,
@@ -291,6 +290,7 @@ function databaseConfig(containers) {
 }
 
 async function withAdmin(containers, work, ...args) {
+  const { default: pg } = await import('pg')
   const client = new pg.Client(databaseConfig(containers))
   await client.connect()
   try {
@@ -960,6 +960,7 @@ export async function migration128SchemaEvidence(client) {
 }
 
 async function assertRestrictedRuntimeRole(appEnvironment) {
+  const { default: pg } = await import('pg')
   const client = new pg.Client({
     host: '127.0.0.1',
     port: 5432,

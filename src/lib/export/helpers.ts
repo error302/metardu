@@ -1,4 +1,4 @@
-import { sheetBrand, markSheet } from '@/lib/export/sheetBrand'
+import { sheetBrand, markSheet } from './sheetBrand'
 import { logger } from '../logger'
 import { neutralizeCsvFormula } from './csvSafety'
 
@@ -207,10 +207,10 @@ export async function generatePDF(
     doc.setDrawColor('#8eaa9e').setLineWidth(.25).line(margin,top-7,pageWidth-margin,top-7)
     doc.line(margin,280,pageWidth-margin,280)
     doc.setFontSize(8).setFont('helvetica','bold').setTextColor('#94471e')
-    doc.text('DRAFT   /   INDEPENDENT REVIEW REQUIRED',margin,285)
+    doc.text('DRAFT   /   INDEPENDENT REVIEW REQUIRED',margin,284)
     doc.setFont('helvetica','normal').setTextColor(ink)
-    doc.text(day+'     /     '+page+' of '+count,pageWidth-margin,285,{align:'right'})
-    doc.text('A licensed surveyor must verify these results before legal, construction or registration use.',margin,290)
+    doc.text(day+'     /     '+page+' of '+count,pageWidth-margin,284,{align:'right'})
+    doc.text('A licensed surveyor must verify these results before legal, construction or registration use.',margin,289)
   }
   const filename = meta.title.trim().replace(/[^a-zA-Z0-9_-]+/g, '_') || 'Survey'
   doc.save(`${filename}_${day}.pdf`)
