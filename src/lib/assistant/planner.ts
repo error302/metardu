@@ -19,14 +19,10 @@ export class PlanValidationError extends Error {
 
 function randomUuid(): string {
   const cryptoObj = globalThis.crypto
-  if (cryptoObj && typeof cryptoObj.randomUUID === 'function') {
-    return cryptoObj.randomUUID()
+  if (!cryptoObj || typeof cryptoObj.randomUUID !== 'function') {
+    throw new Error('A cryptographic random UUID source is required to create assistant plan identifiers.')
   }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
-    const value = Math.floor(Math.random() * 16)
-    const nibble = char === 'x' ? value : (value & 0x3) | 0x8
-    return nibble.toString(16)
-  })
+  return cryptoObj.randomUUID()
 }
 
 function clonePlan(plan: AssistantPlan): AssistantPlan {
