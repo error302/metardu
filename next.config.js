@@ -230,6 +230,9 @@ const nextConfig = {
       //      so false is safe; if a build fails here, the offender must be migrated or
       //      made server-only — NOT reverted.
       crypto: false,
+      // unzipper 0.12.5 optionally loads the AWS SDK only for Open.s3_v3.
+      // ExcelJS uses local ZIP streams, so keep that unused client out of the bundle.
+      '@aws-sdk/client-s3': false,
     }
 
     // Middleware/edge bundles must stay self-contained. The catch-all
