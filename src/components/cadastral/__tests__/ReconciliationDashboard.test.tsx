@@ -95,6 +95,38 @@ describe('ReconciliationDashboard', () => {
     })
   })
 
+  it('names all three issue filters for assistive technology', () => {
+    render(<ReconciliationDashboard records={demoRecords} />)
+    expect(screen.getByRole('combobox', { name: 'Severity' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Resolution status' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Rule category' })).toBeInTheDocument()
+  })
+
+  it('downloads draft JSON and CSV from the actual scan', () => {
+    const created: Blob[] = []
+    const createDescriptor = Object.getOwnPropertyDescriptor(URL, 'createObjectURL')
+    const revokeDescriptor = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL')
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: (blob: Blob) => {
+      created.push(blob)
+      return 'blob:synthetic-reconciliation'
+    } })
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: jest.fn() })
+    const clicks = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    try {
+      render(<ReconciliationDashboard records={demoRecords} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Export QA/QC report (JSON)' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Export issue register (CSV)' }))
+      expect(created.map(blob => blob.type)).toEqual(['application/json', 'text/csv;charset=utf-8;'])
+      expect(created.every(blob => blob.size > 0)).toBe(true)
+      expect(clicks).toHaveBeenCalledTimes(2)
+    } finally {
+      clicks.mockRestore()
+      if (createDescriptor) Object.defineProperty(URL, 'createObjectURL', createDescriptor)
+      else Reflect.deleteProperty(URL, 'createObjectURL')
+      if (revokeDescriptor) Object.defineProperty(URL, 'revokeObjectURL', revokeDescriptor)
+      else Reflect.deleteProperty(URL, 'revokeObjectURL')
+    }
+  })
   it('shows QA/QC report summary', () => {
     render(<ReconciliationDashboard records={demoRecords} />)
     expect(screen.getByText('QA/QC report summary')).toBeInTheDocument()

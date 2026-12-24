@@ -27,6 +27,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { PageHeader } from '@/components/shared/PageHeader'
 import { useTr } from '@/lib/i18n/client'
+import { downloadCSV, toCSV } from '@/lib/export/helpers'
 import {
   applyIssueReviews,
   type IssueReviewDecision,
@@ -305,6 +306,44 @@ export function ReconciliationDashboard({
     return { blocking, advisory, reviewed, waived, total, notEvaluated, coverage }
   }, [scanResult])
 
+  // Exports are snapshots of this browser review, not an approved legal survey.
+  const exportReport = () => {
+    if (!scanResult) return
+    const payload = {
+      document: 'metardu.cadastral-reconciliation.draft',
+      status: 'draft_for_professional_review',
+      source: recordsProp === DEMO_RECORDS ? 'synthetic_demo' : 'supplied_records',
+      generatedAt: new Date().toISOString(),
+      recordCount: records.length,
+      tolerance: { ...DEFAULT_RECONCILIATION_TOLERANCE, ...tolerance },
+      scopeByBlock,
+      issues: scanResult.issues,
+      notEvaluated: scanResult.notEvaluated,
+      byRule: scanResult.byRule,
+      summary: stats,
+    }
+    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'cadastral-reconciliation-draft.json'
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const exportRegister = () => {
+    if (!scanResult) return
+    const rows = scanResult.issues.map(issue => [
+      issue.issueId, issue.ruleCode, issue.severity, issue.status,
+      issue.sourceIds.join('; '), issue.message, issue.nextAction,
+    ])
+    for (const entry of scanResult.notEvaluated) {
+      rows.push(['', entry.ruleCode, '', 'not_evaluated', entry.sourceIds.join('; '), entry.reason, ''])
+    }
+    downloadCSV(toCSV(
+      ['Issue ID', 'Rule', 'Severity', 'Status', 'Source IDs', 'Message', 'Next action'],
+      rows,
+    ), 'cadastral-issue-register-draft.csv')
+  }
   const openReview = (issue: DetectionIssue, action: 'review' | 'waive' | 'reopen') => {
     setSelectedIssue(issue)
     setReviewAction(action)
@@ -451,7 +490,7 @@ export function ReconciliationDashboard({
               value={filterSeverity}
               onValueChange={v => setFilterSeverity(v as 'all' | 'blocking' | 'advisory')}
             >
-              <SelectTrigger className="w-48 text-xs">
+              <SelectTrigger aria-label={tr('reconciliation.severityPlaceholder')} className="w-48 text-xs">
                 <SelectValue placeholder={tr('reconciliation.severityPlaceholder')} />
               </SelectTrigger>
               <SelectContent>
@@ -464,7 +503,7 @@ export function ReconciliationDashboard({
               value={filterStatus}
               onValueChange={v => setFilterStatus(v as 'all' | 'open' | 'reviewed' | 'waived' | 'not_evaluated')}
             >
-              <SelectTrigger className="w-48 text-xs">
+              <SelectTrigger aria-label={tr('reconciliation.resolutionStatus')} className="w-48 text-xs">
                 <SelectValue placeholder={tr('reconciliation.resolutionStatus')} />
               </SelectTrigger>
               <SelectContent>
@@ -479,7 +518,7 @@ export function ReconciliationDashboard({
               value={filterRule}
               onValueChange={v => setFilterRule(v)}
             >
-              <SelectTrigger className="w-64 text-xs">
+              <SelectTrigger aria-label={tr('reconciliation.ruleCategoryPlaceholder')} className="w-64 text-xs">
                 <SelectValue placeholder={tr('reconciliation.ruleCategoryPlaceholder')} />
               </SelectTrigger>
               <SelectContent>
@@ -605,10 +644,10 @@ export function ReconciliationDashboard({
             </div>
           </div>
           <div className="mt-4 flex gap-2">
-            <Button variant="outline" size="sm">
+            <Button variant="outline" size="sm" disabled={!scanResult} onClick={exportReport}>
               {tr('reconciliation.exportReport')}
             </Button>
-            <Button variant="outline" size="sm">
+            <Button variant="outline" size="sm" disabled={!scanResult} onClick={exportRegister}>
               {tr('reconciliation.exportRegister')}
             </Button>
           </div>
