@@ -271,6 +271,48 @@ async function main(): Promise<void> {
     registerRows.map(r => `${r[1]}:${r[2]}`).join(', '),
   )
 
+  // The Phase 4 package includes a plan set, projected GIS features and the annotation register.
+  // Reparse them independently rather than accepting manifest entries we have not measured.
+  const planSet = await pdfjs.getDocument({
+    data: new Uint8Array(files.planSetPdf),
+    isEvalSupported: false,
+    useSystemFonts: false,
+  }).promise
+  check('plan-set.opens', planSet.numPages >= 6, `${planSet.numPages} page(s)`)
+  const geo = JSON.parse(files.geojson) as {
+    type: string
+    crs: { properties: { name: string } }
+    features: Array<{
+      properties: { featureType: string; parcelNumber?: string; ownerText?: string }
+      geometry: { type: string; coordinates: Array<Array<[number, number]>> }
+    }>
+  }
+  const geoLots = geo.features.filter(f => f.properties.featureType === 'lot')
+  const geoParents = geo.features.filter(f => f.properties.featureType === 'parent_boundary')
+  const geoRoads = geo.features.filter(f => f.properties.featureType === 'road_reserve')
+  check('geojson.crs-and-rings',
+    geo.type === 'FeatureCollection' && geo.crs.properties.name === 'EPSG:21037' &&
+      geo.features.length === 6 && geo.features.every(f => {
+        const ring = f.geometry.coordinates[0]
+        return f.geometry.type === 'Polygon' && ring.length >= 4 &&
+          ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1] &&
+          ring.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y))
+      }), 'six closed projected polygons with declared CRS')
+  check('geojson.reconciled-areas',
+    geoLots.length === 4 && geoParents.length === 1 && geoRoads.length === 1 &&
+      geoLots.every(f => Math.abs(ringArea(f.geometry.coordinates[0]) - 450) < 0.01) &&
+      Math.abs(ringArea(geoParents[0].geometry.coordinates[0]) - 2400) < 0.01 &&
+      Math.abs(ringArea(geoRoads[0].geometry.coordinates[0]) - 600) < 0.01 &&
+      geoLots.map(f => f.properties.parcelNumber).sort().join('|') === 'RT-01|RT-02|RT-03|RT-04' &&
+      geoLots.every(f => f.properties.ownerText?.startsWith('Roundtrip Owner')),
+    'parent, lots, reserve areas and lot-register identifiers reconcile')
+  const annotationRows = parseCsvRecords(files.annotationsCsv).slice(1)
+  check('csv.annotation-register',
+    annotationRows.length === files.deliverableAnnotations.all.length &&
+      new Set(annotationRows.map(r => r[1])).size === annotationRows.length &&
+      annotationRows.every(r => r[6].length > 0 && r[7].length > 0 && r[8].length > 0 &&
+        Number.isFinite(Number(r[7])) && Number.isFinite(Number(r[8]))),
+    `${annotationRows.length} uniquely identified, anchored annotations`)
   // --------------------------------------------------------------- QA/JSON ---
   const qa = JSON.parse(files.qaQcReportJson) as { document: string; draftReadyForReview: boolean; totals: { netAreaM2: number; reserveAreaM2: number; grossAreaM2: number } }
   check(
@@ -288,17 +330,23 @@ async function main(): Promise<void> {
   const encoder = new TextEncoder()
   const sizes: Record<string, number | undefined> = {
     planPdf: files.planPdf.byteLength,
+    planSetPdf: files.planSetPdf.byteLength,
     boundaryScheduleCsv: encoder.encode(files.boundaryScheduleCsv).byteLength,
     lotRegisterCsv: encoder.encode(files.lotRegisterCsv).byteLength,
     dxf: encoder.encode(files.dxf).byteLength,
     landXml: encoder.encode(files.landXml).byteLength,
+    geojson: encoder.encode(files.geojson).byteLength,
+    annotationsCsv: encoder.encode(files.annotationsCsv).byteLength,
     qaQcReportJson: encoder.encode(files.qaQcReportJson).byteLength,
     manifestJson: undefined,
   }
-  const manifestOk = manifest.files.every(entry => {
-    const expected = sizes[entry.key]
-    return expected === undefined ? entry.byteLength === undefined : entry.byteLength === expected
-  })
+  const manifestKeys = manifest.files.map(entry => entry.key)
+  const manifestOk = manifestKeys.length === Object.keys(sizes).length &&
+    new Set(manifestKeys).size === manifestKeys.length && manifest.files.every(entry => {
+      if (!Object.prototype.hasOwnProperty.call(sizes, entry.key)) return false
+      const expected = sizes[entry.key]
+      return expected === undefined ? entry.byteLength === undefined : entry.byteLength === expected
+    })
   check(
     'json.manifest-byte-lengths',
     manifestOk,

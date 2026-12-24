@@ -24,11 +24,6 @@ const CATEGORY_KEYS: Record<MarkupCategory, string> = {
   'Parcel issue': 'parcelIssue',
   'Field note': 'fieldNote',
 }
-const SHAPE_KEYS: Record<DrawShape, string> = {
-  Point: 'point',
-  LineString: 'line',
-  Polygon: 'polygon',
-}
 const format = new GeoJSON()
 const projection = { dataProjection: 'EPSG:4326', featureProjection: 'EPSG:3857' }
 const controlClass = 'w-full rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 py-2 text-sm text-[var(--text-primary)]'
