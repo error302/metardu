@@ -13,8 +13,11 @@ const directory=path.resolve('test-results/native-pdf-output')
 mkdirSync(directory,{recursive:true})
 const compiledDirectory=mkdtempSync(path.join(directory,'compiled-'))
 const source=readFileSync('src/lib/pdf/generatePdf.ts','utf8')
+const blocksSource=readFileSync('src/lib/compute/reportExportBlocks.ts','utf8')
+const compile=text=>ts.transpileModule(text,{compilerOptions:{module:ts.ModuleKind.ES2022,target:ts.ScriptTarget.ES2022}}).outputText
+writeFileSync(path.join(compiledDirectory,'reportExportBlocks.mjs'),compile(blocksSource))
 const compiled=path.join(compiledDirectory,'generatePdf.mjs')
-writeFileSync(compiled,ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ES2022,target:ts.ScriptTarget.ES2022}}).outputText)
+writeFileSync(compiled,compile(source.replace("from '@/lib/compute/reportExportBlocks'","from './reportExportBlocks.mjs'")))
 const {generatePdf}=await import(pathToFileURL(compiled))
 const evidence={node:process.version,sourceSha256:createHash('sha256').update(source).digest('hex'),scope:'Native synthetic PDF renderer and independent PDF parser; no physical-print or field acceptance',checks:[]}
 const record=check=>{evidence.checks.push(check);writeFileSync(path.join(directory,'result.json'),JSON.stringify(evidence,null,2)+'\n')}
@@ -40,6 +43,6 @@ for(const [paperSize,orientation,widthMm,heightMm]of [
 }
 
 test('the actual renderer refuses HTML which tries to load an external resource',{timeout:60000},async()=>{
- await assert.rejects(()=>generatePdf({title:'Synthetic blocked resource',sections:[{...section,content:'<img src="https://example.invalid/synthetic-resource" />'}]}),/external resources/)
+ await assert.rejects(()=>generatePdf({title:'Synthetic blocked resource',sections:[{...section,content:'<img src="https://example.invalid/synthetic-resource" />'}]}),/figures or attachments/)
  record({name:'External resource refused',passed:true})
 })
