@@ -54,6 +54,20 @@ async function mockAuthSession(page: import('@playwright/test').Page) {
   })
 }
 
+/** Desktop fieldbook now asks for an explicit method before the book workspace opens. */
+async function openBookMethod(page: import('@playwright/test').Page, label: 'Leveling' | 'Traverse' | 'Control') {
+  await page.goto('/fieldbook', { waitUntil: 'domcontentloaded' })
+  const radio = page.getByRole('radio', { name: new RegExp(label, 'i') })
+  await expect(radio).toBeVisible({ timeout: 8000 })
+  // The picker is a client component: a click before hydration can focus the
+  // radio without choosing it, so wait until the choice actually sticks.
+  await expect(async () => {
+    await radio.click()
+    await expect(radio).toHaveAttribute('aria-checked', 'true', { timeout: 500 })
+  }).toPass({ timeout: 8000 })
+  await expect(page.getByRole('group', { name: 'Survey type' })).toBeVisible({ timeout: 8000 })
+}
+
 test.describe('Fieldbook — Page Load', () => {
   test('fieldbook page redirects unauthenticated users to login', async ({ page }) => {
     await page.goto('/fieldbook')
@@ -75,27 +89,20 @@ test.describe('Fieldbook — Survey Type Tabs', () => {
   })
 
   test('all five survey type tabs are visible', async ({ page }) => {
-    await page.goto('/fieldbook', { waitUntil: 'domcontentloaded' })
+    await openBookMethod(page, 'Leveling')
 
-    // Wait for the page to render — it may take a moment for client hydration
-    await page.waitForTimeout(2000)
-
-    // The three tab buttons should be present
-    // Tab text comes from i18n keys; check for known labels
     const tabLabels = ['Leveling', 'Traverse', 'Control']
     for (const label of tabLabels) {
-      // The tabs use i18n translations but the button text should contain these words
-      const tab = page.locator('button').filter({ hasText: new RegExp(label, 'i') }).first()
+      const tab = page.getByRole('group', { name: 'Survey type' }).getByRole('button', { name: new RegExp(label, 'i') })
       await expect(tab).toBeVisible({ timeout: 8000 })
     }
   })
 
   test('default tab is Leveling', async ({ page }) => {
-    await page.goto('/fieldbook', { waitUntil: 'domcontentloaded' })
-    await page.waitForTimeout(2000)
+    await openBookMethod(page, 'Leveling')
 
     // The leveling tab should have the active style (amber border/background)
-    const levelingTab = page.locator('button').filter({ hasText: /leveling/i }).first()
+    const levelingTab = page.getByRole('group', { name: 'Survey type' }).getByRole('button', { name: /leveling/i })
     await expect(levelingTab).toBeVisible({ timeout: 8000 })
     // Check it has the active styling class
     const classes = await levelingTab.getAttribute('class')
@@ -103,12 +110,9 @@ test.describe('Fieldbook — Survey Type Tabs', () => {
   })
 
   test('clicking Traverse tab switches the view', async ({ page }) => {
-    await page.goto('/fieldbook', { waitUntil: 'domcontentloaded' })
-    await page.waitForTimeout(2000)
+    await openBookMethod(page, 'Leveling')
 
-    // Scope to the tab bar (div.flex.gap-2) — the page has other buttons
-    // whose text contains "traverse" (headers, side panel).
-    const traverseTab = page.locator('div.flex.gap-2 button').filter({ hasText: /traverse/i }).first()
+    const traverseTab = page.getByRole('group', { name: 'Survey type' }).getByRole('button', { name: /traverse/i })
     await expect(traverseTab).toBeVisible({ timeout: 8000 })
     await traverseTab.click()
 
@@ -117,10 +121,9 @@ test.describe('Fieldbook — Survey Type Tabs', () => {
   })
 
   test('clicking Control tab switches the view', async ({ page }) => {
-    await page.goto('/fieldbook', { waitUntil: 'domcontentloaded' })
-    await page.waitForTimeout(2000)
+    await openBookMethod(page, 'Leveling')
 
-    const controlTab = page.locator('div.flex.gap-2 button').filter({ hasText: /control/i }).first()
+    const controlTab = page.getByRole('group', { name: 'Survey type' }).getByRole('button', { name: /control/i })
     await expect(controlTab).toBeVisible({ timeout: 8000 })
     await controlTab.click()
 
@@ -139,8 +142,7 @@ test.describe('Fieldbook — Observation Form Fields', () => {
   })
 
   test('Leveling tab shows BS, IS, FS columns', async ({ page }) => {
-    await page.goto('/fieldbook', { waitUntil: 'domcontentloaded' })
-    await page.waitForTimeout(2000)
+    await openBookMethod(page, 'Leveling')
 
     // Leveling fields: BS (Backsight), IS (Intermediate Sight), FS ( Foresight)
     // These should appear as table headers or input placeholders
@@ -152,14 +154,7 @@ test.describe('Fieldbook — Observation Form Fields', () => {
   })
 
   test('Traverse tab shows bearing and distance columns', async ({ page }) => {
-    await page.goto('/fieldbook', { waitUntil: 'domcontentloaded' })
-    await page.waitForTimeout(2000)
-
-    // Switch to traverse tab
-    const traverseTab = page.locator('div.flex.gap-2 button').filter({ hasText: /traverse/i }).first()
-    await expect(traverseTab).toBeVisible({ timeout: 8000 })
-    await traverseTab.click()
-    await page.waitForTimeout(500)
+    await openBookMethod(page, 'Traverse')
 
     // Traverse fields should include bearing, slope distance
     const bearingHeader = page.locator('th, label, span').filter({ hasText: /bearing/i }).first()
@@ -167,14 +162,7 @@ test.describe('Fieldbook — Observation Form Fields', () => {
   })
 
   test('Control tab shows instrument height and target height fields', async ({ page }) => {
-    await page.goto('/fieldbook', { waitUntil: 'domcontentloaded' })
-    await page.waitForTimeout(2000)
-
-    // Switch to control tab
-    const controlTab = page.locator('div.flex.gap-2 button').filter({ hasText: /control/i }).first()
-    await expect(controlTab).toBeVisible({ timeout: 8000 })
-    await controlTab.click()
-    await page.waitForTimeout(500)
+    await openBookMethod(page, 'Control')
 
     await page.getByRole('region', { name: 'Control observations', exact: true }).getByRole('button', { name: 'Add Row', exact: true }).first().click()
     // Control fields: instrument height and target height
@@ -237,8 +225,7 @@ test.describe('Fieldbook — Export Buttons', () => {
   })
 
   test('export PDF button is present', async ({ page }) => {
-    await page.goto('/fieldbook', { waitUntil: 'domcontentloaded' })
-    await page.waitForTimeout(2000)
+    await openBookMethod(page, 'Leveling')
 
     await page.locator('summary').filter({ hasText: 'Files & saved books' }).click()
     const pdfBtn = page.getByRole('region', { name: 'Fieldbook workspace' }).getByRole('button', { name: 'PDF', exact: true })
@@ -246,8 +233,7 @@ test.describe('Fieldbook — Export Buttons', () => {
   })
 
   test('export CSV button is present', async ({ page }) => {
-    await page.goto('/fieldbook', { waitUntil: 'domcontentloaded' })
-    await page.waitForTimeout(2000)
+    await openBookMethod(page, 'Leveling')
 
     await page.locator('summary').filter({ hasText: 'Files & saved books' }).click()
     const csvBtn = page.getByRole('region', { name: 'Fieldbook workspace' }).getByRole('button', { name: 'CSV', exact: true })
@@ -255,8 +241,7 @@ test.describe('Fieldbook — Export Buttons', () => {
   })
 
   test('export JSON button is present', async ({ page }) => {
-    await page.goto('/fieldbook', { waitUntil: 'domcontentloaded' })
-    await page.waitForTimeout(2000)
+    await openBookMethod(page, 'Leveling')
 
     await page.locator('summary').filter({ hasText: 'Files & saved books' }).click()
     const jsonBtn = page.getByRole('region', { name: 'Fieldbook workspace' }).getByRole('button', { name: 'JSON', exact: true })

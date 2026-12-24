@@ -12,7 +12,8 @@ test.describe('Landing page', () => {
     }
     await expect(nav.getByRole('link', { name: 'How it works' })).toHaveAttribute('href', '/#workflow')
     await expect(nav.getByRole('link', { name: 'Product demo' })).toHaveAttribute('href', '/demo')
-    await expect(nav.getByRole('link', { name: 'Pricing' })).toHaveAttribute('href', '/pricing')
+    await expect(nav.getByRole('link', { name: 'Pricing' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'View plans and pricing' })).toHaveAttribute('href', '/pricing')
     await expect(nav.getByRole('link', { name: 'Open dashboard', exact: true })).toHaveAttribute('href', '/dashboard')
     await expect(nav.getByRole('link', { name: 'Survey Map' })).toHaveCount(0)
     await expect(nav.getByRole('button', { name: 'Search' })).toHaveCount(0)
@@ -24,16 +25,16 @@ test.describe('Landing page', () => {
     await expect(page).toHaveTitle(/METARDU/)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Field evidence in\.\s*Checked drawings out\./)
     await expect(page.getByText(/Keep observations, traverse and levelling computations, maps, and draft outputs together/)).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Try the interactive sample' })).toHaveAttribute('href', '/demo')
+    await expect(page.getByRole('link', { name: 'Try the guided demo' })).toHaveAttribute('href', '/demo')
     await expect(page.getByRole('link', { name: 'Create an account' })).toHaveAttribute('href', '/register')
     await expect(page.locator('main a[href="/dashboard"]')).toHaveCount(0)
-    await expect(page.locator('main').getByRole('link', { name: 'Install the app' })).toHaveAttribute('href', '/install')
+    await expect(page.locator('main').getByRole('link', { name: 'Install METARDU' })).toHaveAttribute('href', '/install')
   })
 
   test('shows real reference photography with visible source and license credits', async ({ page }) => {
     await page.goto('/')
 
-    await expect(page.getByRole('img', { name: /METARDU survey map workspace/i })).toBeVisible()
+    await expect(page.getByRole('img', { name: /adjusted boundary view with five labeled beacons/i })).toBeVisible()
     await expect(page.getByRole('img', { name: /digital level on a tripod/i })).toBeVisible()
     await expect(page.getByRole('link', { name: 'FedericaGaspari' })).toHaveCount(0)
     await expect(page.getByRole('link', { name: 'Cvstr / HR Surveyors' })).toHaveAttribute('href', /commons\.wikimedia\.org/)
@@ -54,9 +55,6 @@ test.describe('Landing page', () => {
   test('shows pricing tiers, relevant guidance, and legal links', async ({ page }) => {
     await page.goto('/')
 
-    for (const tier of ['Free', 'Pro', 'Team']) {
-      await expect(page.getByRole('heading', { name: tier, exact: true })).toBeVisible()
-    }
     const certification = page.locator('summary').filter({ hasText: 'Are METARDU drawings certified or automatically accepted?' })
     await expect(certification).toBeVisible()
     await certification.click()
@@ -64,5 +62,10 @@ test.describe('Landing page', () => {
     await expect(page.locator('footer a[href="/docs/privacy"]')).toBeVisible()
     await expect(page.locator('footer a[href="/docs/terms"]')).toBeVisible()
     await expect(page.locator('a[href="#main-content"]')).toBeAttached()
+
+    await page.goto('/pricing')
+    for (const tier of ['Free', 'Pro', 'Team']) {
+      await expect(page.getByRole('heading', { name: tier, exact: true })).toBeVisible()
+    }
   })
 })

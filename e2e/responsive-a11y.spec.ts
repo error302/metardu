@@ -7,16 +7,19 @@ async function expectNoHorizontalOverflow(page: Page) {
 }
 
 async function expectCurrentPricing(page: Page) {
+  // Pricing hydrates from the browser locale. Pin Kenya so the maintained
+  // KSh catalog amounts are what the cards actually render.
+  await expect(page.getByLabel('Pricing currency')).toHaveValue('KES')
   for (const id of ['free', 'pro', 'team']) {
     const plan = PLAN_CATALOG.find(item => item.id === id)
     if (!plan) throw new Error('Missing maintained plan: ' + id)
-    const card = page.getByRole('heading', { name: id[0].toUpperCase() + id.slice(1), exact: true }).locator('..')
+    const card = page.getByRole('heading', { name: id[0].toUpperCase() + id.slice(1), exact: true }).locator('xpath=ancestor::div[contains(@class,"rounded")][1]')
     await expect(card).toContainText('KSh ' + plan.prices.KES.toLocaleString('en-KE'))
   }
 }
 
 test.describe('Responsive Design — Mobile', () => {
-  test.use({ viewport: { width: 375, height: 812 } }) // iPhone X
+  test.use({ viewport: { width: 375, height: 812 }, locale: 'en-KE' }) // iPhone X
 
   test('landing page hero text is readable on mobile', async ({ page }) => {
     await page.goto('/')
@@ -25,11 +28,10 @@ test.describe('Responsive Design — Mobile', () => {
   })
 
   test('pricing cards visible on mobile', async ({ page }) => {
-    await page.goto('/')
-    // Scroll to pricing section first
-    await page.locator('text=Start free, scale as you grow').scrollIntoViewIfNeeded()
+    await page.goto('/pricing')
+    await expect(page.getByRole('heading', { name: 'Free', exact: true })).toBeVisible()
     await expectCurrentPricing(page)
-    await expect(page.getByRole('link', { name: 'Start Pro', exact: true })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Choose Pro', exact: true })).toBeVisible()
     await expectNoHorizontalOverflow(page)
   })
 
@@ -77,13 +79,14 @@ test.describe('Responsive Design — Tablet', () => {
 })
 
 test.describe('Responsive Design — Desktop', () => {
-  test.use({ viewport: { width: 1440, height: 900 } })
+  test.use({ viewport: { width: 1440, height: 900 }, locale: 'en-KE' })
 
   test('landing page full layout on desktop', async ({ page }) => {
     await page.goto('/')
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Field evidence in.\s*Checked drawings out./)
     await expectNoHorizontalOverflow(page)
     await expect(page.getByRole('heading', { name: 'Bring in observations', exact: true })).toBeVisible()
+    await page.goto('/pricing')
     await expectCurrentPricing(page)
   })
 })

@@ -90,15 +90,15 @@ test.describe('Authentication Flow — Login', () => {
 
   test('OAuth buttons are visible (Google & Microsoft)', async ({ page }) => {
     await page.goto('/login')
-    await expect(page.locator('text=Continue with Google')).toBeVisible()
-    await expect(page.locator('text=Continue with Microsoft')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Continue with Microsoft' })).toBeVisible()
   })
 
   test('OAuth buttons show loading state on click', async ({ page }) => {
     await page.goto('/login')
 
     // Click Google OAuth button
-    await page.locator('text=Continue with Google').click()
+    await page.getByRole('button', { name: 'Continue with Google' }).click()
     // Should show connecting state (even if it fails)
     await expect(page.locator('text=Connecting').first()).toBeVisible({ timeout: 5000 }).catch(() => {
       // OAuth flow might redirect or fail — that's okay for UI testing
