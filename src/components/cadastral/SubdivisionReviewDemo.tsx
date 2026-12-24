@@ -23,6 +23,7 @@ import type {
   IssueReviewDecision,
 } from '@/lib/cadastral/reconciliation/issueReview'
 import type { ParcelSourceRecord, Ring } from '@/lib/cadastral/reconciliation/types'
+import { useTr } from '@/lib/i18n/client'
 
 const DEFAULT_DEMO_CRS = 'EPSG:21037'
 const COMPANY_TEMPLATE_STORAGE_KEY = 'metardu_company_deliverable_template'
@@ -207,18 +208,17 @@ function downloadText(filename: string, text: string, type: string): void {
 
 const DELIVERABLE_ACTIONS: Array<{
   key: keyof SubdivisionDeliverables['filenames']
-  label: string
 }> = [
-  { key: 'planPdf', label: 'Plan PDF (A3 draft)' },
-  { key: 'planSetPdf', label: 'Plan set PDF (vector)' },
-  { key: 'boundaryScheduleCsv', label: 'Boundary schedule CSV' },
-  { key: 'lotRegisterCsv', label: 'Lot register CSV' },
-  { key: 'dxf', label: 'DXF boundary draft' },
-  { key: 'landXml', label: 'LandXML boundary draft' },
-  { key: 'geojson', label: 'GeoJSON parcels (projected)' },
-  { key: 'annotationsCsv', label: 'Annotations CSV' },
-  { key: 'qaQcReportJson', label: 'QA/QC report JSON' },
-  { key: 'manifestJson', label: 'Deliverables manifest JSON' },
+  { key: 'planPdf' },
+  { key: 'planSetPdf' },
+  { key: 'boundaryScheduleCsv' },
+  { key: 'lotRegisterCsv' },
+  { key: 'dxf' },
+  { key: 'landXml' },
+  { key: 'geojson' },
+  { key: 'annotationsCsv' },
+  { key: 'qaQcReportJson' },
+  { key: 'manifestJson' },
 ]
 
 function statusColor(status: string): string {
@@ -229,12 +229,13 @@ function statusColor(status: string): string {
 }
 
 function GeometryPreview({ result }: { result: CadastralSubdivisionResult }) {
+  const tr = useTr()
   const rings: Array<{ ring: Ring; kind: 'lot' | 'reserve'; label: string }> = []
   result.lots.forEach((lot, index) => {
     rings.push({ ring: lot.ring, kind: 'lot', label: String(index + 1) })
   })
   if (result.reserve) {
-    rings.push({ ring: result.reserve.ring, kind: 'reserve', label: 'ROAD' })
+    rings.push({ ring: result.reserve.ring, kind: 'reserve', label: tr('subdivisionDemo.road') })
   }
   const all = rings.flatMap(item => item.ring)
   if (all.length === 0) return null
@@ -260,7 +261,7 @@ function GeometryPreview({ result }: { result: CadastralSubdivisionResult }) {
     <svg
       viewBox="0 0 300 220"
       role="img"
-      aria-label="Synthetic subdivision geometry preview"
+      aria-label={tr('subdivisionDemo.previewAria')}
       className="w-full max-w-[320px] border border-[var(--border-color)] bg-[var(--bg-primary)]"
     >
       {rings.map((item, index) => {
@@ -295,6 +296,7 @@ function GeometryPreview({ result }: { result: CadastralSubdivisionResult }) {
 }
 
 export function SubdivisionReviewDemo() {
+  const tr = useTr()
   const [boundaryCsv, setBoundaryCsv] = useState(DEFAULT_BOUNDARY_CSV)
   const [crs, setCrs] = useState(DEFAULT_DEMO_CRS)
   const [jobNumber, setJobNumber] = useState('JOB-DEMO-01')
@@ -363,7 +365,7 @@ export function SubdivisionReviewDemo() {
             })
       return { result }
     } catch (error) {
-      return { error: error instanceof Error ? error.message : 'Subdivision workflow failed.' }
+      return { error: error instanceof Error ? error.message : tr('subdivisionDemo.workflowFailed') }
     }
   }, [
     boundaryCsv,
@@ -379,6 +381,7 @@ export function SubdivisionReviewDemo() {
     flags,
     annotations,
     decisions,
+    tr,
   ])
 
   const result = computed.result
@@ -506,7 +509,7 @@ export function SubdivisionReviewDemo() {
       setExportedFilename(filename)
     } catch (exportFailure) {
       setExportError(
-        exportFailure instanceof Error ? exportFailure.message : 'Deliverable export failed.',
+        exportFailure instanceof Error ? exportFailure.message : tr('subdivisionDemo.exportFailed'),
       )
     } finally {
       setExporting(null)
@@ -523,26 +526,19 @@ export function SubdivisionReviewDemo() {
     <section className="mt-12" aria-labelledby="subdivision-demo-heading">
       <div className="mb-5 pb-4 border-b border-[var(--border-color)]">
         <div className="font-mono text-[11px] text-[var(--accent)] tracking-[0.12em] uppercase mb-2">
-          First milestone demonstration — synthetic dataset
+          {tr('subdivisionDemo.eyebrow')}
         </div>
         <h2
           id="subdivision-demo-heading"
           className="font-display text-3xl text-[var(--text-primary)] tracking-[-0.02em]"
         >
-          Subdivision review workspace
+          {tr('subdivisionDemo.heading')}
         </h2>
         <p className="text-sm text-[var(--text-secondary)] mt-2 max-w-[72ch] leading-relaxed">
-          Runs the local draft workflow end to end: projected-CRS boundary import, equal-area
-          construction, identifiers and owner text, planar areas, reconciliation scans, geometric
-          access contact, reviewer decisions, manual and automatic annotations, company template,
-          schedules, plan-set PDF, DXF, LandXML, projected GeoJSON and CSV exports, and a QA/QC
-          report. Every value below is computed from synthetic coordinates in this browser; nothing
-          is uploaded or filed.
+          {tr('subdivisionDemo.intro')}
         </p>
         <p className="text-xs text-[var(--text-muted)] mt-2 max-w-[72ch] leading-relaxed">
-          Limits: a draft for licensed-surveyor review only. Parcel numbers and owner text are
-          caller-supplied, not registry records. Geometric access contact is not a legal right of
-          way. Areas are planar grid values, not field-accuracy claims.
+          {tr('subdivisionDemo.limits')}
         </p>
       </div>
 
@@ -550,11 +546,11 @@ export function SubdivisionReviewDemo() {
         <div className="space-y-4">
           <div className={sectionClass}>
             <h3 className="font-display text-lg text-[var(--text-primary)] mb-3">
-              1. Project, CRS and boundary
+              {tr('subdivisionDemo.section1')}
             </h3>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label htmlFor="subdiv-job" className={labelClass}>Job number</label>
+                <label htmlFor="subdiv-job" className={labelClass}>{tr('subdivisionDemo.jobNumber')}</label>
                 <input
                   id="subdiv-job"
                   className={inputClass}
@@ -563,7 +559,7 @@ export function SubdivisionReviewDemo() {
                 />
               </div>
               <div>
-                <label htmlFor="subdiv-revision" className={labelClass}>Revision</label>
+                <label htmlFor="subdiv-revision" className={labelClass}>{tr('subdivisionDemo.revision')}</label>
                 <input
                   id="subdiv-revision"
                   className={inputClass}
@@ -572,7 +568,7 @@ export function SubdivisionReviewDemo() {
                 />
               </div>
               <div>
-                <label htmlFor="subdiv-crs" className={labelClass}>Projected CRS</label>
+                <label htmlFor="subdiv-crs" className={labelClass}>{tr('subdivisionDemo.projectedCrs')}</label>
                 <input
                   id="subdiv-crs"
                   className={inputClass}
@@ -581,7 +577,7 @@ export function SubdivisionReviewDemo() {
                 />
               </div>
               <div>
-                <label htmlFor="subdiv-template" className={labelClass}>Output template</label>
+                <label htmlFor="subdiv-template" className={labelClass}>{tr('subdivisionDemo.outputTemplate')}</label>
                 <select
                   id="subdiv-template"
                   className={inputClass}
@@ -596,7 +592,7 @@ export function SubdivisionReviewDemo() {
             </div>
             <div className="mt-3">
               <label htmlFor="subdiv-boundary" className={labelClass}>
-                Boundary CSV (name,easting,northing or easting,northing)
+                {tr('subdivisionDemo.boundaryCsvLabel')}
               </label>
               <textarea
                 id="subdiv-boundary"
@@ -609,11 +605,11 @@ export function SubdivisionReviewDemo() {
 
           <div className={sectionClass}>
             <h3 className="font-display text-lg text-[var(--text-primary)] mb-3">
-              2. Subdivision construction and register
+              {tr('subdivisionDemo.section2')}
             </h3>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div>
-                <label htmlFor="subdiv-plots" className={labelClass}>Plots</label>
+                <label htmlFor="subdiv-plots" className={labelClass}>{tr('subdivisionDemo.plots')}</label>
                 <input
                   id="subdiv-plots"
                   type="number"
@@ -625,19 +621,19 @@ export function SubdivisionReviewDemo() {
                 />
               </div>
               <div>
-                <label htmlFor="subdiv-axis" className={labelClass}>Cut direction</label>
+                <label htmlFor="subdiv-axis" className={labelClass}>{tr('subdivisionDemo.cutDirection')}</label>
                 <select
                   id="subdiv-axis"
                   className={inputClass}
                   value={axis}
                   onChange={event => { clearDecisions(); setAxis(event.target.value as SubdivisionAxis) }}
                 >
-                  <option value="easting">Easting</option>
-                  <option value="northing">Northing</option>
+                  <option value="easting">{tr('subdivisionDemo.easting')}</option>
+                  <option value="northing">{tr('subdivisionDemo.northing')}</option>
                 </select>
               </div>
               <div>
-                <label htmlFor="subdiv-reserve" className={labelClass}>Road reserve (m)</label>
+                <label htmlFor="subdiv-reserve" className={labelClass}>{tr('subdivisionDemo.roadReserveM')}</label>
                 <input
                   id="subdiv-reserve"
                   type="number"
@@ -649,7 +645,7 @@ export function SubdivisionReviewDemo() {
                 />
               </div>
               <div>
-                <label htmlFor="subdiv-frontage" className={labelClass}>Min frontage (m)</label>
+                <label htmlFor="subdiv-frontage" className={labelClass}>{tr('subdivisionDemo.minFrontageM')}</label>
                 <input
                   id="subdiv-frontage"
                   type="number"
@@ -662,12 +658,11 @@ export function SubdivisionReviewDemo() {
               </div>
             </div>
             <p className="text-[10px] text-[var(--text-muted)] mt-2 leading-relaxed">
-              Road reserve and frontage checks apply from 2 plots on an axis-aligned rectangular
-              boundary; other shapes cut without a reserve.
+              {tr('subdivisionDemo.roadReserveNote')}
             </p>
             <div className="mt-3">
               <label htmlFor="subdiv-lots" className={labelClass}>
-                Lot register (parcel number,owner text,block)
+                {tr('subdivisionDemo.lotRegisterLabel')}
               </label>
               <textarea
                 id="subdiv-lots"
@@ -680,22 +675,20 @@ export function SubdivisionReviewDemo() {
 
           <div className={sectionClass}>
             <h3 className="font-display text-lg text-[var(--text-primary)] mb-2">
-              3. Reconciliation comparison defects
+              {tr('subdivisionDemo.section3')}
             </h3>
             <p className="text-xs text-[var(--text-muted)] mb-3 leading-relaxed">
-              Toggle synthetic comparison records to inject defects relative to the constructed
-              lots. Blocking exceptions cannot be waived here; remove the comparison record and
-              rerun the scan. The near-duplicate record is advisory and can be reviewed below.
+              {tr('subdivisionDemo.defectsNote')}
             </p>
             <div className="space-y-2">
               {(
                 [
-                  ['duplicate', 'Duplicate representation of Plot 1 (exact polygon and number)'],
-                  ['overlap', 'Overlap of 2 m into Plot 1 beside Plot 2'],
-                  ['sliverGap', 'Sliver gap of 0.02 m east of the last plot'],
-                  ['missingNumber', 'Comparison parcel with no parcel number'],
-                  ['degenerate', 'Degenerate comparison ring (single vertex)'],
-                  ['nearDuplicate', 'Near-duplicate of Plot 3 shifted 0.004 m (advisory)'],
+                  ['duplicate', 'duplicate'],
+                  ['overlap', 'overlap'],
+                  ['sliverGap', 'sliverGap'],
+                  ['missingNumber', 'missingNumber'],
+                  ['degenerate', 'degenerate'],
+                  ['nearDuplicate', 'nearDuplicate'],
                 ] as Array<[keyof DefectFlags, string]>
               ).map(([key, label]) => (
                 <label key={key} className="flex items-start gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
@@ -705,7 +698,7 @@ export function SubdivisionReviewDemo() {
                     checked={flags[key]}
                     onChange={() => toggleFlag(key)}
                   />
-                  <span>{label}</span>
+                  <span>{tr(`subdivisionDemo.defects.${label}`)}</span>
                 </label>
               ))}
             </div>
@@ -713,7 +706,7 @@ export function SubdivisionReviewDemo() {
 
           <div className={sectionClass}>
             <h3 className="font-display text-lg text-[var(--text-primary)] mb-3">
-              4. Annotations
+              {tr('subdivisionDemo.section4')}
             </h3>
             <ul className="space-y-2 mb-3">
               {annotations.map(annotation => (
@@ -728,7 +721,7 @@ export function SubdivisionReviewDemo() {
             </ul>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label htmlFor="subdiv-note-target" className={labelClass}>Target</label>
+                <label htmlFor="subdiv-note-target" className={labelClass}>{tr('subdivisionDemo.target')}</label>
                 <select
                   id="subdiv-note-target"
                   className={inputClass}
@@ -740,15 +733,15 @@ export function SubdivisionReviewDemo() {
                     }))
                   }
                 >
-                  <option value="project">Project</option>
-                  <option value="boundary">Boundary</option>
-                  <option value="plot">Plot</option>
-                  <option value="vertex">Boundary vertex</option>
+                  <option value="project">{tr('subdivisionDemo.targetProject')}</option>
+                  <option value="boundary">{tr('subdivisionDemo.targetBoundary')}</option>
+                  <option value="plot">{tr('subdivisionDemo.targetPlot')}</option>
+                  <option value="vertex">{tr('subdivisionDemo.targetVertex')}</option>
                 </select>
               </div>
               <div>
                 <label htmlFor="subdiv-note-target-id" className={labelClass}>
-                  Target id (plot or vertex)
+                  {tr('subdivisionDemo.targetId')}
                 </label>
                 <input
                   id="subdiv-note-target-id"
@@ -761,7 +754,7 @@ export function SubdivisionReviewDemo() {
                 />
               </div>
               <div className="col-span-2">
-                <label htmlFor="subdiv-note-text" className={labelClass}>Note</label>
+                <label htmlFor="subdiv-note-text" className={labelClass}>{tr('subdivisionDemo.note')}</label>
                 <input
                   id="subdiv-note-text"
                   className={inputClass}
@@ -772,7 +765,7 @@ export function SubdivisionReviewDemo() {
                 />
               </div>
               <div className="col-span-2">
-                <label htmlFor="subdiv-note-author" className={labelClass}>Author</label>
+                <label htmlFor="subdiv-note-author" className={labelClass}>{tr('subdivisionDemo.author')}</label>
                 <input
                   id="subdiv-note-author"
                   className={inputClass}
@@ -788,13 +781,13 @@ export function SubdivisionReviewDemo() {
                 disabled={!newAnnotation.text.trim() || !newAnnotation.author.trim()}
                 className="col-span-2 justify-self-start font-mono text-[11px] uppercase tracking-[0.06em] px-3 py-2 border border-[var(--accent)] text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--bg-primary)] disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                Add annotation
+                {tr('subdivisionDemo.addAnnotation')}
               </button>
             </div>
             {deliverableAnnotations && (
               <div className="mt-4 pt-3 border-t border-[var(--border-color)]">
                 <div className="font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--text-muted)] mb-1">
-                  Automatic annotations ({deliverableAnnotations.automatic.length})
+                  {tr('subdivisionDemo.automaticAnnotations', { count: deliverableAnnotations.automatic.length })}
                 </div>
                 <ul className="space-y-1">
                   {deliverableAnnotations.automatic.map(annotation => (
@@ -811,7 +804,7 @@ export function SubdivisionReviewDemo() {
           <div className={sectionClass}>
             <div className="flex items-start justify-between gap-3 mb-2">
               <h3 className="font-display text-lg text-[var(--text-primary)]">
-                5. Company template
+                {tr('subdivisionDemo.section5')}
               </h3>
               <button
                 type="button"
@@ -822,17 +815,15 @@ export function SubdivisionReviewDemo() {
                 }}
                 className="font-mono text-[10px] uppercase tracking-[0.06em] px-2 py-1 border border-[var(--border-color)] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
               >
-                Reset template
+                {tr('subdivisionDemo.resetTemplate')}
               </button>
             </div>
             <p className="text-xs text-[var(--text-muted)] mb-3 leading-relaxed">
-              Saved in this browser only. The template changes presentation of the plan set, DXF
-              title block, GeoJSON metadata and manifest. It never changes computed geometry,
-              areas or draft status.
+              {tr('subdivisionDemo.templateNote')}
             </p>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label htmlFor="company-template-name" className={labelClass}>Template name</label>
+                <label htmlFor="company-template-name" className={labelClass}>{tr('subdivisionDemo.templateName')}</label>
                 <input
                   id="company-template-name"
                   className={inputClass}
@@ -841,7 +832,7 @@ export function SubdivisionReviewDemo() {
                 />
               </div>
               <div>
-                <label htmlFor="company-name" className={labelClass}>Company name</label>
+                <label htmlFor="company-name" className={labelClass}>{tr('subdivisionDemo.companyName')}</label>
                 <input
                   id="company-name"
                   className={inputClass}
@@ -850,7 +841,7 @@ export function SubdivisionReviewDemo() {
                 />
               </div>
               <div className="col-span-2">
-                <label htmlFor="company-address" className={labelClass}>Company address</label>
+                <label htmlFor="company-address" className={labelClass}>{tr('subdivisionDemo.companyAddress')}</label>
                 <input
                   id="company-address"
                   className={inputClass}
@@ -859,7 +850,7 @@ export function SubdivisionReviewDemo() {
                 />
               </div>
               <div>
-                <label htmlFor="company-contact" className={labelClass}>Contact</label>
+                <label htmlFor="company-contact" className={labelClass}>{tr('subdivisionDemo.contact')}</label>
                 <input
                   id="company-contact"
                   className={inputClass}
@@ -868,7 +859,7 @@ export function SubdivisionReviewDemo() {
                 />
               </div>
               <div>
-                <label htmlFor="company-surveyor" className={labelClass}>Surveyor</label>
+                <label htmlFor="company-surveyor" className={labelClass}>{tr('subdivisionDemo.surveyor')}</label>
                 <input
                   id="company-surveyor"
                   className={inputClass}
@@ -877,7 +868,7 @@ export function SubdivisionReviewDemo() {
                 />
               </div>
               <div>
-                <label htmlFor="company-registration" className={labelClass}>Registration no.</label>
+                <label htmlFor="company-registration" className={labelClass}>{tr('subdivisionDemo.registrationNo')}</label>
                 <input
                   id="company-registration"
                   className={inputClass}
@@ -886,7 +877,7 @@ export function SubdivisionReviewDemo() {
                 />
               </div>
               <div>
-                <label htmlFor="company-accent" className={labelClass}>Accent colour</label>
+                <label htmlFor="company-accent" className={labelClass}>{tr('subdivisionDemo.accentColour')}</label>
                 <input
                   id="company-accent"
                   type="color"
@@ -896,7 +887,7 @@ export function SubdivisionReviewDemo() {
                 />
               </div>
               <div className="col-span-2">
-                <label htmlFor="company-footer" className={labelClass}>Footer note</label>
+                <label htmlFor="company-footer" className={labelClass}>{tr('subdivisionDemo.footerNote')}</label>
                 <input
                   id="company-footer"
                   className={inputClass}
@@ -907,9 +898,9 @@ export function SubdivisionReviewDemo() {
             </div>
             <div className="mt-3 space-y-1.5">
               {([
-                ['includeSchedules', 'Include parcel and boundary schedules in the plan set PDF'],
-                ['includeAnnotations', 'Include the annotation register in the plan set PDF'],
-                ['includeAuditTrail', 'Include QA/QC checks and reviewer decisions in the plan set PDF'],
+                ['includeSchedules', 'includeSchedules'],
+                ['includeAnnotations', 'includeAnnotations'],
+                ['includeAuditTrail', 'includeAuditTrail'],
               ] as Array<[keyof Pick<CompanyTemplate, 'includeSchedules' | 'includeAnnotations' | 'includeAuditTrail'>, string]>).map(([key, label]) => (
                 <label key={key} className="flex items-start gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
                   <input
@@ -918,7 +909,7 @@ export function SubdivisionReviewDemo() {
                     checked={companyTemplate[key]}
                     onChange={() => updateCompanyTemplate({ [key]: !companyTemplate[key] })}
                   />
-                  <span>{label}</span>
+                  <span>{tr(`subdivisionDemo.${label}`)}</span>
                 </label>
               ))}
             </div>
@@ -932,7 +923,7 @@ export function SubdivisionReviewDemo() {
               className="border border-[var(--error)] bg-[var(--bg-card)] p-5 text-sm text-[var(--error)]"
             >
               <div className="font-mono text-[10px] uppercase tracking-[0.08em] mb-2">
-                Workflow validation failed
+                {tr('subdivisionDemo.validationFailed')}
               </div>
               {error}
             </div>
@@ -944,10 +935,10 @@ export function SubdivisionReviewDemo() {
                 <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
                   <div>
                     <h3 className="font-display text-lg text-[var(--text-primary)]">
-                      Draft QA/QC summary
+                      {tr('subdivisionDemo.qaSummaryTitle')}
                     </h3>
                     <p className="font-mono text-[10px] text-[var(--text-muted)] mt-1">
-                      {result.project.jobNumber} rev {result.project.revision} — {result.crs.code}
+                      {tr('subdivisionDemo.jobRevLine', { job: result.project.jobNumber, revision: result.project.revision, crs: result.crs.code })}
                     </p>
                   </div>
                   <span
@@ -958,21 +949,21 @@ export function SubdivisionReviewDemo() {
                     }}
                   >
                     {result.qa.draftReadyForReview
-                      ? 'Draft outputs complete'
-                      : 'Draft not ready — resolve checks'}
+                      ? tr('subdivisionDemo.draftReady')
+                      : tr('subdivisionDemo.draftNotReady')}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
                   {[
-                    ['Plots', `${result.qa.totals.plotCount}`],
-                    ['Net plot area', `${result.qa.totals.netAreaM2.toFixed(4)} m²`],
-                    ['Road reserve', `${result.qa.totals.reserveAreaM2.toFixed(4)} m²`],
-                    ['Gross area', `${result.qa.totals.grossAreaM2.toFixed(4)} m²`],
-                    ['Max area deviation', `${result.qa.totals.maxAreaDeviationM2.toFixed(6)} m²`],
-                    ['Source records', `${result.qa.totals.sourceRecordCount}`],
-                    ['Open blocking issues', `${result.qa.totals.openBlockingIssues}`],
-                    ['Open advisory issues', `${result.qa.totals.openAdvisoryIssues}`],
+                    [tr('subdivisionDemo.statPlots'), `${result.qa.totals.plotCount}`],
+                    [tr('subdivisionDemo.statNetArea'), tr('subdivisionDemo.m2', { value: result.qa.totals.netAreaM2.toFixed(4) })],
+                    [tr('subdivisionDemo.statReserveArea'), tr('subdivisionDemo.m2', { value: result.qa.totals.reserveAreaM2.toFixed(4) })],
+                    [tr('subdivisionDemo.statGrossArea'), tr('subdivisionDemo.m2', { value: result.qa.totals.grossAreaM2.toFixed(4) })],
+                    [tr('subdivisionDemo.statMaxDeviation'), tr('subdivisionDemo.m2', { value: result.qa.totals.maxAreaDeviationM2.toFixed(6) })],
+                    [tr('subdivisionDemo.statSourceRecords'), `${result.qa.totals.sourceRecordCount}`],
+                    [tr('subdivisionDemo.statOpenBlocking'), `${result.qa.totals.openBlockingIssues}`],
+                    [tr('subdivisionDemo.statOpenAdvisory'), `${result.qa.totals.openAdvisoryIssues}`],
                   ].map(([label, value]) => (
                     <div key={label} className="border border-[var(--border-color)] p-2">
                       <div className="font-mono text-[9px] uppercase tracking-[0.06em] text-[var(--text-muted)]">
@@ -1006,21 +997,21 @@ export function SubdivisionReviewDemo() {
 
               <div className={sectionClass}>
                 <h3 className="font-display text-lg text-[var(--text-primary)] mb-3">
-                  Constructed lots and access contact
+                  {tr('subdivisionDemo.lotsTitle')}
                 </h3>
                 <div className="grid md:grid-cols-[auto_minmax(0,1fr)] gap-4 items-start">
                   <GeometryPreview result={result} />
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs border-collapse">
-                      <caption className="sr-only">Constructed lots with parcel numbers, owner text and areas</caption>
+                      <caption className="sr-only">{tr('subdivisionDemo.lotsCaption')}</caption>
                       <thead>
                         <tr className="text-left font-mono text-[10px] uppercase text-[var(--text-muted)]">
-                          <th scope="col" className="py-1 pr-2">Plot</th>
-                          <th scope="col" className="py-1 pr-2">Parcel number</th>
-                          <th scope="col" className="py-1 pr-2">Owner (as supplied)</th>
-                          <th scope="col" className="py-1 pr-2 text-right">Area m²</th>
-                          <th scope="col" className="py-1 pr-2 text-right">ha</th>
-                          <th scope="col" className="py-1 pr-2">Direct access contact</th>
+                          <th scope="col" className="py-1 pe-2">{tr('subdivisionDemo.colPlot')}</th>
+                          <th scope="col" className="py-1 pe-2">{tr('subdivisionDemo.colParcelNumber')}</th>
+                          <th scope="col" className="py-1 pe-2">{tr('subdivisionDemo.colOwner')}</th>
+                          <th scope="col" className="py-1 pe-2 text-end">{tr('subdivisionDemo.colAreaM2')}</th>
+                          <th scope="col" className="py-1 pe-2 text-end">{tr('subdivisionDemo.colHa')}</th>
+                          <th scope="col" className="py-1 pe-2">{tr('subdivisionDemo.colDirectAccess')}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1028,21 +1019,20 @@ export function SubdivisionReviewDemo() {
                           <tr key={lot.sourceId} className="border-t border-[var(--border-color)]">
                             <td className="py-1 pr-2 font-mono">{lot.plotIndex + 1}</td>
                             <td className="py-1 pr-2 font-mono">{lot.parcelNumber}</td>
-                            <td className="py-1 pr-2">{lot.ownerText ?? 'Not supplied'}</td>
+                            <td className="py-1 pr-2">{lot.ownerText ?? tr('subdivisionDemo.notSupplied')}</td>
                             <td className="py-1 pr-2 text-right font-mono">{lot.areaM2.toFixed(4)}</td>
                             <td className="py-1 pr-2 text-right font-mono">{lot.hectares.toFixed(6)}</td>
                             <td className="py-1 pr-2 font-mono">
                               {lot.directAccessRegionIds.length > 0
                                 ? lot.directAccessRegionIds.join(', ')
-                                : 'None detected'}
+                                : tr('subdivisionDemo.noneDetected')}
                             </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                     <p className="text-[10px] text-[var(--text-muted)] mt-2 leading-relaxed">
-                      Geometric contact only. It does not establish a legal right of way, easement
-                      or public-road status. Block: {result.lots[0]?.blockId ?? 'not supplied'}.
+                      {tr('subdivisionDemo.geometricContactNote', { block: result.lots[0]?.blockId ?? tr('subdivisionDemo.notSupplied') })}
                     </p>
                   </div>
                 </div>
@@ -1050,15 +1040,18 @@ export function SubdivisionReviewDemo() {
 
               <div className={sectionClass}>
                 <h3 className="font-display text-lg text-[var(--text-primary)] mb-2">
-                  Boundary schedule preview
+                  {tr('subdivisionDemo.scheduleTitle')}
                 </h3>
                 <p className="text-xs text-[var(--text-muted)] mb-3 leading-relaxed">
-                  {result.boundarySchedule.rows.length} schedule rows for {result.qa.totals.plotCount} plot(s)
-                  {result.reserve ? ' plus the road reserve' : ''}. The CSV download carries every row.
+                  {tr('subdivisionDemo.scheduleSummary', {
+                    rows: result.boundarySchedule.rows.length,
+                    plots: result.qa.totals.plotCount,
+                    reserve: result.reserve ? tr('subdivisionDemo.plusRoadReserve') : '',
+                  })}
                 </p>
                 <div className="overflow-auto max-h-72 border border-[var(--border-color)]">
                   <table className="w-full text-xs border-collapse">
-                    <caption className="sr-only">Boundary schedule rows</caption>
+                    <caption className="sr-only">{tr('subdivisionDemo.scheduleCaption')}</caption>
                     <thead className="sticky top-0 bg-[var(--bg-card)]">
                       <tr className="text-left font-mono text-[10px] uppercase text-[var(--text-muted)]">
                         {result.boundarySchedule.headers.map(header => (
@@ -1085,39 +1078,37 @@ export function SubdivisionReviewDemo() {
 
               <div className={sectionClass}>
                 <h3 className="font-display text-lg text-[var(--text-primary)] mb-2">
-                  Reconciliation issues and reviewer decisions
+                  {tr('subdivisionDemo.issuesTitle')}
                 </h3>
                 <p className="text-xs text-[var(--text-muted)] mb-3 leading-relaxed">
-                  The scan reports only. Reviewer actions are appended with reviewer, reason and
-                  timestamp. Blocking issues cannot be acknowledged or waived in this demonstration;
-                  correct the source or remove the injected comparison record and rerun.
+                  {tr('subdivisionDemo.issuesNote')}
                 </p>
                 <div className="grid sm:grid-cols-2 gap-3 mb-3">
                   <div>
-                    <label htmlFor="subdiv-reviewer" className={labelClass}>Reviewer</label>
+                    <label htmlFor="subdiv-reviewer" className={labelClass}>{tr('subdivisionDemo.reviewer')}</label>
                     <input
                       id="subdiv-reviewer"
                       className={inputClass}
                       value={reviewer}
                       onChange={event => setReviewer(event.target.value)}
-                      placeholder="Name of reviewing surveyor"
+                      placeholder={tr('subdivisionDemo.reviewerPlaceholder')}
                     />
                   </div>
                   <div>
-                    <label htmlFor="subdiv-reason" className={labelClass}>Reason (required to waive)</label>
+                    <label htmlFor="subdiv-reason" className={labelClass}>{tr('subdivisionDemo.reason')}</label>
                     <input
                       id="subdiv-reason"
                       className={inputClass}
                       value={reason}
                       onChange={event => setReason(event.target.value)}
-                      placeholder="Why this issue is acceptable"
+                      placeholder={tr('subdivisionDemo.reasonPlaceholder')}
                     />
                   </div>
                 </div>
 
                 {result.issueReview.issues.length === 0 ? (
                   <p className="text-xs text-[var(--success)]">
-                    No reconciliation exceptions reported for the current inputs.
+                    {tr('subdivisionDemo.noExceptions')}
                   </p>
                 ) : (
                   <ul className="space-y-2">
@@ -1135,7 +1126,10 @@ export function SubdivisionReviewDemo() {
                                   : 'var(--success)',
                             }}
                           >
-                            {issue.severity} / {issue.status}
+                            {tr('subdivisionDemo.issueState', {
+                              severity: tr(`subdivisionDemo.issueSeverities.${issue.severity}`),
+                              status: tr(`subdivisionDemo.issueStatuses.${issue.status}`),
+                            })}
                           </span>
                           <span className="font-mono text-[10px] text-[var(--text-muted)]">
                             {issue.ruleCode} (v{issue.ruleVersion})
@@ -1143,11 +1137,16 @@ export function SubdivisionReviewDemo() {
                         </div>
                         <div className="text-[var(--text-primary)]">{issue.message}</div>
                         <div className="text-[var(--text-muted)] mt-1">
-                          Sources: {issue.sourceIds.join(', ')}. Next: {issue.nextAction}
+                          {tr('subdivisionDemo.sourcesNext', { sources: issue.sourceIds.join(', '), next: issue.nextAction })}
                         </div>
                         {issue.decision && (
                           <div className="text-[var(--text-muted)] mt-1 font-mono text-[10px]">
-                            {issue.decision.action} by {issue.decision.reviewer}: {issue.decision.reason} ({issue.decision.decidedAt})
+                            {tr('subdivisionDemo.decisionLine', {
+                              action: tr(`subdivisionDemo.decisionActions.${issue.decision.action}`),
+                              reviewer: issue.decision.reviewer,
+                              reason: issue.decision.reason,
+                              decidedAt: issue.decision.decidedAt,
+                            })}
                           </div>
                         )}
                         <div className="mt-2 flex gap-2">
@@ -1158,7 +1157,7 @@ export function SubdivisionReviewDemo() {
                               disabled={!reviewer.trim() || !reason.trim()}
                               className="font-mono text-[10px] uppercase tracking-[0.04em] px-2 py-1 border border-[var(--accent)] text-[var(--accent)] disabled:opacity-40 disabled:cursor-not-allowed"
                             >
-                              Record waiver
+                              {tr('subdivisionDemo.recordWaiver')}
                             </button>
                           )}
                           {issue.status !== 'open' && (
@@ -1168,12 +1167,12 @@ export function SubdivisionReviewDemo() {
                               disabled={!reviewer.trim()}
                               className="font-mono text-[10px] uppercase tracking-[0.04em] px-2 py-1 border border-[var(--border-color)] text-[var(--text-secondary)] disabled:opacity-40 disabled:cursor-not-allowed"
                             >
-                              Reopen
+                              {tr('subdivisionDemo.reopen')}
                             </button>
                           )}
                           {issue.status === 'open' && issue.severity === 'blocking' && (
                             <span className="font-mono text-[10px] text-[var(--error)]">
-                              Blocking — source correction and fresh scan required.
+                              {tr('subdivisionDemo.blockingRequired')}
                             </span>
                           )}
                         </div>
@@ -1185,14 +1184,16 @@ export function SubdivisionReviewDemo() {
                 {result.issueReview.rejectedDecisions.length > 0 && (
                   <div className="mt-3">
                     <div className="font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--warning)] mb-1">
-                      Rejected decisions (append-only; not applied)
+                      {tr('subdivisionDemo.rejectedTitle')}
                     </div>
                     <ul className="space-y-1">
                       {result.issueReview.rejectedDecisions.map((rejected, index) => (
                         <li key={`${rejected.decision.issueId}-${index}`} className="text-xs text-[var(--text-muted)]">
-                          <span className="font-mono">{rejected.decision.action}</span> on{' '}
-                          <span className="font-mono">{rejected.decision.issueId}</span> rejected:{' '}
-                          {rejected.rejectionReason}.
+                          {tr('subdivisionDemo.rejectedLine', {
+                            action: rejected.decision.action,
+                            issueId: rejected.decision.issueId,
+                            reason: rejected.rejectionReason,
+                          })}
                         </li>
                       ))}
                     </ul>
@@ -1202,14 +1203,10 @@ export function SubdivisionReviewDemo() {
 
               <div className={sectionClass}>
                 <h3 className="font-display text-lg text-[var(--text-primary)] mb-2">
-                  Draft deliverables
+                  {tr('subdivisionDemo.deliverablesTitle')}
                 </h3>
                 <p className="text-xs text-[var(--text-muted)] mb-3 leading-relaxed">
-                  Files are generated in this browser from the current result and are marked as
-                  drafts. The plan set PDF combines the A3 plan sheet, parcel and boundary
-                  schedules, annotation register and QA/QC review record using the company template
-                  &ldquo;{companyTemplate.name || 'unnamed'}&rdquo;. GeoJSON keeps coordinates in the declared
-                  projected CRS. Check every file in a second application before delivery or filing.
+                  {tr('subdivisionDemo.deliverablesNote', { name: companyTemplate.name || tr('subdivisionDemo.unnamed') })}
                 </p>
                 <div className="flex flex-wrap gap-2" aria-busy={exporting !== null}>
                   {DELIVERABLE_ACTIONS.map(action => (
@@ -1220,18 +1217,18 @@ export function SubdivisionReviewDemo() {
                       disabled={exporting !== null}
                       className="font-mono text-[10px] uppercase tracking-[0.04em] px-2.5 py-2 border border-[var(--border-color)] text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-40 disabled:cursor-not-allowed"
                     >
-                      {exporting === action.key ? 'Preparing…' : action.label}
+                      {exporting === action.key ? tr('subdivisionDemo.preparing') : tr(`subdivisionDemo.deliverableLabels.${action.key}`)}
                     </button>
                   ))}
                 </div>
                 {exportError && (
                   <p role="alert" className="text-xs text-[var(--error)] mt-3">
-                    Export failed: {exportError}
+                    {tr('subdivisionDemo.exportFailedPrefix', { error: exportError })}
                   </p>
                 )}
                 {exportedFilename && (
                   <p role="status" className="text-xs text-[var(--success)] mt-3">
-                    Prepared draft file: {exportedFilename}
+                    {tr('subdivisionDemo.preparedDraftFile', { filename: exportedFilename })}
                   </p>
                 )}
               </div>

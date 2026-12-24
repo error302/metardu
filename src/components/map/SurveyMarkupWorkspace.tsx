@@ -14,13 +14,29 @@ import Draw from 'ol/interaction/Draw'
 import { fromLonLat } from 'ol/proj'
 import { Circle, Fill, Stroke, Style } from 'ol/style'
 import 'ol/ol.css'
+import { useTr } from '@/lib/i18n/client'
 
 type DrawShape = 'Point' | 'LineString' | 'Polygon'
+const CATEGORY_KEYS: Record<MarkupCategory, string> = {
+  'Missing beacon': 'missingBeacon',
+  'Disputed boundary': 'disputedBoundary',
+  'Proposed access': 'proposedAccess',
+  'Parcel issue': 'parcelIssue',
+  'Field note': 'fieldNote',
+}
+const SHAPE_KEYS: Record<DrawShape, string> = {
+  Point: 'point',
+  LineString: 'line',
+  Polygon: 'polygon',
+}
 const format = new GeoJSON()
 const projection = { dataProjection: 'EPSG:4326', featureProjection: 'EPSG:3857' }
 const controlClass = 'w-full rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 py-2 text-sm text-[var(--text-primary)]'
 
 export default function SurveyMarkupWorkspace({ authorId }: { authorId: string }) {
+  const tr = useTr()
+  const categoryLabel = (value: MarkupCategory) => tr(`surveyMarkup.categories.${CATEGORY_KEYS[value]}`)
+  const statusLabel = (value: 'open' | 'reviewed') => tr(`surveyMarkup.${value}`)
   const storageKey = `metardu:survey-markup:v1:${authorId}`
   const target = useRef<HTMLDivElement>(null)
   const instance = useRef<Map | null>(null)
@@ -45,8 +61,8 @@ export default function SurveyMarkupWorkspace({ authorId }: { authorId: string }
       currentRaw.current = localStorage.getItem(storageKey)
       setRows(decodeMarkup(currentRaw.current, authorId))
       setStorageReady(true)
-    } catch { setMessage('Saved markups could not be read. The original device record has been retained.') }
-  }, [storageKey, authorId])
+    } catch { setMessage(tr('surveyMarkup.savedReadError')) }
+  }, [storageKey, authorId, tr])
 
   useEffect(() => {
     if (!target.current) return
@@ -69,17 +85,17 @@ export default function SurveyMarkupWorkspace({ authorId }: { authorId: string }
     if (!storageReady) return false
     try {
       if (localStorage.getItem(storageKey) !== currentRaw.current) {
-        setMessage('The collection changed in another tab. Reload before saving your changes.')
+        setMessage(tr('surveyMarkup.collectionChanged'))
         return false
       }
       const encoded = JSON.stringify(markupGeoJSON(next))
       localStorage.setItem(storageKey, encoded)
       currentRaw.current = encoded
       setRows(next)
-      setMessage('Markups saved on this device.')
+      setMessage(tr('surveyMarkup.savedOnDevice'))
       return true
     } catch {
-      setMessage('The device could not save this markup. Existing records were retained.')
+      setMessage(tr('surveyMarkup.saveFailed'))
       return false
     }
   }
@@ -100,7 +116,7 @@ export default function SurveyMarkupWorkspace({ authorId }: { authorId: string }
       if (!geometry) return
       const report = importGeoJSON(JSON.stringify(format.writeFeatureObject(event.feature, projection)))
       if (report.errors.length || report.skipped.length || report.features.length !== 1 || !isMarkupGeometryInBounds(report.features[0].geometry)) {
-        setMessage('The drawn geometry could not be saved. Try drawing again.')
+        setMessage(tr('surveyMarkup.geometrySaveFailed'))
         return
       }
       const row: SurveyMarkup = { id: crypto.randomUUID(), geometry: report.features[0].geometry, category,
@@ -109,16 +125,16 @@ export default function SurveyMarkupWorkspace({ authorId }: { authorId: string }
     })
     instance.current.addInteraction(draw)
     setActive(true)
-    setMessage(shape === 'Point' ? 'Tap the map to place your issue.' : 'Tap vertices and double-tap the last vertex to finish your markup.')
+    setMessage(shape === 'Point' ? tr('surveyMarkup.tapPoint') : tr('surveyMarkup.tapVertices'))
   }
 
   async function loadReference(file?: File) {
     if (!file) return
-    if (file.size > GEOMETRY_IMPORT_LIMITS.maxBytes) { setMessage('Choose a reference file below 50 MiB.'); return }
+    if (file.size > GEOMETRY_IMPORT_LIMITS.maxBytes) { setMessage(tr('surveyMarkup.referenceTooLarge')); return }
     try {
       const report = importGeoJSON(await file.text())
       if (report.errors.length || report.skipped.length || report.truncated || report.metadata.legacyCrs || !report.features.length || report.features.some(feature => !isMarkupGeometryInBounds(feature.geometry))) {
-        setMessage('Choose a valid RFC 7946 WGS 84 GeoJSON reference. No existing reference was replaced.')
+        setMessage(tr('surveyMarkup.invalidReference'))
         return
       }
       const features = format.readFeatures({ type: 'FeatureCollection', features: report.features.map(feature => ({ type: 'Feature', geometry: feature.geometry, properties: {} })) }, projection)
@@ -127,8 +143,8 @@ export default function SurveyMarkupWorkspace({ authorId }: { authorId: string }
       const extent = referenceSource.getExtent()
       if (extent) instance.current?.getView().fit(extent, { padding: [30, 30, 30, 30], maxZoom: 19 })
       setReferenceName(file.name)
-      setMessage('Read-only reference loaded. It is not included in markup exports.')
-    } catch { setMessage('The reference file could not be read.') }
+      setMessage(tr('surveyMarkup.referenceLoaded'))
+    } catch { setMessage(tr('surveyMarkup.referenceReadFailed')) }
   }
 
   function exportMarkups() {
@@ -141,30 +157,30 @@ export default function SurveyMarkupWorkspace({ authorId }: { authorId: string }
   return <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
     <div className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-color)] p-3 text-sm">
-        <label className="min-w-0">Read-only reference (WGS 84 GeoJSON)<input type="file" className="mt-1 block max-w-full text-xs" accept=".geojson,.json" disabled={active} onChange={event => void loadReference(event.target.files?.[0])} /></label>
-        <span className="max-w-full truncate text-xs text-[var(--text-secondary)]">{referenceName || 'No reference loaded'}</span>
+        <label className="min-w-0">{tr('surveyMarkup.readOnlyReference')}<input type="file" className="mt-1 block max-w-full text-xs" accept=".geojson,.json" disabled={active} onChange={event => void loadReference(event.target.files?.[0])} /></label>
+        <span className="max-w-full truncate text-xs text-[var(--text-secondary)]">{referenceName || tr('surveyMarkup.noReferenceLoaded')}</span>
       </div>
-      <div ref={target} className="h-[min(60dvh,560px)] min-h-64 overflow-hidden rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)]" aria-label="Survey markup map" />
+      <div ref={target} className="h-[min(60dvh,560px)] min-h-64 overflow-hidden rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)]" aria-label={tr('surveyMarkup.mapAriaLabel')} />
       <p role="status" className="min-h-6 text-sm text-[var(--text-secondary)]">{message}</p>
-      <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]"><span>● Orange — review markups</span><span>● Grey — read-only reference</span></div>
+      <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]"><span>{tr('surveyMarkup.orangeLegend')}</span><span>{tr('surveyMarkup.greyLegend')}</span></div>
     </div>
     <aside className="min-w-0 space-y-4">
       <section className="space-y-3 rounded-lg border border-[var(--border-color)] p-4">
-        <h2 className="font-semibold">Add a markup</h2>
-        <label className="block text-sm">Issue type<select className={controlClass} value={category} disabled={active} onChange={event => setCategory(event.target.value as MarkupCategory)}>{MARKUP_CATEGORIES.map(value => <option key={value}>{value}</option>)}</select></label>
-        <label className="block text-sm">Geometry<select className={controlClass} value={shape} disabled={active} onChange={event => setShape(event.target.value as DrawShape)}><option value="Point">Point</option><option value="LineString">Line</option><option value="Polygon">Area</option></select></label>
-        <label className="block text-sm">Description<textarea className={controlClass} value={description} disabled={active} maxLength={1000} rows={3} onChange={event => setDescription(event.target.value)} /></label>
-        {active ? <Button className="w-full" variant="outline" onClick={stopDrawing}>Cancel placement</Button> : <Button className="w-full" disabled={!storageReady || !description.trim()} onClick={startDrawing}>Draw markup on map</Button>}
+        <h2 className="font-semibold">{tr('surveyMarkup.addMarkup')}</h2>
+        <label className="block text-sm">{tr('surveyMarkup.issueType')}<select className={controlClass} value={category} disabled={active} onChange={event => setCategory(event.target.value as MarkupCategory)}>{MARKUP_CATEGORIES.map(value => <option key={value} value={value}>{categoryLabel(value)}</option>)}</select></label>
+        <label className="block text-sm">{tr('surveyMarkup.geometry')}<select className={controlClass} value={shape} disabled={active} onChange={event => setShape(event.target.value as DrawShape)}><option value="Point">{tr('surveyMarkup.point')}</option><option value="LineString">{tr('surveyMarkup.line')}</option><option value="Polygon">{tr('surveyMarkup.area')}</option></select></label>
+        <label className="block text-sm">{tr('surveyMarkup.description')}<textarea className={controlClass} value={description} disabled={active} maxLength={1000} rows={3} onChange={event => setDescription(event.target.value)} /></label>
+        {active ? <Button className="w-full" variant="outline" onClick={stopDrawing}>{tr('surveyMarkup.cancelPlacement')}</Button> : <Button className="w-full" disabled={!storageReady || !description.trim()} onClick={startDrawing}>{tr('surveyMarkup.drawMarkup')}</Button>}
       </section>
       <section className="space-y-3 rounded-lg border border-[var(--border-color)] p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Saved issues ({rows.length})</h2><Button size="sm" variant="outline" disabled={!rows.length || active} onClick={exportMarkups}>Export GeoJSON</Button></div>
-        <label className="block text-sm">Filter category<select className={controlClass} value={filter} disabled={active} onChange={event => setFilter(event.target.value as MarkupCategory | 'all')}><option value="all">All categories</option>{MARKUP_CATEGORIES.map(value => <option key={value}>{value}</option>)}</select></label>
-        <label className="block text-sm">Review status<select className={controlClass} value={status} disabled={active} onChange={event => setStatus(event.target.value as typeof status)}><option value="all">All statuses</option><option value="open">Open</option><option value="reviewed">Reviewed</option></select></label>
-        {!visible.length && <p className="text-sm text-[var(--text-secondary)]">No issues in this view.</p>}
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">{tr('surveyMarkup.savedIssues', { count: rows.length })}</h2><Button size="sm" variant="outline" disabled={!rows.length || active} onClick={exportMarkups}>{tr('surveyMarkup.exportGeoJSON')}</Button></div>
+        <label className="block text-sm">{tr('surveyMarkup.filterCategory')}<select className={controlClass} value={filter} disabled={active} onChange={event => setFilter(event.target.value as MarkupCategory | 'all')}><option value="all">{tr('surveyMarkup.allCategories')}</option>{MARKUP_CATEGORIES.map(value => <option key={value} value={value}>{categoryLabel(value)}</option>)}</select></label>
+        <label className="block text-sm">{tr('surveyMarkup.reviewStatus')}<select className={controlClass} value={status} disabled={active} onChange={event => setStatus(event.target.value as typeof status)}><option value="all">{tr('surveyMarkup.allStatuses')}</option><option value="open">{tr('surveyMarkup.open')}</option><option value="reviewed">{tr('surveyMarkup.reviewed')}</option></select></label>
+        {!visible.length && <p className="text-sm text-[var(--text-secondary)]">{tr('surveyMarkup.noIssues')}</p>}
         <ul className="max-h-96 space-y-3 overflow-auto">{visible.map(row => <li key={row.id} className="border-b border-[var(--border-color)] pb-3 text-sm">
-          <button className="text-start font-semibold underline" onClick={() => { const [feature] = format.readFeatures({ type: 'Feature', geometry: row.geometry, properties: {} }, projection); const geometry = feature?.getGeometry(); if (geometry) instance.current?.getView().fit(geometry.getExtent(), { maxZoom: 19, padding: [30, 30, 30, 30] }) }}>{row.category} · {row.status}</button>
+          <button className="text-start font-semibold underline" onClick={() => { const [feature] = format.readFeatures({ type: 'Feature', geometry: row.geometry, properties: {} }, projection); const geometry = feature?.getGeometry(); if (geometry) instance.current?.getView().fit(geometry.getExtent(), { maxZoom: 19, padding: [30, 30, 30, 30] }) }}>{categoryLabel(row.category)} · {statusLabel(row.status)}</button>
           <p className="break-words">{row.description}</p><time className="text-xs text-[var(--text-secondary)]" dateTime={row.createdAt}>{new Date(row.createdAt).toLocaleString()}</time>
-          {row.status === 'open' && <Button size="sm" variant="outline" className="mt-2" disabled={active} onClick={() => save(rows.map(candidate => candidate.id === row.id ? { ...candidate, status: 'reviewed', reviewedAt: new Date().toISOString() } : candidate))}>Mark reviewed</Button>}
+          {row.status === 'open' && <Button size="sm" variant="outline" className="mt-2" disabled={active} onClick={() => save(rows.map(candidate => candidate.id === row.id ? { ...candidate, status: 'reviewed', reviewedAt: new Date().toISOString() } : candidate))}>{tr('surveyMarkup.markReviewed')}</Button>}
         </li>)}</ul>
       </section>
     </aside>

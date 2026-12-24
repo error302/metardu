@@ -213,11 +213,11 @@ export function FieldCodeLibraryManager({
   // ── Actions ───────────────────────────────────────────────────────
 
   const handleCreateLibrary = () => {
-    const name = window.prompt('Library name:', 'My Field Code Library')
+    const name = window.prompt(tr('fieldFinish.libraryNamePrompt'), tr('fieldFinish.myLibraryDefault'))
     if (!name) return
     const id = libraryIdFromName(name)
     if (libraries.some(l => l.id === id)) {
-      setImportMessage({ text: 'A library with that name already exists.', type: 'error' })
+      setImportMessage({ text: tr('fieldFinish.libraryExists'), type: 'error' })
       setImportExportOpen(true)
       return
     }
@@ -234,7 +234,7 @@ export function FieldCodeLibraryManager({
   }
 
   const handleDeleteLibrary = (id: string) => {
-    if (!window.confirm('Delete this library? This cannot be undone.')) return
+    if (!window.confirm(tr('fieldFinish.deleteLibraryConfirm'))) return
     setLibraries(prev => {
       const next = prev.filter(l => l.id !== id)
       if (next.length === 0) {
@@ -262,12 +262,12 @@ export function FieldCodeLibraryManager({
     const label = newCode.label?.trim() ?? ''
     const layer = newCode.layer?.trim() ?? ''
     if (!codeValue || !label || !layer) {
-      setImportMessage({ text: 'Code, label, and layer are required.', type: 'error' })
+      setImportMessage({ text: tr('fieldFinish.codeFieldsRequired'), type: 'error' })
       setImportExportOpen(true)
       return
     }
     if (activeLibrary.codes.some(c => c.code.toUpperCase() === codeValue)) {
-      setImportMessage({ text: `Code "${codeValue}" already exists in this library.`, type: 'error' })
+      setImportMessage({ text: tr('fieldFinish.codeExists', { code: codeValue }), type: 'error' })
       setImportExportOpen(true)
       return
     }
@@ -310,7 +310,7 @@ export function FieldCodeLibraryManager({
     const label = newCode.label?.trim() ?? ''
     const layer = newCode.layer?.trim() ?? ''
     if (!codeValue || !label || !layer) {
-      setImportMessage({ text: 'Code, label, and layer are required.', type: 'error' })
+      setImportMessage({ text: tr('fieldFinish.codeFieldsRequired'), type: 'error' })
       setImportExportOpen(true)
       return
     }
@@ -343,7 +343,7 @@ export function FieldCodeLibraryManager({
 
   const handleDeleteCode = (codeId: string) => {
     if (!activeLibrary) return
-    if (!window.confirm(`Delete code "${codeId}"?`)) return
+    if (!window.confirm(tr('fieldFinish.deleteCodeConfirm', { code: codeId }))) return
     setLibraries(prev =>
       prev.map(l =>
         l.id === activeLibrary?.id
@@ -386,7 +386,7 @@ export function FieldCodeLibraryManager({
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
-    setImportMessage({ text: 'Library exported successfully.', type: 'success' })
+    setImportMessage({ text: tr('fieldFinish.libraryExported'), type: 'success' })
     setImportExportOpen(true)
   }
 
@@ -399,7 +399,7 @@ export function FieldCodeLibraryManager({
         const text = typeof ev.target?.result === 'string' ? ev.target.result : ''
         const imported = parseLibraryPayload(JSON.parse(text) as unknown)
         if (!imported) {
-          setImportMessage({ text: 'Invalid library file: missing codes array.', type: 'error' })
+          setImportMessage({ text: tr('fieldFinish.invalidLibraryFile'), type: 'error' })
           setImportExportOpen(true)
           e.target.value = ''
           return
@@ -415,11 +415,11 @@ export function FieldCodeLibraryManager({
         }
         setLibraries(prev => [...prev.filter(l => l.id !== lib.id), lib])
         setActiveLibraryId(lib.id)
-        setImportMessage({ text: `Library "${lib.name}" imported with ${imported.codes.length} codes.`, type: 'success' })
+        setImportMessage({ text: tr('fieldFinish.libraryImported', { name: lib.name, count: imported.codes.length }), type: 'success' })
         setImportExportOpen(true)
         e.target.value = ''
       } catch {
-        setImportMessage({ text: 'Failed to import library: invalid JSON.', type: 'error' })
+        setImportMessage({ text: tr('fieldFinish.failedImportInvalidJson'), type: 'error' })
         setImportExportOpen(true)
         e.target.value = ''
       }
@@ -431,10 +431,10 @@ export function FieldCodeLibraryManager({
     try {
       const imported = parseLibraryPayload(JSON.parse(importJson) as unknown)
       if (!imported) {
-        setImportMessage({ text: 'Invalid JSON: missing codes array.', type: 'error' })
+        setImportMessage({ text: tr('fieldFinish.invalidJsonMissingCodes'), type: 'error' })
         return
       }
-      const libName = imported.name || 'Pasted Library'
+      const libName = imported.name || tr('fieldFinish.pastedLibrary')
       const lib: FieldCodeLibrary = {
         id: libraryIdFromName(libName),
         name: libName,
@@ -446,10 +446,10 @@ export function FieldCodeLibraryManager({
       setLibraries(prev => [...prev.filter(l => l.id !== lib.id), lib])
       setActiveLibraryId(lib.id)
       setImportJson('')
-      setImportMessage({ text: `Library "${lib.name}" imported with ${imported.codes.length} codes.`, type: 'success' })
+      setImportMessage({ text: tr('fieldFinish.libraryImported', { name: lib.name, count: imported.codes.length }), type: 'success' })
       setImportExportOpen(true)
     } catch {
-      setImportMessage({ text: 'Failed to import: invalid JSON.', type: 'error' })
+      setImportMessage({ text: tr('fieldFinish.failedImportShort'), type: 'error' })
     }
   }
 
@@ -550,7 +550,7 @@ export function FieldCodeLibraryManager({
               className="bg-[var(--survey)] text-[var(--shadcn-primary-foreground)] hover:bg-[var(--survey-subtle)]"
             >
               <Copy className="w-3 h-3 mr-1" />
-              Save
+              {tr('common.save')}
             </Button>
             <Button
               size="sm"
@@ -558,7 +558,7 @@ export function FieldCodeLibraryManager({
               onClick={handleCancelEdit}
               className="text-xs"
             >
-              Cancel
+              {tr('common.cancel')}
             </Button>
           </TableCell>
         </TableRow>
@@ -603,8 +603,7 @@ export function FieldCodeLibraryManager({
         <div>
           <h2 className="text-xl font-semibold text-[var(--text-primary)]">{tr('fieldFinish.libraryManager')}</h2>
           <p className="text-sm text-[var(--text-muted)]">
-            Create, import, export, and reuse field-code libraries. Codes determine how
-            field observations are converted into CAD linework.
+            {tr('fieldFinish.libraryDescription')}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -625,7 +624,7 @@ export function FieldCodeLibraryManager({
             {tr('fieldFinish.newCode')}
           </Button>
           <Button onClick={() => setImportExportOpen(!importExportOpen)} size="sm" variant="outline">
-            {importExportOpen ? 'Close' : tr('fieldFinish.importExport')}
+            {importExportOpen ? tr('common.close') : tr('fieldFinish.importExport')}
           </Button>
         </div>
       </div>
@@ -637,12 +636,12 @@ export function FieldCodeLibraryManager({
         </Label>
         <Select value={activeLibraryId ?? ''} onValueChange={id => setActiveLibraryId(id || null)}>
           <SelectTrigger className="w-full sm:w-64">
-            <SelectValue>{activeLibrary?.name ?? 'None'}</SelectValue>
+            <SelectValue>{activeLibrary?.name ?? tr('fieldFinish.noLibrarySelected')}</SelectValue>
           </SelectTrigger>
           <SelectContent>
             {libraries.map(lib => (
               <SelectItem key={lib.id} value={lib.id}>
-                {lib.name} ({lib.codes.length} codes)
+                {tr('fieldFinish.libraryWithCodes', { name: lib.name, count: lib.codes.length })}
               </SelectItem>
             ))}
           </SelectContent>
@@ -689,14 +688,14 @@ export function FieldCodeLibraryManager({
       {showNewCodeForm && (
         <Card>
           <div className="card-body p-4">
-            <h3 className="text-sm font-semibold text-[var(--text-primary)] mb-3">Add New Code</h3>
+            <h3 className="text-sm font-semibold text-[var(--text-primary)] mb-3">{tr('fieldFinish.addNewCode')}</h3>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
                 <Label>{tr('fieldFinish.code')}</Label>
                 <Input
                   value={newCode.code}
                   onChange={e => setNewCode({ ...newCode, code: e.target.value.toUpperCase() })}
-                  placeholder="e.g. BLD"
+                  placeholder={tr('fieldFinish.placeholderCode')}
                 />
               </div>
               <div className="space-y-2">
@@ -704,7 +703,7 @@ export function FieldCodeLibraryManager({
                 <Input
                   value={newCode.label}
                   onChange={e => setNewCode({ ...newCode, label: e.target.value })}
-                  placeholder="e.g. Building"
+                  placeholder={tr('fieldFinish.placeholderLabel')}
                 />
               </div>
               <div className="space-y-2">
@@ -712,7 +711,7 @@ export function FieldCodeLibraryManager({
                 <Input
                   value={newCode.layer}
                   onChange={e => setNewCode({ ...newCode, layer: e.target.value })}
-                  placeholder="e.g. BUILDINGS"
+                  placeholder={tr('fieldFinish.placeholderLayer')}
                 />
               </div>
               <div className="space-y-2">
@@ -734,7 +733,7 @@ export function FieldCodeLibraryManager({
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Colour Index</Label>
+                <Label>{tr('fieldFinish.colourIndex')}</Label>
                 <Input
                   type="number"
                   value={newCode.colorIndex ?? ''}
@@ -758,7 +757,7 @@ export function FieldCodeLibraryManager({
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Symbol Size (m)</Label>
+                <Label>{tr('fieldFinish.symbolSize')}</Label>
                 <Input
                   type="number"
                   value={newCode.symbolSize ?? ''}
@@ -767,7 +766,7 @@ export function FieldCodeLibraryManager({
                 />
               </div>
               <div className="space-y-2">
-                <Label>Closeable</Label>
+                <Label>{tr('fieldFinish.closeable')}</Label>
                 <input
                   type="checkbox"
                   checked={newCode.closeable ?? false}
@@ -790,24 +789,24 @@ export function FieldCodeLibraryManager({
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Connect Mode</Label>
+                <Label>{tr('fieldFinish.connectModeLabel')}</Label>
                 <Select value={newCode.connectMode} onValueChange={(v) => setNewCode({ ...newCode, connectMode: v as FieldCodeDefinition['connectMode'] })}>
                   <SelectTrigger>
                     <SelectValue>{newCode.connectMode}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="sequential">Sequential</SelectItem>
-                    <SelectItem value="none">None (isolated)</SelectItem>
+                    <SelectItem value="sequential">{tr('fieldFinish.sequential')}</SelectItem>
+                    <SelectItem value="none">{tr('fieldFinish.noneIsolated')}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
               <div className="col-span-2">
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" onClick={handleAddCode} className="bg-[var(--survey)] text-[var(--shadcn-primary-foreground)]">
-                    Add Code
+                    {tr('fieldFinish.addCode')}
                   </Button>
                   <Button size="sm" variant="outline" onClick={handleCancelEdit}>
-                    Cancel
+                    {tr('common.cancel')}
                   </Button>
                 </div>
               </div>
@@ -822,7 +821,7 @@ export function FieldCodeLibraryManager({
           <div className="fixed inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setImportExportOpen(false)}></div>
           <div className="relative z-10 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg p-6 max-w-lg w-full mx-4">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-semibold text-[var(--text-primary)]">Import / Export Library</h3>
+              <h3 className="text-lg font-semibold text-[var(--text-primary)]">{tr('fieldFinish.importExportLibrary')}</h3>
               <Button size="sm" onClick={() => setImportExportOpen(false)}>
                 <X className="w-4 h-4" />
               </Button>
@@ -832,11 +831,11 @@ export function FieldCodeLibraryManager({
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" onClick={handleExportLibrary} disabled={!activeLibrary}>
                   <Download className="w-3 h-3 mr-1" />
-                  Export Active Library
+                  {tr('fieldFinish.exportActiveLibrary')}
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => fileInputRef.current?.click()}>
                   <Upload className="w-3 h-3 mr-1" />
-                  Import from File
+                  {tr('fieldFinish.importFromFile')}
                 </Button>
                 <input
                   ref={fileInputRef}
@@ -847,16 +846,16 @@ export function FieldCodeLibraryManager({
                 />
               </div>
               <div>
-                <Label>Paste JSON</Label>
+                <Label>{tr('fieldFinish.pasteJson')}</Label>
                 <textarea
                   value={importJson}
                   onChange={e => setImportJson(e.target.value)}
-                  placeholder="Paste library JSON here..."
+                  placeholder={tr('fieldFinish.pasteJsonPlaceholder')}
                   className="w-full h-24 font-mono text-xs border border-[var(--border-color)] rounded p-2"
                 />
               </div>
               <Button size="sm" onClick={handlePasteImportJson} disabled={!importJson.trim()}>
-                Import Pasted JSON
+                {tr('fieldFinish.importPastedJson')}
               </Button>
             </div>
 

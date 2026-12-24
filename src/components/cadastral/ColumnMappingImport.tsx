@@ -44,7 +44,7 @@ interface ImportResult {
   f2fResult: FieldToFinishResult
   rawRowCount: number
   mappedRowCount: number
-  sourceLabel: string
+  sourceLabelKey: 'rawRows' | 'sourceFeatures'
 }
 
 /** Parse one CSV/whitespace-delimited row without losing quoted commas. */
@@ -198,7 +198,7 @@ export function ColumnMappingImport({
     setReadingGeoPackage(false)
     setFileError('')
     if (f.size > GEOMETRY_IMPORT_LIMITS.maxBytes) {
-      setFileError('The file exceeds the 50 MiB import limit.')
+      setFileError(tr('fieldFinish.fileTooLarge'))
       return
     }
 
@@ -206,7 +206,7 @@ export function ColumnMappingImport({
       const mode: ImportMode = extension
       setImportMode(mode)
       const reader = new FileReader()
-      reader.onerror = () => { if (readToken === readTokenRef.current) setFileError('The file could not be read.') }
+      reader.onerror = () => { if (readToken === readTokenRef.current) setFileError(tr('fieldFinish.fileUnreadable')) }
       reader.onload = (e) => {
         if (readToken !== readTokenRef.current) return
         const text = String(e.target?.result ?? '')
@@ -232,7 +232,7 @@ export function ColumnMappingImport({
           if (readToken !== readTokenRef.current) return
           const failed = emptyGeometryImportReport('geopackage')
           failed.errors.push(
-            `Failed to read GeoPackage: ${error instanceof Error ? error.message : 'unknown error'}.`
+            tr('fieldFinish.geopackageReadFailed', { error: error instanceof Error ? error.message : 'unknown error' })
           )
           setGeometryReport(failed)
           setReadingGeoPackage(false)
@@ -241,7 +241,7 @@ export function ColumnMappingImport({
       reader.onerror = () => {
         if (readToken !== readTokenRef.current) return
         const failed = emptyGeometryImportReport('geopackage')
-        failed.errors.push('Failed to read the GeoPackage file from disk.')
+        failed.errors.push(tr('fieldFinish.geopackageReadFailedDisk'))
         setGeometryReport(failed)
         setReadingGeoPackage(false)
       }
@@ -251,7 +251,7 @@ export function ColumnMappingImport({
 
     setImportMode('delimited')
     const reader = new FileReader()
-    reader.onerror = () => { if (readToken === readTokenRef.current) setFileError('The file could not be read.') }
+    reader.onerror = () => { if (readToken === readTokenRef.current) setFileError(tr('fieldFinish.fileUnreadable')) }
     reader.onload = (e) => {
       if (readToken !== readTokenRef.current) return
       const text = String(e.target?.result ?? '')
@@ -259,7 +259,7 @@ export function ColumnMappingImport({
       const firstLine = text.replace(/\r\n/g, '\n').trim().split('\n')[0] ?? ''
       const headers = parseRow(firstLine).map(h => h.replace(/^"|"$/g, '').trim())
       if (headers.some(header => !header) || new Set(headers).size !== headers.length) {
-        setFileError('Every source column needs a unique, non-empty header.')
+        setFileError(tr('fieldFinish.headerRequired'))
         return
       }
       setColumnHeaders(headers)
@@ -284,7 +284,7 @@ export function ColumnMappingImport({
       f2fResult,
       rawRowCount: importMode === 'delimited' ? dataLines.length : geometryReport?.features.length ?? 0,
       mappedRowCount: preview.length,
-      sourceLabel: importMode === 'delimited' ? 'Raw Rows' : 'Source Features',
+      sourceLabelKey: importMode === 'delimited' ? 'rawRows' : 'sourceFeatures',
     })
   }
 
@@ -342,7 +342,7 @@ export function ColumnMappingImport({
             <h2 className="text-lg font-semibold text-[var(--text-primary)]">{tr('fieldFinish.selectFile')}</h2>
           </div>
           <p className="text-sm text-[var(--text-muted)] mb-4">
-            {tr('fieldFinish.formats')}<br />{tr('fieldFinish.activeLibrary')}: <span className="font-medium text-[var(--text-primary)]">{libraryName ?? 'Kenya Cadastral (Default)'}</span> ({codeTable.length} codes).
+            {tr('fieldFinish.formats')}<br />{tr('fieldFinish.activeLibrary')}: <span className="font-medium text-[var(--text-primary)]">{libraryName ?? tr('fieldFinish.defaultLibraryName')}</span> ({codeTable.length} codes).
           </p>
           <div className="border border-dashed border-[var(--border-color)] rounded-lg p-8 text-center hover:bg-[var(--bg-tertiary)] transition-colors">
             <input
@@ -365,27 +365,27 @@ export function ColumnMappingImport({
           </div>
           {file && (
             <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
-              <span className="text-[var(--text-muted)]">File:</span>
+              <span className="text-[var(--text-muted)]">{tr('fieldFinish.fileLabel')}</span>
               <span className="font-mono text-[var(--text-primary)] truncate max-w-[300px]">{file.name}</span>
               <span className="text-[var(--text-muted)]">({(file.size / 1024).toFixed(1)} KB)</span>
               <Button size="sm" variant="outline" onClick={handleReset}>{tr('fieldFinish.clear')}</Button>
             </div>
           )}
           {readingGeoPackage && (
-            <p className="mt-3 text-xs text-[var(--text-muted)]" role="status">Reading GeoPackage…</p>
+            <p className="mt-3 text-xs text-[var(--text-muted)]" role="status">{tr('fieldFinish.readingGeoPackage')}</p>
           )}
           {fileError && <p className="mt-3 text-sm text-red-600" role="alert">{fileError}</p>}
           {isGeometryMode && geometryImport && (
             <div className="mt-4 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4 text-xs space-y-2">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[var(--text-primary)]">
                 <span className="font-semibold uppercase tracking-wider">{importMode}</span>
-                <span>{geometryImport.featureCount} source features</span>
-                <span>{geometryImport.points.length} points ready</span>
+                <span>{tr('fieldFinish.sourceFeaturesCount', { count: geometryImport.featureCount })}</span>
+                <span>{tr('fieldFinish.pointsReady', { count: geometryImport.points.length })}</span>
               </div>
               <p className="text-[var(--text-muted)]">{geometryImport.coordinateNote}</p>
               {geometryImport.errors.length > 0 && (
                 <div role="alert" className="rounded border border-red-300 bg-red-50 p-2 text-red-700">
-                  <div className="font-semibold mb-1">Import errors:</div>
+                  <div className="font-semibold mb-1">{tr('fieldFinish.importErrors')}</div>
                   <ul className="list-disc pl-4 space-y-0.5">
                     {geometryImport.errors.map((error, index) => (
                       <li key={index}>{error}</li>
@@ -395,7 +395,7 @@ export function ColumnMappingImport({
               )}
               {geometryImport.warnings.length > 0 && (
                 <div className="rounded border border-[var(--border-color)] p-2 text-[var(--text-muted)]">
-                  <div className="font-semibold mb-1">Import notes:</div>
+                  <div className="font-semibold mb-1">{tr('fieldFinish.importNotes')}</div>
                   <ul className="list-disc pl-4 space-y-0.5">
                     {geometryImport.warnings.map((warning, index) => (
                       <li key={index}>{warning}</li>
@@ -417,7 +417,7 @@ export function ColumnMappingImport({
               <h2 className="text-lg font-semibold text-[var(--text-primary)]">{tr('fieldFinish.columns')}</h2>
             </div>
             <p className="text-sm text-[var(--text-muted)] mb-4">
-              Map each source column to a target field. Columns marked &quot;Ignore&quot; are skipped.
+              {tr('fieldFinish.mapColumnsHint')}
             </p>
 
             <div className="overflow-x-auto">
@@ -444,8 +444,8 @@ export function ColumnMappingImport({
                             value={columnMapping[header] || 'ignore'}
                             onValueChange={(v) => handleColumnChange(header, v as ColumnMappingValue)}
                           >
-                            <SelectTrigger className="w-full" aria-label={`Map column ${header}`}>
-                              <SelectValue placeholder="Select column mapping" />
+                            <SelectTrigger className="w-full" aria-label={tr('fieldFinish.mapColumnAria', { header })}>
+                              <SelectValue placeholder={tr('fieldFinish.selectColumnMapping')} />
                             </SelectTrigger>
                             <SelectContent>
                               {COLUMN_OPTIONS.map((opt) => (
@@ -468,7 +468,7 @@ export function ColumnMappingImport({
 
             <div className="mt-4">
               <span className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider">
-                Mapped Columns: {mappedColumns.join(', ') || 'None'}
+                {tr('fieldFinish.mappedColumnsLabel', { columns: mappedColumns.join(', ') || tr('fieldFinish.none') })}
               </span>
               {hasRequiredMappings ? (
                 <span className="ms-2 text-xs text-[var(--success)] font-semibold">✓ {tr('fieldFinish.ready')}</span>
@@ -476,7 +476,7 @@ export function ColumnMappingImport({
                 <span className="ms-2 text-xs text-[var(--text-muted)]">⚠ {tr('fieldFinish.required')}</span>
               )}
             </div>
-            {dataLines.length > preview.length && <p role="alert" className="mt-2 text-sm text-[var(--warning)]">{dataLines.length - preview.length} rows have missing or invalid coordinates, elevations or feature codes. Correct the mapping or the source file before generating linework.</p>}
+            {dataLines.length > preview.length && <p role="alert" className="mt-2 text-sm text-[var(--warning)]">{tr('fieldFinish.rowsInvalid', { count: dataLines.length - preview.length })}</p>}
           </div>
         </Card>
       )}
@@ -491,8 +491,8 @@ export function ColumnMappingImport({
             </div>
             <p className="text-sm text-[var(--text-muted)] mb-4">
               {isGeometryMode
-                ? 'Preview points converted from the KML/GPX/GeoPackage features, then generate linework. Features without a matching library code use the default code and are reported above.'
-                : 'Preview mapped points and generate linework. Uncertain connections are flagged for review and are never connected silently.'}
+                ? tr('fieldFinish.geometryPreviewNote')
+                : tr('fieldFinish.delimitedPreviewNote')}
             </p>
 
             <Table>
@@ -518,7 +518,7 @@ export function ColumnMappingImport({
               </TableBody>
             </Table>
             {preview.length > 50 && (
-              <p className="mt-2 text-xs text-[var(--text-muted)]">Showing first 50 of {preview.length} rows.</p>
+              <p className="mt-2 text-xs text-[var(--text-muted)]">{tr('fieldFinish.showingFirst', { count: 50, total: preview.length })}</p>
             )}
 
             <div className="mt-4 flex flex-wrap gap-3">
@@ -538,19 +538,19 @@ export function ColumnMappingImport({
             <h2 className="text-lg font-semibold text-[var(--text-primary)] mb-4">{tr('fieldFinish.generated')}</h2>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
               <div className="p-3 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-                <div className="text-[var(--text-muted)] text-[10px] uppercase font-mono mb-1">{result.sourceLabel}</div>
+                <div className="text-[var(--text-muted)] text-[10px] uppercase font-mono mb-1">{tr(`fieldFinish.${result.sourceLabelKey}`)}</div>
                 <div className="text-lg font-mono text-[var(--text-primary)]">{result.rawRowCount}</div>
               </div>
               <div className="p-3 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-                <div className="text-[var(--text-muted)] text-[10px] uppercase font-mono mb-1">Mapped Points</div>
+                <div className="text-[var(--text-muted)] text-[10px] uppercase font-mono mb-1">{tr('fieldFinish.statMappedPoints')}</div>
                 <div className="text-lg font-mono text-[var(--text-primary)]">{result.mappedRowCount}</div>
               </div>
               <div className="p-3 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-                <div className="text-[var(--text-muted)] text-[10px] uppercase font-mono mb-1">Features</div>
+                <div className="text-[var(--text-muted)] text-[10px] uppercase font-mono mb-1">{tr('fieldFinish.statFeatures')}</div>
                 <div className="text-lg font-mono text-[var(--text-primary)]">{result.f2fResult.summary.featuresGenerated}</div>
               </div>
               <div className="p-3 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-                <div className="text-[var(--text-muted)] text-[10px] uppercase font-mono mb-1">Uncertain</div>
+                <div className="text-[var(--text-muted)] text-[10px] uppercase font-mono mb-1">{tr('fieldFinish.statUncertain')}</div>
                 <div className="text-lg font-mono text-[var(--text-primary)]">{result.f2fResult.summary.uncertainConnections}</div>
               </div>
             </div>
@@ -562,10 +562,10 @@ export function ColumnMappingImport({
                     <TableRow>
                       <TableHeaderCell>{tr('fieldFinish.code')}</TableHeaderCell>
                       <TableHeaderCell>{tr('fieldFinish.layer')}</TableHeaderCell>
-                      <TableHeaderCell>Points</TableHeaderCell>
+                      <TableHeaderCell>{tr('fieldFinish.colPoints')}</TableHeaderCell>
                       <TableHeaderCell>{tr('fieldFinish.closed')}</TableHeaderCell>
-                      <TableHeaderCell>Perimeter (m)</TableHeaderCell>
-                      <TableHeaderCell>Area (m²)</TableHeaderCell>
+                      <TableHeaderCell>{tr('fieldFinish.colPerimeter')}</TableHeaderCell>
+                      <TableHeaderCell>{tr('fieldFinish.colArea')}</TableHeaderCell>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -574,7 +574,7 @@ export function ColumnMappingImport({
                         <TableCell className="font-mono text-xs">{f.code}</TableCell>
                         <TableCell className="font-mono text-xs">{f.layer}</TableCell>
                         <TableCell className="font-mono text-xs">{f.points.length}</TableCell>
-                        <TableCell className="text-xs">{f.isClosed ? 'Yes' : 'No'}</TableCell>
+                        <TableCell className="text-xs">{f.isClosed ? tr('fieldFinish.yes') : tr('fieldFinish.no')}</TableCell>
                         <TableCell className="font-mono text-xs">{f.perimeterM.toFixed(3)}</TableCell>
                         <TableCell className="font-mono text-xs">{f.areaSqm !== undefined ? f.areaSqm.toFixed(3) : '—'}</TableCell>
                       </TableRow>
@@ -587,10 +587,10 @@ export function ColumnMappingImport({
             {result.f2fResult.unmatchedPoints.length > 0 && (
               <div className="mb-6 p-4 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)]">
                 <h3 className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider mb-2">
-                  Unmatched points ({result.f2fResult.unmatchedPoints.length})
+                  {tr('fieldFinish.unmatchedPointsTitle', { count: result.f2fResult.unmatchedPoints.length })}
                 </h3>
                 <p className="text-xs text-[var(--text-muted)]">
-                  These points have codes that are not in the active code library. Add the code to the library or correct the field code.
+                  {tr('fieldFinish.unmatchedPointsNote')}
                 </p>
               </div>
             )}
@@ -598,7 +598,7 @@ export function ColumnMappingImport({
             {result.f2fResult.uncertainConnections.length > 0 && (
               <div className="mb-6 p-4 rounded bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] border border-[color-mix(in_srgb,var(--warning)_30%,transparent)]">
                 <h3 className="text-xs font-semibold text-[var(--warning)] uppercase tracking-wider mb-3">
-                  ⚠ Uncertain Connections Requiring Review
+                  {tr('fieldFinish.uncertainConnectionsTitle')}
                 </h3>
                 <ul className="text-sm text-[var(--text-primary)] space-y-2">
                   {result.f2fResult.uncertainConnections.map((uc, i) => (

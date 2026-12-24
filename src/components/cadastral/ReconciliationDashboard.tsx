@@ -26,6 +26,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { PageHeader } from '@/components/shared/PageHeader'
+import { useTr } from '@/lib/i18n/client'
 import {
   applyIssueReviews,
   type IssueReviewDecision,
@@ -168,34 +169,38 @@ const DEMO_RECORDS: ParcelSourceRecord[] = [
 // Helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
-const RULE_CATEGORY_LABELS: Record<string, string> = {
-  'cadastral.duplicate.exact_polygon': 'Duplicate Geometry',
-  'cadastral.duplicate.near_polygon': 'Near-Duplicate Geometry',
-  'cadastral.duplicate.parcel_number': 'Duplicate Parcel Number',
-  'cadastral.duplicate.near_identifier': 'Similar Identifier',
-  'cadastral.duplicate.point': 'Duplicate Point',
-  'cadastral.topology.sliver_gap': 'Sliver Gap',
-  'cadastral.topology.overlap': 'Interior Overlap',
-  'cadastral.register.missing_number': 'Missing Parcel Number',
-  'cadastral.geometry.degenerate': 'Degenerate Ring',
+const RULE_CATEGORY_KEYS: Record<string, string> = {
+  'cadastral.duplicate.exact_polygon': 'duplicateGeometry',
+  'cadastral.duplicate.near_polygon': 'nearDuplicateGeometry',
+  'cadastral.duplicate.parcel_number': 'duplicateParcelNumber',
+  'cadastral.duplicate.near_identifier': 'similarIdentifier',
+  'cadastral.duplicate.point': 'duplicatePoint',
+  'cadastral.topology.sliver_gap': 'sliverGap',
+  'cadastral.topology.overlap': 'interiorOverlap',
+  'cadastral.register.missing_number': 'missingParcelNumber',
+  'cadastral.geometry.degenerate': 'degenerateRing',
 }
+
+type Translator = ReturnType<typeof useTr>
 
 function severityColor(severity: string): string {
   return severity === 'blocking' ? 'var(--error)' : 'var(--warning)'
 }
 
-function severityBadge(severity: string) {
+function severityBadge(severity: string, tr: Translator) {
   return (
     <Badge
       variant={severity === 'blocking' ? 'destructive' : 'secondary'}
       className="font-mono text-[10px] uppercase tracking-[0.06em]"
     >
-      {severity === 'blocking' ? 'CRITICAL' : 'ADVISORY'}
+      {severity === 'blocking'
+        ? tr('reconciliation.severities.critical')
+        : tr('reconciliation.severities.advisory')}
     </Badge>
   )
 }
 
-function statusBadge(status: string) {
+function statusBadge(status: string, tr: Translator) {
   const variants: Record<string, string> = {
     open: 'bg-[color-mix(in_srgb,var(--warning)_15%,transparent)] text-[var(--warning)]',
     reviewed: 'bg-[color-mix(in_srgb,var(--success)_15%,transparent)] text-[var(--success)]',
@@ -204,13 +209,14 @@ function statusBadge(status: string) {
   }
   return (
     <Badge variant="secondary" className={`font-mono text-[10px] uppercase tracking-[0.06em] ${variants[status] ?? ''}`}>
-      {status.replace('_', ' ').toUpperCase()}
+      {tr(`reconciliation.statusLabels.${status}`)}
     </Badge>
   )
 }
 
-function ruleCategory(ruleCode: string): string {
-  return RULE_CATEGORY_LABELS[ruleCode] ?? ruleCode
+function ruleCategory(ruleCode: string, tr: Translator): string {
+  const key = RULE_CATEGORY_KEYS[ruleCode]
+  return key ? tr(`reconciliation.ruleCategories.${key}`) : ruleCode
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -231,6 +237,7 @@ export function ReconciliationDashboard({
   tolerance: toleranceProp,
   scopeByBlock = false,
 }: ReconciliationDashboardProps) {
+  const tr = useTr()
   const [records] = useState<ParcelSourceRecord[]>(recordsProp)
   const [tolerance, setTolerance] = useState<Partial<ReconciliationTolerance>>(
     toleranceProp ?? {}
@@ -342,31 +349,28 @@ export function ReconciliationDashboard({
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-6 md:py-10">
       <PageHeader
-        title="Cadastral QA/QC Workspace"
-        subtitle="Project-wide reconciliation validation — duplicates, overlaps, sliver gaps, missing identifiers, and access connectivity. All results are drafts for professional review; nothing is renumbered or merged automatically."
-        reference="§5.3 §5.9 cadastral reconciliation · working-CRS metres · Web Mercator never used for authoritative area"
+        title={tr('reconciliation.title')}
+        subtitle={tr('reconciliation.subtitle')}
+        reference={tr('reconciliation.reference')}
         badge="QA/QC"
       />
 
       {/* Demo notice */}
       <div className="mb-6 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-100">
-        Showing a synthetic demo subdivision (7 parcels) with deliberately introduced defects:
-        duplicate parcel number (PLOT 1), missing parcel number, separator-variant identifier
-        (PLOT 1A / "PLOT 1A "), and shared boundaries between adjacent plots. Replace `records`
-        with real project data to validate a live job.
+        {tr('reconciliation.demoNotice')}
       </div>
 
       {/* ───── Dashboard stats ───── */}
       <div className="grid md:grid-cols-3 gap-4 mb-6">
         <Card>
           <div className="card-body p-4">
-            <div className="font-mono text-[10px] text-[var(--text-muted)] tracking-[0.06em] uppercase mb-1">Total features checked</div>
+            <div className="font-mono text-[10px] text-[var(--text-muted)] tracking-[0.06em] uppercase mb-1">{tr('reconciliation.totalFeatures')}</div>
             <div className="font-display text-2xl text-[var(--text-primary)]">{records.length}</div>
           </div>
         </Card>
         <Card>
           <div className="card-body p-4">
-            <div className="font-mono text-[10px] text-[var(--text-muted)] tracking-[0.06em] uppercase mb-1">Passed (no open issues)</div>
+            <div className="font-mono text-[10px] text-[var(--text-muted)] tracking-[0.06em] uppercase mb-1">{tr('reconciliation.passed')}</div>
             <div className="font-display text-2xl text-[var(--success)]">
               {stats ? Math.max(0, records.length - stats.total) : '—'}
             </div>
@@ -374,25 +378,25 @@ export function ReconciliationDashboard({
         </Card>
         <Card>
           <div className="card-body p-4">
-            <div className="font-mono text-[10px] text-[var(--text-muted)] tracking-[0.06em] uppercase mb-1">Failed / open issues</div>
+            <div className="font-mono text-[10px] text-[var(--text-muted)] tracking-[0.06em] uppercase mb-1">{tr('reconciliation.failed')}</div>
             <div className="font-display text-2xl text-[var(--error)]">{stats?.total ?? '—'}</div>
           </div>
         </Card>
         <Card>
           <div className="card-body p-4">
-            <div className="font-mono text-[10px] text-[var(--text-muted)] tracking-[0.06em] uppercase mb-1">Critical (blocking, open)</div>
+            <div className="font-mono text-[10px] text-[var(--text-muted)] tracking-[0.06em] uppercase mb-1">{tr('reconciliation.criticalOpen')}</div>
             <div className="font-display text-2xl text-[var(--error)]">{stats?.blocking ?? '—'}</div>
           </div>
         </Card>
         <Card>
           <div className="card-body p-4">
-            <div className="font-mono text-[10px] text-[var(--text-muted)] tracking-[0.06em] uppercase mb-1">Warnings (advisory, open)</div>
+            <div className="font-mono text-[10px] text-[var(--text-muted)] tracking-[0.06em] uppercase mb-1">{tr('reconciliation.warningsOpen')}</div>
             <div className="font-display text-2xl text-[var(--warning)]">{stats?.advisory ?? '—'}</div>
           </div>
         </Card>
         <Card>
           <div className="card-body p-4">
-            <div className="font-mono text-[10px] text-[var(--text-muted)] tracking-[0.06em] uppercase mb-1">Unverified / not evaluated</div>
+            <div className="font-mono text-[10px] text-[var(--text-muted)] tracking-[0.06em] uppercase mb-1">{tr('reconciliation.unverified')}</div>
             <div className="font-display text-2xl text-[var(--text-muted)]">{stats?.notEvaluated ?? '—'}</div>
           </div>
         </Card>
@@ -403,30 +407,30 @@ export function ReconciliationDashboard({
         <div className="card-body p-4">
           <div className="flex flex-wrap items-center gap-4 mb-4">
             <Button onClick={runScan} className="btn-primary">
-              Re-run validation
+              {tr('reconciliation.rerun')}
             </Button>
             <Button variant="outline" size="sm" onClick={() => setTolerance({})}>
-              Reset tolerances
+              {tr('reconciliation.resetTolerances')}
             </Button>
             <Badge variant="secondary" className="font-mono text-[10px]">
-              Tolerances: {JSON.stringify(tolerance ?? DEFAULT_RECONCILIATION_TOLERANCE)}
+              {tr('reconciliation.tolerances', { values: JSON.stringify(tolerance ?? DEFAULT_RECONCILIATION_TOLERANCE) })}
             </Badge>
           </div>
           <div className="grid md:grid-cols-3 gap-4 text-xs">
             <div>
-              <div className="font-mono text-[var(--text-muted)] mb-1">Near-dup area ratio</div>
+              <div className="font-mono text-[var(--text-muted)] mb-1">{tr('reconciliation.nearDupAreaRatio')}</div>
               <div className="font-mono text-[var(--text-primary)]">
                 {(tolerance.nearDuplicateAreaRatio ?? DEFAULT_RECONCILIATION_TOLERANCE.nearDuplicateAreaRatio).toFixed(3)}
               </div>
             </div>
             <div>
-              <div className="font-mono text-[var(--text-muted)] mb-1">Near-dup boundary dist (m)</div>
+              <div className="font-mono text-[var(--text-muted)] mb-1">{tr('reconciliation.nearDupBoundaryDist')}</div>
               <div className="font-mono text-[var(--text-primary)]">
                 {(tolerance.nearDuplicateBoundaryDistanceM ?? DEFAULT_RECONCILIATION_TOLERANCE.nearDuplicateBoundaryDistanceM).toFixed(3)}
               </div>
             </div>
             <div>
-              <div className="font-mono text-[var(--text-muted)] mb-1">Sliver gap max width (m)</div>
+              <div className="font-mono text-[var(--text-muted)] mb-1">{tr('reconciliation.sliverGapMaxWidth')}</div>
               <div className="font-mono text-[var(--text-primary)]">
                 {(tolerance.sliverGapMaxWidthM ?? DEFAULT_RECONCILIATION_TOLERANCE.sliverGapMaxWidthM).toFixed(3)}
               </div>
@@ -439,8 +443,8 @@ export function ReconciliationDashboard({
       <Card>
         <div className="card-header flex items-center justify-between">
           <div className="flex flex-col">
-            <span className="font-mono text-[10px] text-[var(--text-muted)] tracking-[0.06em] uppercase">Validation issues</span>
-            <span className="font-semibold text-[var(--text-primary)]">{issues.length} of {scanResult?.issues.length ?? 0} displayed</span>
+            <span className="font-mono text-[10px] text-[var(--text-muted)] tracking-[0.06em] uppercase">{tr('reconciliation.validationIssues')}</span>
+            <span className="font-semibold text-[var(--text-primary)]">{tr('reconciliation.displayedCount', { shown: issues.length, total: scanResult?.issues.length ?? 0 })}</span>
           </div>
           <div className="flex flex-wrap gap-2">
             <Select
@@ -448,12 +452,12 @@ export function ReconciliationDashboard({
               onValueChange={v => setFilterSeverity(v as 'all' | 'blocking' | 'advisory')}
             >
               <SelectTrigger className="w-48 text-xs">
-                <SelectValue placeholder="Severity" />
+                <SelectValue placeholder={tr('reconciliation.severityPlaceholder')} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All severities</SelectItem>
-                <SelectItem value="blocking">Blocking (critical)</SelectItem>
-                <SelectItem value="advisory">Advisory</SelectItem>
+                <SelectItem value="all">{tr('reconciliation.allSeverities')}</SelectItem>
+                <SelectItem value="blocking">{tr('reconciliation.blockingCritical')}</SelectItem>
+                <SelectItem value="advisory">{tr('reconciliation.advisory')}</SelectItem>
               </SelectContent>
             </Select>
             <Select
@@ -461,14 +465,14 @@ export function ReconciliationDashboard({
               onValueChange={v => setFilterStatus(v as 'all' | 'open' | 'reviewed' | 'waived' | 'not_evaluated')}
             >
               <SelectTrigger className="w-48 text-xs">
-                <SelectValue placeholder="Resolution status" />
+                <SelectValue placeholder={tr('reconciliation.resolutionStatus')} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All</SelectItem>
-                <SelectItem value="open">Open</SelectItem>
-                <SelectItem value="reviewed">Reviewed</SelectItem>
-                <SelectItem value="waived">Waived</SelectItem>
-                <SelectItem value="not_evaluated">Not evaluated</SelectItem>
+                <SelectItem value="all">{tr('reconciliation.all')}</SelectItem>
+                <SelectItem value="open">{tr('reconciliation.open')}</SelectItem>
+                <SelectItem value="reviewed">{tr('reconciliation.reviewed')}</SelectItem>
+                <SelectItem value="waived">{tr('reconciliation.waived')}</SelectItem>
+                <SelectItem value="not_evaluated">{tr('reconciliation.notEvaluated')}</SelectItem>
               </SelectContent>
             </Select>
             <Select
@@ -476,13 +480,13 @@ export function ReconciliationDashboard({
               onValueChange={v => setFilterRule(v)}
             >
               <SelectTrigger className="w-64 text-xs">
-                <SelectValue placeholder="Rule category" />
+                <SelectValue placeholder={tr('reconciliation.ruleCategoryPlaceholder')} />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All categories</SelectItem>
+                <SelectItem value="all">{tr('reconciliation.allCategories')}</SelectItem>
                 {ruleOptions.map(rule => (
                   <SelectItem key={rule} value={rule}>
-                    {ruleCategory(rule)}
+                    {ruleCategory(rule, tr)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -493,13 +497,13 @@ export function ReconciliationDashboard({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-20">Issue ID</TableHead>
-                <TableHead className="w-24">Category</TableHead>
-                <TableHead className="w-16">Severity</TableHead>
-                <TableHead className="w-16">Status</TableHead>
-                <TableHead>Affected features</TableHead>
-                <TableHead className="w-48">Message</TableHead>
-                <TableHead className="w-20">Resolution</TableHead>
+                <TableHead className="w-20">{tr('reconciliation.headIssueId')}</TableHead>
+                <TableHead className="w-24">{tr('reconciliation.headCategory')}</TableHead>
+                <TableHead className="w-16">{tr('reconciliation.headSeverity')}</TableHead>
+                <TableHead className="w-16">{tr('reconciliation.headStatus')}</TableHead>
+                <TableHead>{tr('reconciliation.headAffected')}</TableHead>
+                <TableHead className="w-48">{tr('reconciliation.headMessage')}</TableHead>
+                <TableHead className="w-20">{tr('reconciliation.headResolution')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -513,13 +517,13 @@ export function ReconciliationDashboard({
                     {issue.issueId}
                   </TableCell>
                   <TableCell className="font-mono text-xs text-[var(--text-primary)] truncate max-w-[140px]">
-                    {ruleCategory(issue.ruleCode)}
+                    {ruleCategory(issue.ruleCode, tr)}
                   </TableCell>
                   <TableCell className="font-mono text-xs">
-                    {severityBadge(issue.severity)}
+                    {severityBadge(issue.severity, tr)}
                   </TableCell>
                   <TableCell className="font-mono text-xs">
-                    {statusBadge(issue.status)}
+                    {statusBadge(issue.status, tr)}
                   </TableCell>
                   <TableCell className="font-mono text-xs truncate max-w-[160px]">
                     {issue.sourceIds.join(', ')}
@@ -530,12 +534,12 @@ export function ReconciliationDashboard({
                   <TableCell className="font-mono text-xs">
                     {issue.status === 'open' ? (
                       <Button size="sm" onClick={(e) => { e.stopPropagation(); openReview(issue, 'review') }} variant="outline">
-                        Review
+                        {tr('reconciliation.review')}
                       </Button>
                     ) : (
                       issue.status === 'waived' ? (
                         <Button size="sm" onClick={(e) => { e.stopPropagation(); openReview(issue, 'reopen') }} variant="outline">
-                          Reopen
+                          {tr('reconciliation.reopen')}
                         </Button>
                       ) : (
                         <span className="text-[var(--text-muted)]">—</span>
@@ -547,7 +551,7 @@ export function ReconciliationDashboard({
               {issues.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={7} className="text-center py-8 text-[var(--text-muted)]">
-                    No issues match the current filters.
+                    {tr('reconciliation.noFilterMatch')}
                   </TableCell>
                 </TableRow>
               )}
@@ -572,36 +576,40 @@ export function ReconciliationDashboard({
       {/* ───── QA/QC report summary ───── */}
       <Card className="mt-6">
         <div className="card-body p-4">
-          <div className="font-mono text-[10px] text-[var(--text-muted)] tracking-[0.06em] uppercase mb-3">QA/QC report summary</div>
+          <div className="font-mono text-[10px] text-[var(--text-muted)] tracking-[0.06em] uppercase mb-3">{tr('reconciliation.reportSummary')}</div>
           <div className="grid md:grid-cols-3 gap-4">
             <div className="p-3 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-              <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase mb-1">Validation coverage</div>
+              <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase mb-1">{tr('reconciliation.validationCoverage')}</div>
               <div className="font-display text-xl text-[var(--text-primary)]">{stats?.coverage ?? '—'}%</div>
               <div className="text-xs text-[var(--text-muted)] mt-1">
-                {stats?.reviewed ?? 0} reviewed + {stats?.waived ?? 0} waived of {stats?.total ?? 0} total
+                {tr('reconciliation.coverageDetail', {
+                  reviewed: stats?.reviewed ?? 0,
+                  waived: stats?.waived ?? 0,
+                  total: stats?.total ?? 0,
+                })}
               </div>
             </div>
             <div className="p-3 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-              <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase mb-1">Open blocking issues</div>
+              <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase mb-1">{tr('reconciliation.openBlocking')}</div>
               <div className={`font-display text-xl ${stats?.blocking ?? 0 > 0 ? 'text-[var(--error)]' : 'text-[var(--success)]'}`}>
                 {stats?.blocking ?? '—'}
               </div>
               <div className="text-xs text-[var(--text-muted)] mt-1">
-                {stats?.blocking ?? 0 > 0 ? 'Draft deliverables blocked — correct source and re-scan' : 'No open blocking issues'}
+                {stats?.blocking ?? 0 > 0 ? tr('reconciliation.blockingBlocked') : tr('reconciliation.noOpenBlocking')}
               </div>
             </div>
             <div className="p-3 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-              <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase mb-1">Last validation</div>
-              <div className="font-mono text-sm text-[var(--text-primary)]">Just now</div>
-              <div className="text-xs text-[var(--text-muted)] mt-1">Scan re-run on input change</div>
+              <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase mb-1">{tr('reconciliation.lastValidation')}</div>
+              <div className="font-mono text-sm text-[var(--text-primary)]">{tr('reconciliation.justNow')}</div>
+              <div className="text-xs text-[var(--text-muted)] mt-1">{tr('reconciliation.rerunOnChange')}</div>
             </div>
           </div>
           <div className="mt-4 flex gap-2">
             <Button variant="outline" size="sm">
-              Export QA/QC report (JSON)
+              {tr('reconciliation.exportReport')}
             </Button>
             <Button variant="outline" size="sm">
-              Export issue register (CSV)
+              {tr('reconciliation.exportRegister')}
             </Button>
           </div>
         </div>
@@ -637,6 +645,7 @@ function IssueDetailPanel({
   onSubmit,
   onClose,
 }: IssueDetailPanelProps) {
+  const tr = useTr()
   if (!issue) return null
 
   const isOpen = openReviewDialog || !!issue
@@ -647,44 +656,44 @@ function IssueDetailPanel({
     }}>
       <DialogContent className="max-w-2xl p-6">
         <DialogHeader>
-          <DialogTitle>Issue detail: {ruleCategory(issue.ruleCode)}</DialogTitle>
+          <DialogTitle>{tr('reconciliation.issueDetail', { category: ruleCategory(issue.ruleCode, tr) })}</DialogTitle>
           <DialogDescription>{issue.message}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4 mb-6">
           <div className="grid md:grid-cols-2 gap-4">
             <div className="p-3 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-              <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-1">Rule</div>
+              <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-1">{tr('reconciliation.rule')}</div>
               <div className="text-sm font-mono text-[var(--text-primary)]">{issue.ruleCode}</div>
             </div>
             <div className="p-3 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-              <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-1">Version</div>
+              <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-1">{tr('reconciliation.version')}</div>
               <div className="text-sm font-mono text-[var(--text-primary)]">{issue.ruleVersion}</div>
             </div>
             <div className="p-3 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-              <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-1">Severity</div>
+              <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-1">{tr('reconciliation.headSeverity')}</div>
               <div className={`text-sm font-mono font-bold ${severityColor(issue.severity)}`}>
                 {issue.severity}
               </div>
             </div>
             <div className="p-3 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-              <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-1">Status</div>
+              <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-1">{tr('reconciliation.status')}</div>
               <div className="text-sm font-mono text-[var(--text-primary)]">{issue.status}</div>
             </div>
             <div className="p-3 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-              <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-1">Affected features</div>
+              <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-1">{tr('reconciliation.affectedFeatures')}</div>
               <div className="text-sm font-mono text-[var(--text-primary)] truncate max-w-[200px]">
                 {issue.sourceIds.join(', ')}
               </div>
             </div>
             <div className="p-3 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-              <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-1">Observed result</div>
-              <div className="text-sm font-mono text-[var(--text-primary)]">Defect detected — see metrics below</div>
+              <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-1">{tr('reconciliation.observedResult')}</div>
+              <div className="text-sm font-mono text-[var(--text-primary)]">{tr('reconciliation.defectDetected')}</div>
             </div>
           </div>
 
           {issue.metrics && (
             <div className="p-3 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-              <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-2">Measured values</div>
+              <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-2">{tr('reconciliation.measuredValues')}</div>
               <div className="grid sm:grid-cols-2 gap-2 text-xs font-mono text-[var(--text-primary)]">
                 {Object.entries(issue.metrics).map(([key, value]) => {
                   const num = typeof value === 'number' ? value : Number(value)
@@ -700,7 +709,7 @@ function IssueDetailPanel({
           )}
 
           <div className="mb-6">
-            <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-2">Suggested resolution</div>
+            <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-2">{tr('reconciliation.suggestedResolution')}</div>
             <div className="p-3 rounded bg-[color-mix(in_srgb,var(--info)_10%,transparent)] border border-[color-mix(in_srgb,var(--info)_30%,transparent)] text-sm text-[var(--text-primary)]">
               {issue.nextAction}
             </div>
@@ -708,27 +717,26 @@ function IssueDetailPanel({
 
           {openReviewDialog && (
             <div className="p-3 rounded bg-[var(--bg-secondary)] border border-[var(--border-color)]">
-              <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-2">Reviewer decision</div>
+              <div className="font-mono text-[9px] text-[var(--text-muted)] uppercase tracking-wider mb-2">{tr('reconciliation.reviewerDecision')}</div>
               <Select value={reviewAction} onValueChange={setReviewAction}>
                 <SelectTrigger className="text-xs">
                   <SelectValue placeholder={reviewAction} />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="review">Mark as reviewed (advisory only)</SelectItem>
-                  <SelectItem value="waive">Waive (advisory only; blocking not allowed)</SelectItem>
-                  <SelectItem value="reopen">Reopen (clear decision)</SelectItem>
+                  <SelectItem value="review">{tr('reconciliation.markReviewed')}</SelectItem>
+                  <SelectItem value="waive">{tr('reconciliation.waiveOption')}</SelectItem>
+                  <SelectItem value="reopen">{tr('reconciliation.reopenOption')}</SelectItem>
                 </SelectContent>
               </Select>
               <Input
                 value={reviewReason}
                 onChange={(e) => setReviewReason(e.target.value)}
-                placeholder="Reason for decision…"
+                placeholder={tr('reconciliation.reasonPlaceholder')}
                 className="mb-3"
                 disabled={reviewAction === 'reopen'}
               />
               <div className="text-xs text-[var(--text-muted)]">
-                Blocking (critical) issues cannot be waived without an explicit override —
-                correct the source geometry and re-run the scan instead.
+                {tr('reconciliation.blockingWaiverNote')}
               </div>
             </div>
           )}
@@ -737,20 +745,20 @@ function IssueDetailPanel({
           {openReviewDialog ? (
             <>
               <Button variant="outline" onClick={() => { setOpenReviewDialog(false); onClose() }}>
-                Cancel
+                {tr('common.cancel')}
               </Button>
               <Button onClick={onSubmit} disabled={!reviewReason.trim() && reviewAction !== 'reopen'}>
-                Apply decision
+                {tr('reconciliation.applyDecision')}
               </Button>
             </>
           ) : (
             <>
               <Button variant="outline" onClick={() => setOpenReviewDialog(true)}>
-                Review / waive issue
+                {tr('reconciliation.reviewWaiveIssue')}
               </Button>
               {issue.severity === 'blocking' && (
                 <Button variant="destructive" onClick={() => setOpenReviewDialog(true)}>
-                  Waive blocking issue (requires override)
+                  {tr('reconciliation.waiveBlockingIssue')}
                 </Button>
               )}
             </>
