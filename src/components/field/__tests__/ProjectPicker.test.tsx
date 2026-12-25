@@ -137,3 +137,14 @@ describe('ProjectPicker offline road plans', () => {
     expect(onPick).not.toHaveBeenCalled()
   })
 })
+
+it('keeps a single project selectable after Change project', async () => {
+  setOnline(true)
+  jest.mocked(apiGet).mockResolvedValueOnce({projects:[{id:projectId,name:'Kijani',survey_type:'engineering'}]})
+  const pick=jest.fn()
+  render(<ProjectPicker requireSelection onPick={pick} title="Select" subtitle="Field" />)
+  const project=await screen.findByText('Kijani')
+  expect(pick).not.toHaveBeenCalled()
+  fireEvent.click(project)
+  expect(pick).toHaveBeenCalledWith(projectId,'engineering','Kijani')
+})

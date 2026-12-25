@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { Search, BookOpen, FileDown, ChevronDown, ChevronRight, Scale, Landmark, FileText } from 'lucide-react'
+import { useTr } from '@/lib/i18n/client'
 
 const surveyTypes = ['cadastral', 'engineering', 'topographic', 'leveling', 'control', 'drone', 'gnss'] as const
 
@@ -179,6 +180,7 @@ const ACT_FILTERS = ['All', 'Land Act', 'Survey Act', 'Survey Regulations', 'Reg
 type ActFilter = typeof ACT_FILTERS[number]
 
 export default function StatutoryWorkbookBuilder({ projectId }: { projectId?: string } = {}) {
+  const tr = useTr()
   const [form, setForm] = useState({
     projectName: '',
     lrNumber: '',
@@ -293,7 +295,7 @@ export default function StatutoryWorkbookBuilder({ projectId }: { projectId?: st
           <section className="space-y-4">
             <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--text-muted)]">Workbook Header</h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <Field label="Project Name" value={form.projectName} onChange={v => set('projectName', v)} />
+              <Field label={tr('ui.projectName')} value={form.projectName} onChange={v => set('projectName', v)} />
               <Field label="LR Number" value={form.lrNumber} onChange={v => set('lrNumber', v)} />
               <Field label="Parcel Number" value={form.parcelNumber} onChange={v => set('parcelNumber', v)} />
               <Field label="County" value={form.county} onChange={v => set('county', v)} />

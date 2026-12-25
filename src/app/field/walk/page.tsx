@@ -12,6 +12,7 @@ import {
   generateProjectId,
 } from '@/lib/field/storage';
 import PushToTraverse from '@/components/field/PushToTraverse';
+import { useTr } from '@/lib/i18n/client'
 
 const MapViewer = dynamic(() => import('@/components/field/MapViewer'), { ssr: false });
 
@@ -19,6 +20,7 @@ const MIN_DISTANCE_M = 3.0; // ignore GPS jitter below 3m
 const LOCAL_PROJECT_KEY = 'metardu-walk-project';
 
 export default function WalkPage() {
+  const tr = useTr()
   const [walking, setWalking] = useState(false);
   const [points, setPoints] = useState<FieldWalkPoint[]>([]);
   const [parcel, setParcel] = useState<FieldParcel | null>(null);
@@ -154,7 +156,7 @@ export default function WalkPage() {
       {/* Toolbar */}
       <div className="flex items-center gap-3 px-4 py-2 bg-gray-800 border-b border-gray-700 z-10">
         <Link href="/field"><ArrowLeft className="w-5 h-5 text-gray-400 hover:text-white" /></Link>
-        <span className="font-semibold text-sm flex-1">Walk Perimeter</span>
+        <span className="font-semibold text-sm flex-1">{tr('ui.walkPerimeter')}</span>
         <span className="text-xs text-gray-400">{points.length} pts</span>
       </div>
 

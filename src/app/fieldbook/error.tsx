@@ -3,6 +3,7 @@
 import { useEffect } from "react"
 import Link from "next/link"
 import { logger } from '@/lib/logger'
+import { useTr } from '@/lib/i18n/client'
 
 export default function Error({
   error,
@@ -11,6 +12,7 @@ export default function Error({
   error: Error & { digest?: string }
   reset: () => void
 }) {
+  const tr = useTr()
   useEffect(() => {
     logger.error(error instanceof Error ? error.message : String(error))
   }, [error])
@@ -23,7 +25,7 @@ export default function Error({
             <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/>
           </svg>
         </div>
-        <h2 className="text-xl font-semibold text-[var(--text-primary)] mb-2">Something went wrong</h2>
+        <h2 className="text-xl font-semibold text-[var(--text-primary)] mb-2">{tr('ui.somethingWentWrong')}</h2>
         <p className="text-[var(--text-secondary)] text-sm mb-6">
           {error.message || "An unexpected error occurred. Please try again."}
         </p>

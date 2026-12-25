@@ -1,5 +1,6 @@
 'use client'
 
+import { loadingText } from '@/lib/i18n/loadingText'
 import { useState, useEffect, useCallback } from 'react'
 import type { AsciiRecipeConfig } from '@/components/ascii/types'
 import { LoadingState } from './LoadingState'
@@ -108,7 +109,7 @@ export function useLoading() {
   const start = useCallback((msg?: string) => {
     setIsLoading(true)
     setProgress(null)
-    setMessage(msg || 'Loading...')
+    setMessage(msg || loadingText())
   }, [])
 
   const update = useCallback((progress: number, msg?: string) => {

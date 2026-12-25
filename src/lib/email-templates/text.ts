@@ -44,7 +44,7 @@ export interface TrialEndingTextArgs {
 export function trialEndingText({ name, trialEndsAt, planPriceNote }: TrialEndingTextArgs): string {
   return `Hi${name ? ` ${name}` : ''} — your METARDU Pro trial ends on ${formatDate(trialEndsAt)}.
 
-After the trial you'll move to the Free plan (1 project, 50 survey points, basic PDF reports).
+After the trial you'll move to the Free plan (3 projects, 50 survey points, basic PDF reports).
 
 Keep your Pro features (${planPriceNote}):
   ${process.env.NEXT_PUBLIC_APP_URL || 'https://metardu.space'}/pricing

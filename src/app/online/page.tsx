@@ -7,9 +7,11 @@ import OnlineCoordinateTransform from '@/components/online/OnlineCoordinateTrans
 import { calculateEDMCorrection } from '@/lib/online/weather'
 import ReviewedBenchmarkSearch from '@/components/beacons/ReviewedBenchmarkSearch'
 import GNSSProcessor from '@/components/online/GNSSProcessor'
+import { useTr } from '@/lib/i18n/client'
 const ImageryViewer = dynamic(() => import('@/components/online/ImageryViewer'), { ssr: false })
 
 export default function OnlineServicesPage() {
+  const tr = useTr()
   const [activeTab, setActiveTab] = useState<'gnss' | 'transform' | 'edm' | 'benchmarks' | 'imagery'>('gnss')
   const [weatherResult, setWeatherResult] = useState<ReturnType<typeof calculateEDMCorrection> | null>(null)
   const [onlineStatus, setOnlineStatus] = useState<'online' | 'offline'>('online')
@@ -168,14 +170,14 @@ export default function OnlineServicesPage() {
                   />
                 </div>
                 <div>
-                  <label htmlFor="weather-elevation" className="block text-sm font-medium text-[var(--text-muted)] mb-1">Elevation (m) - Optional</label>
+                  <label htmlFor="weather-elevation" className="block text-sm font-medium text-[var(--text-muted)] mb-1">{tr('ui.elevationM')} - Optional</label>
                   <input
                     id="weather-elevation"
                     type="number"
                     step="any"
                     value={weatherInput.elevation}
                     onChange={e => setWeatherInput({ ...weatherInput, elevation: e.target.value })}
-                    aria-label="Elevation (m)" placeholder="e.g., 1500"
+                    aria-label={tr('ui.elevationM')} placeholder="e.g., 1500"
                     className="w-full p-2 border rounded-lg"
                   />
                 </div>

@@ -19,7 +19,7 @@
 
 'use client'
 
-import React, { useState, useCallback, useMemo } from 'react'
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useInstrumentConnection, type StreamedPoint } from '@/hooks/useInstrumentConnection'
 import { INSTRUMENT_PRESETS, BRAND_INFO, type InstrumentBrand } from '@/lib/serial'
 import {
@@ -68,6 +68,10 @@ interface InstrumentConnectionPanelProps {
   className?: string
 }
 
+function connectingToInstrument(status: string): boolean {
+  return ['connecting', 'connected', 'streaming', 'reconnecting'].includes(status)
+}
+
 function hasProjectedCoordinates<T extends { easting?: number; northing?: number }>(
   point: T,
 ): point is T & { easting: number; northing: number } {
@@ -85,8 +89,8 @@ export function InstrumentConnectionPanel({
     connect,
     connectWithPreset,
     disconnect,
-    status,
-    isStreaming,
+    status: serialStatus,
+    isStreaming: isSerialStreaming,
     isSupported: isSerialSupported,
     instrumentInfo,
     points,
@@ -112,7 +116,26 @@ export function InstrumentConnectionPanel({
   const [bleSelectedDevice, setBleSelectedDevice] = useState<string | null>(null)
   const [bleService, setBleService] = useState<CapacitorBLEGNSS | WebBluetoothGNSS | null>(null)
 
+  const bleServiceRef = useRef<CapacitorBLEGNSS | WebBluetoothGNSS | null>(null)
+  const unsubscribeBle = useRef<(() => void) | null>(null)
+  const status = transportMode === 'ble' ? instrumentStore.status : serialStatus
+  const isStreaming = transportMode === 'ble' ? status === 'streaming' : isSerialStreaming
   const isSupported = transportMode === 'ble' ? true : isSerialSupported
+  const transportLocked = connectingToInstrument(status) || bleConnecting
+
+  useEffect(() => {
+    if (!bleService) return
+    return () => {
+      if (bleServiceRef.current === bleService) bleServiceRef.current = null
+      unsubscribeBle.current?.()
+      unsubscribeBle.current = null
+      const receiver = useInstrumentStore.getState()
+      if (receiver.transport === 'capacitor-ble' || receiver.transport === 'web-bluetooth') {
+        receiver.setDisconnected()
+      }
+      void bleService.disconnect().catch(() => undefined)
+    }
+  }, [bleService])
 
   const [showConfig, setShowConfig] = useState(false)
   const [selectedPreset, setSelectedPreset] = useState('generic-gnss')
@@ -264,6 +287,7 @@ export function InstrumentConnectionPanel({
       } else {
         service = new WebBluetoothGNSS()
       }
+      bleServiceRef.current = service
       setBleService(service)
 
       if (isNative && service instanceof CapacitorBLEGNSS) {
@@ -290,23 +314,28 @@ export function InstrumentConnectionPanel({
     setBleError(null)
     try {
       // Set up position + connection callbacks before connecting
-      bleService.onPosition((pos: NMEAPosition) => {
+      unsubscribeBle.current?.()
+      const stopPositions = bleService.onPosition((pos: NMEAPosition) => {
+        if (bleServiceRef.current !== bleService) return
+        const receiver = useInstrumentStore.getState()
+        if (receiver.device?.id !== bleSelectedDevice) return
         if (pos.quality <= 0 || !Number.isFinite(pos.latitude) || !Number.isFinite(pos.longitude)) return
-        instrumentStore.addPoint({
+        receiver.addPoint({
           id: `ble-${Date.now()}`,
-          pointName: `PT${instrumentStore.points.length + 1}`,
+          pointName: `PT${receiver.points.length + 1}`,
           latitude: pos.latitude,
           longitude: pos.longitude,
           elevation: pos.altitude,
           timestamp: pos.timestamp,
-          source: pos.quality >= 4 ? 'nmea' : 'nmea',
+          source: 'nmea',
           quality: pos.quality,
           satellites: pos.satellites,
           hdop: pos.hdop,
         })
       })
 
-      bleService.onConnectionChange((connected, err) => {
+      const stopStatus = bleService.onConnectionChange((connected, err) => {
+        if (bleServiceRef.current !== bleService) return
         if (connected) {
           const transport: ConnectionTransport = isNative ? 'capacitor-ble' : 'web-bluetooth'
           const device: InstrumentDevice = {
@@ -315,6 +344,7 @@ export function InstrumentConnectionPanel({
             kind: 'gnss-receiver',
             transport,
           }
+          instrumentStore.clearPoints()
           instrumentStore.setConnected(device, transport)
           instrumentStore.setInstrumentInfo({
             manufacturer: device.name.split(' ')[0],
@@ -326,7 +356,12 @@ export function InstrumentConnectionPanel({
         }
       })
 
+      unsubscribeBle.current = () => {
+        stopPositions()
+        stopStatus()
+      }
       await bleService.connect(bleSelectedDevice)
+      if (bleServiceRef.current !== bleService) await bleService.disconnect()
     } catch (err) {
       setBleError((err as Error).message)
     } finally {
@@ -383,6 +418,7 @@ export function InstrumentConnectionPanel({
           {/* Transport toggle */}
           <div className="flex bg-black/20 rounded-md p-0.5">
             <button
+              disabled={transportLocked}
               onClick={() => setTransportMode('serial')}
               className={`flex items-center gap-1 px-2 py-1 rounded text-[10px] transition-colors ${
                 transportMode === 'serial'
@@ -395,6 +431,7 @@ export function InstrumentConnectionPanel({
               Serial
             </button>
             <button
+              disabled={transportLocked}
               onClick={() => setTransportMode('ble')}
               className={`flex items-center gap-1 px-2 py-1 rounded text-[10px] transition-colors ${
                 transportMode === 'ble'

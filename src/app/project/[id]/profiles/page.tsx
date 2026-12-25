@@ -1,4 +1,5 @@
 'use client';
+import { loadingText } from '@/lib/i18n/loadingText'
 import { useParams } from 'next/navigation'
 
 import { useState, useEffect, useCallback } from 'react';
@@ -8,6 +9,7 @@ import { computeChainageTable } from '@/lib/engine/chainage'
 import { generateLongitudinalProfileSvg } from '@/lib/reports/profileSvg'
 import { logger } from '@/lib/logger'
 import type { SurveyPoint } from '@/types/surveyPoint'
+import { useTr } from '@/lib/i18n/client'
 
 interface Project {
   id: string;
@@ -211,7 +213,7 @@ export default function ProfilesPage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-[var(--bg-primary)] flex items-center justify-center">
-        <div className="text-[var(--accent)]">Loading...</div>
+        <div className="text-[var(--accent)]">{loadingText()}</div>
       </div>
     );
   }
@@ -539,6 +541,7 @@ export default function ProfilesPage() {
 }
 
 function ProfileChart({ points }: { points: ChainagePoint[] }) {
+  const tr = useTr()
   const width = 800;
   const height = 300;
   const padding = 60;
@@ -602,7 +605,7 @@ function ProfileChart({ points }: { points: ChainagePoint[] }) {
         Chainage (m)
       </text>
       <text x={15} y={height / 2} fill="gray" fontSize={10} textAnchor="middle" transform={`rotate(-90, 15, ${height / 2})`}>
-        Elevation (m)
+{tr('ui.elevationM')}
       </text>
       
       <text x={width - padding} y={padding} fill="#D17B47" fontSize={10} fontWeight="bold">
@@ -613,6 +616,7 @@ function ProfileChart({ points }: { points: ChainagePoint[] }) {
 }
 
 function CrossSectionTable({ crossSections }: { crossSections: CrossSection[]; chainagePoints: ChainagePoint[] }) {
+  const tr = useTr()
   const groupedSections: { [key: number]: CrossSection[] } = {};
   
   crossSections.forEach((cs) => {
@@ -652,7 +656,7 @@ function CrossSectionTable({ crossSections }: { crossSections: CrossSection[]; c
                 <tr className="border-b border-[var(--border-color)]">
                   <th className="text-left py-1 text-[var(--text-secondary)]">Position</th>
                   <th className="text-right py-1 text-[var(--text-secondary)]">Offset (m)</th>
-                  <th className="text-right py-1 text-[var(--text-secondary)]">Elevation (m)</th>
+                  <th className="text-right py-1 text-[var(--text-secondary)]">{tr('ui.elevationM')}</th>
                 </tr>
               </thead>
               <tbody>

@@ -10,6 +10,7 @@ import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } f
 import { Loader2 } from 'lucide-react'
 import { logger } from '@/lib/logger'
 import WorkflowFunnelCard from '@/components/analytics/WorkflowFunnelCard'
+import { useTr } from '@/lib/i18n/client'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -80,6 +81,7 @@ const typeChartConfig: ChartConfig = {
 // ---------------------------------------------------------------------------
 
 export default function AnalyticsPage() {
+  const tr = useTr()
   const { data: session, status } = useSession()
   const [period, setPeriod] = useState('7d')
   const [data, setData] = useState<AnalyticsData>(emptyData)
@@ -229,7 +231,7 @@ export default function AnalyticsPage() {
         <div className="flex flex-wrap justify-between items-center mb-8 gap-4">
           <div>
             <h1 className="text-3xl font-bold text-[var(--text-primary)]">Analytics</h1>
-            <p className="text-[var(--text-muted)]">Track your METARDU usage</p>
+            <p className="text-[var(--text-muted)]">{tr('ui.trackUsage')}</p>
           </div>
           <select
             value={period}

@@ -110,6 +110,7 @@ describe('METARDU synthetic survey computation and export checks', () => {
 
   it('T2 - referenced CAD generates AC1021 DXF with recomputed measurements', () => {
     const samplePlan: CADDocument = {
+      layers: [],
       beacons: [
         { id: 'b1', label: 'B1', x: 200, y: 200, easting: 250100.0, northing: 9800100.0, symbol: 'concrete_beacon' },
         { id: 'b2', label: 'B2', x: 450, y: 200, easting: 250350.0, northing: 9800100.0, symbol: 'concrete_beacon' },

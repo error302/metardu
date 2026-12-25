@@ -26,7 +26,7 @@ import {
   Undo2, Redo2, Trash2, Plus, Minus, Lock, Unlock, X,
   MapPin, PenTool, Image as ImageIcon, Ruler,
   Maximize2, Eye, EyeOff, Check, FolderOpen,
-  Compass, Scaling
+  Compass, Scaling,
 } from 'lucide-react'
 import { cadCanvasToProject, projectToCadCanvas } from '@/lib/cad/projectCadDocument'
 import { parseCadDocument, parseCadGridCoordinate } from '@/lib/cad/cadDocumentValidation'
@@ -40,6 +40,23 @@ import { useCadTopology } from '@/lib/cad/useCadTopology'
 import type { CadTopologyInput } from '@/lib/cad/cadTopologyProtocol'
 import { CadMeasurementsPanel } from './CadMeasurementsPanel'
 import { cadViewport, fitCadGeometry } from '@/lib/cad/cadViewport'
+import { snapToGeometry, type SnapType } from '@/lib/cad/cadSnapping'
+import {
+  CADLayer,
+  buildDefaultLayers,
+  sortLayers,
+  setActiveLayer,
+  toggleLayerVisibility,
+  toggleLayerLocked,
+  moveLayer,
+  addLayer,
+  deleteLayer,
+} from '@/lib/cad/cadLayers'
+import {
+  moveSelection, rotateSelection, mirrorSelection, scaleSelection,
+  splitBoundary, joinBoundaries, trimBoundary, extendBoundary,
+  filletCorner,
+} from '@/lib/cad/cadGeometryEditing'
 import { useCadCamera } from './useCadCamera'
 import { CadCopyControls, CadDraftShape, CadLineStyleControl, CadRasterRotation } from './CadDraftControls'
 import { cadDraftBoundsPoints, copyCadDraftShape, makeCadDraftShape, type CadLineStyle } from '@/lib/cad/cadDraftGeometry'
@@ -65,6 +82,8 @@ export interface CADBeacon {
   northing?: number
   symbol?: string    // 'concrete_beacon' | 'iron_peg' | etc.
   locked?: boolean
+  /** Layer this beacon belongs to (defaults to layer '0'). */
+  layerId?: string
 }
 
 export interface CADBoundary {
@@ -77,6 +96,8 @@ export interface CADBoundary {
   distanceM?: number
   type: 'standard' | 'road' | 'water' | 'fence'
   roadLabel?: string
+  /** Layer this boundary belongs to (defaults to layer '0'). */
+  layerId?: string
 }
 
 export interface CADAnnotation {
@@ -90,6 +111,8 @@ export interface CADAnnotation {
   color?: string
   x2?: number
   y2?: number
+  /** Layer this annotation belongs to (defaults to layer '0'). */
+  layerId?: string
 }
 
 export interface CADNorthArrow {
@@ -146,6 +169,10 @@ export interface CADDocument {
   originNorthing?: number
   /** The explicitly registered project CRS; absent means coordinates are unreferenced. */
   coordinateReferenceSystem?: string
+  /** Drawing layers. Always includes at least the default layer '0'. */
+  layers: CADLayer[]
+  /** Id of the currently active layer that new geometry is drawn on. */
+  activeLayerId?: string
 }
 
 export type Tool =
@@ -203,6 +230,48 @@ function getProjectCoordinates(doc: CADDocument, x: number, y: number) {
 
 function isScaleKnown(doc: CADDocument): doc is CADDocument & { metersPerPixel: number } {
   return Number.isFinite(doc.metersPerPixel) && (doc.metersPerPixel ?? 0) > 0
+}
+
+/** Ensure a document carries a layer set and an active layer. Imported or
+ * older documents may predate the layer system, so we normalise on load
+ * and on creation without mutating geometry references. */
+function ensureCadDocument(doc: CADDocument): CADDocument {
+  if (doc.layers && doc.layers.length > 0 && doc.activeLayerId != null) return doc
+  const layers = buildDefaultLayers()
+  const defaultLayer = layers.find(l => l.name === '0') ?? layers[0]
+  return {
+    ...doc,
+    layers,
+    activeLayerId: defaultLayer?.id,
+  }
+}
+
+/** Resolve the active layer, falling back to layer '0' then the first layer. */
+function resolveActiveLayer(doc: CADDocument): CADLayer | null {
+  if (!doc.activeLayerId) {
+    const d0 = doc.layers.find(l => l.name === '0')
+    return d0 ?? (doc.layers[0] ?? null)
+  }
+  return doc.layers.find(l => l.id === doc.activeLayerId) ?? resolveFallbackLayer(doc)
+}
+
+function resolveFallbackLayer(doc: CADDocument): CADLayer | null {
+  return doc.layers.find(l => l.name === '0') ?? doc.layers[0] ?? null
+}
+
+/** Return geometry (beacons, boundaries, annotations) that belongs to
+ * visible layers only, for snapping and rendering. */
+function visibleGeometry(doc: CADDocument): {
+  beacons: CADDocument['beacons']
+  boundaries: CADDocument['boundaries']
+  annotations: CADDocument['annotations']
+} {
+  const visibleIds = new Set(doc.layers.filter(l => l.visible).map(l => l.id))
+  return {
+    beacons: doc.beacons.filter(b => visibleIds.has(b.layerId ?? 'layer-0')),
+    boundaries: doc.boundaries.filter(b => visibleIds.has(b.layerId ?? 'layer-0')),
+    annotations: doc.annotations.filter(a => visibleIds.has(a.layerId ?? 'layer-0')),
+  }
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
@@ -303,8 +372,10 @@ export default function CADEditor({
   }, [])
 
   // Document state with undo/redo history
-  const [doc, setDoc] = useState<CADDocument>(() => ({ ...initialDocument }))
-  const [history, setHistory] = useState<CADDocument[]>([initialDocument])
+  const [doc, setDoc] = useState<CADDocument>(() =>
+    ensureCadDocument({ ...initialDocument })
+  )
+  const [history, setHistory] = useState<CADDocument[]>([ensureCadDocument({ ...initialDocument })])
   const [historyIdx, setHistoryIdx] = useState(0)
   const lastDraftRef = useRef(doc)
 
@@ -319,9 +390,42 @@ export default function CADEditor({
   const [selected, setSelected] = useState<SelectedItem>(null)
   const [orthoSnap, setOrthoSnap] = useState(false)
   const [snappingEnabled, setSnappingEnabled] = useState(true)
+  const [snapToleranceM] = useState(0.5) // 0.5 m default tolerance
+  // 'coordinate' snapping rounds to whole canvas units, so keep it opt-in
+  // rather than defaulting every freehand placement to an integer coordinate.
+  const defaultSnapTypes: ReadonlySet<SnapType> = new Set([
+    'endpoint', 'midpoint', 'intersection', 'perpendicular', 'nearest',
+    'monument', 'grid', 'tangent', 'extension',
+  ])
+  const [snapTypes] = useState<ReadonlySet<SnapType>>(defaultSnapTypes)
+  const [newLayerName, setNewLayerName] = useState('')
   const [propertiesOpen, setPropertiesOpen] = useState(false)
   const [toolsCollapsed,setToolsCollapsed]=useState(false)
   const propertiesId = React.useId()
+
+  // Geometry editing operation inputs (all empty string = not active)
+  const [editMoveDx, setEditMoveDx] = useState('')
+  const [editMoveDy, setEditMoveDy] = useState('')
+  const [editRotateAngle, setEditRotateAngle] = useState('')
+  const [editRotateCx, setEditRotateCx] = useState('')
+  const [editRotateCy, setEditRotateCy] = useState('')
+  const [editMirrorAx, setEditMirrorAx] = useState('')
+  const [editMirrorAy, setEditMirrorAy] = useState('')
+  const [editMirrorBx, setEditMirrorBx] = useState('')
+  const [editMirrorBy, setEditMirrorBy] = useState('')
+  const [editScaleCx, setEditScaleCx] = useState('')
+  const [editScaleCy, setEditScaleCy] = useState('')
+  const [editScaleSx, setEditScaleSx] = useState('')
+  const [editScaleSy, setEditScaleSy] = useState('')
+  const [editTrimX, setEditTrimX] = useState('')
+  const [editTrimY, setEditTrimY] = useState('')
+  const [editTrimKeepFrom, setEditTrimKeepFrom] = useState(true)
+  const [editSplitX, setEditSplitX] = useState('')
+  const [editSplitY, setEditSplitY] = useState('')
+  const [editExtendTarget, setEditExtendTarget] = useState('')
+  const [editExtendFrom, setEditExtendFrom] = useState(true)
+  const [editFilletRadius, setEditFilletRadius] = useState('')
+  const [editFilletTarget, setEditFilletTarget] = useState('')
   // A phone in landscape has very little vertical room: start with the
   // drawing controls collapsed so the canvas and command bar stay usable.
   // The full toolbar remains one tap away through "Show drawing tools".
@@ -464,25 +568,46 @@ export default function CADEditor({
   }, [history, historyIdx])
 
   // ─── Snapping detection ──────────────────────────────────────────────────
-  const getSnapCoords = useCallback((svgX: number, svgY: number): { x: number; y: number; beacon: CADBeacon | null } => {
-    if (!snappingEnabled || doc.beacons.length === 0) return { x: svgX, y: svgY, beacon: null }
-    const SNAP_RADIUS = 16 / camera.scale
-    let nearest: CADBeacon | null = null
-    let minDist = SNAP_RADIUS
-
-    for (const b of doc.beacons) {
-      const d = Math.hypot(b.x - svgX, b.y - svgY)
-      if (d < minDist) {
-        minDist = d
-        nearest = b
-      }
+  const getSnapCoords = useCallback((svgX: number, svgY: number): {
+    x: number
+    y: number
+    beacon: CADBeacon | null
+    type: SnapType | null
+    distancePx: number
+  } => {
+    if (!snappingEnabled) {
+      return { x: svgX, y: svgY, beacon: null, type: null, distancePx: Infinity }
     }
 
-    if (nearest) {
-      return { x: nearest.x, y: nearest.y, beacon: nearest }
+    // Tolerance: prefer metre-based tolerance when calibrated so snap
+    // behaviour is consistent in real-world survey units at any zoom.
+    // Fall back to a pixel tolerance (16 px at unit scale) when uncalibrated.
+    const fallbackTolPx = 16 / Math.max(camera.scale ?? 1, 0.01)
+
+    const visible = visibleGeometry(doc)
+    const res = snapToGeometry({
+      types: snapTypes,
+      toleranceM: snapToleranceM > 0 ? snapToleranceM : null,
+      tolerancePx: fallbackTolPx,
+      metersPerPixel: doc.metersPerPixel ?? null,
+      gridSizeM: null,
+      gridSizePx: 50,
+      beacons: visible.beacons,
+      boundaries: visible.boundaries,
+      annotations: visible.annotations,
+      cursorX: svgX,
+      cursorY: svgY,
+    })
+
+    const beacon = res.targetId ? visible.beacons.find(b => b.id === res.targetId) ?? null : null
+    return {
+      x: res.x,
+      y: res.y,
+      beacon,
+      type: res.type,
+      distancePx: res.distancePx,
     }
-    return { x: svgX, y: svgY, beacon: null }
-  }, [doc.beacons, snappingEnabled, camera.scale])
+  }, [doc, snappingEnabled, camera.scale, snapTypes, snapToleranceM])
 
   // Convert client mouse coordinates to SVG diagram space
   const clientToSvgCoords = useCallback((clientX: number, clientY: number): { x: number; y: number } => {
@@ -505,6 +630,7 @@ export default function CADEditor({
     const projectCoordinates = getProjectCoordinates(currentDoc, x, y)
     const easting = eastingVal ?? projectCoordinates?.easting
     const northing = northingVal ?? projectCoordinates?.northing
+    const activeLayer = resolveActiveLayer(currentDoc)
 
     const newBeacon: CADBeacon = {
       id: `b-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -515,6 +641,7 @@ export default function CADEditor({
       northing,
       symbol: symbol || 'concrete_beacon',
       locked: false,
+      layerId: activeLayer?.id,
     }
 
     const nextDoc: CADDocument = {
@@ -528,6 +655,7 @@ export default function CADEditor({
   const connectBoundary = useCallback((fromBeacon: CADBeacon, toBeacon: CADBeacon) => {
     if (fromBeacon.id === toBeacon.id) return
     const currentDoc = docRef.current
+    const activeLayer = resolveActiveLayer(currentDoc)
 
     const measurement=measureCadCanvasSegment(fromBeacon,toBeacon,currentDoc.metersPerPixel)
 
@@ -537,6 +665,7 @@ export default function CADEditor({
       toId: toBeacon.id,
       ...measurement,
       type: 'standard',
+      layerId: activeLayer?.id,
     }
 
     const nextDoc: CADDocument = {
@@ -679,8 +808,9 @@ export default function CADEditor({
         ? { x: eastOrRight / current.metersPerPixel, y: -northOrDown / current.metersPerPixel }
         : { x: eastOrRight, y: northOrDown }
       const copy = copyCadDraftShape(source, offset, crypto.randomUUID())
+      const activeLayer = resolveActiveLayer(current)
       if (current.annotations.length >= 20_000) throw new RangeError('The drawing has reached its draft geometry limit.')
-      pushHistory({ ...current, annotations: [...current.annotations, copy] })
+      pushHistory({ ...current, annotations: [...current.annotations, { ...copy, layerId: activeLayer?.id }] })
       setSelected({ type: 'annotation', id: copy.id })
       setCoordinateError('')
       setCmdLog('Command: COPY > Added an offset draft copy.')
@@ -841,6 +971,242 @@ export default function CADEditor({
     }
   }, [deleteSelected, undo, redo, activeLineStart])
 
+  // ─── Geometry editing handlers ───────────────────────────────────────────
+
+  function parseNum(s: string): number | null {
+    const v = parseFloat(s)
+    return Number.isFinite(v) ? v : null
+  }
+
+  const selectedBeaconIds = useCallback((): string[] => {
+    if (!selected || selected.type !== 'beacon') return []
+    return [selected.id]
+  }, [selected])
+
+  const selectedBoundaryIds = useCallback((): string[] => {
+    if (!selected || selected.type !== 'boundary') return []
+    return [selected.id]
+  }, [selected])
+
+  /** Move selected beacon(s) by entered delta. */
+  const handleEditMove = useCallback(() => {
+    const dx = parseNum(editMoveDx)
+    const dy = parseNum(editMoveDy)
+    if (dx === null || dy === null) {
+      setCoordinateError('Enter valid numeric move deltas.')
+      return
+    }
+    const beaconIds = selectedBeaconIds()
+    if (beaconIds.length === 0) {
+      setCoordinateError('Select a beacon to move.')
+      return
+    }
+    const res = moveSelection(doc, { beaconIds: new Set(beaconIds), boundaryIds: new Set(), annotationIds: new Set() }, dx, dy)
+    setDoc(res.doc)
+    pushHistory(res.doc)
+    setEditMoveDx('')
+    setEditMoveDy('')
+    setCmdLog(`Command: MOVE > ${res.message}`)
+  }, [doc, editMoveDx, editMoveDy, pushHistory, setDoc, selectedBeaconIds, setCoordinateError, setCmdLog])
+
+  /** Rotate selected beacon(s) about entered centre by angle. */
+  const handleEditRotate = useCallback(() => {
+    const angle = parseNum(editRotateAngle)
+    const cx = parseNum(editRotateCx)
+    const cy = parseNum(editRotateCy)
+    if (angle === null || cx === null || cy === null) {
+      setCoordinateError('Enter valid numeric rotation angle and centre.')
+      return
+    }
+    const beaconIds = selectedBeaconIds()
+    if (beaconIds.length === 0) {
+      setCoordinateError('Select a beacon to rotate.')
+      return
+    }
+    const res = rotateSelection(doc, { beaconIds: new Set(beaconIds), boundaryIds: new Set(), annotationIds: new Set() }, cx, cy, angle)
+    setDoc(res.doc)
+    pushHistory(res.doc)
+    setEditRotateAngle('')
+    setEditRotateCx('')
+    setEditRotateCy('')
+    setCmdLog(`Command: ROTATE > ${res.message}`)
+  }, [doc, editRotateAngle, editRotateCx, editRotateCy, pushHistory, setDoc, selectedBeaconIds, setCoordinateError, setCmdLog])
+
+  /** Mirror selected beacon(s) across entered axis. */
+  const handleEditMirror = useCallback(() => {
+    const ax = parseNum(editMirrorAx)
+    const ay = parseNum(editMirrorAy)
+    const bx = parseNum(editMirrorBx)
+    const by = parseNum(editMirrorBy)
+    if (ax === null || ay === null || bx === null || by === null) {
+      setCoordinateError('Enter valid numeric mirror axis endpoints.')
+      return
+    }
+    const beaconIds = selectedBeaconIds()
+    if (beaconIds.length === 0) {
+      setCoordinateError('Select a beacon to mirror.')
+      return
+    }
+    const res = mirrorSelection(doc, { beaconIds: new Set(beaconIds), boundaryIds: new Set(), annotationIds: new Set() }, ax, ay, bx, by)
+    setDoc(res.doc)
+    pushHistory(res.doc)
+    setEditMirrorAx('')
+    setEditMirrorAy('')
+    setEditMirrorBx('')
+    setEditMirrorBy('')
+    setCmdLog(`Command: MIRROR > ${res.message}`)
+  }, [doc, editMirrorAx, editMirrorAy, editMirrorBx, editMirrorBy, pushHistory, setDoc, selectedBeaconIds, setCoordinateError, setCmdLog])
+
+  /** Scale selected beacon(s) about entered centre by factors. */
+  const handleEditScale = useCallback(() => {
+    const cx = parseNum(editScaleCx)
+    const cy = parseNum(editScaleCy)
+    const sx = parseNum(editScaleSx)
+    const sy = parseNum(editScaleSy)
+    if (cx === null || cy === null || sx === null || sy === null) {
+      setCoordinateError('Enter valid numeric scale centre and factors.')
+      return
+    }
+    const beaconIds = selectedBeaconIds()
+    if (beaconIds.length === 0) {
+      setCoordinateError('Select a beacon to scale.')
+      return
+    }
+    const res = scaleSelection(doc, { beaconIds: new Set(beaconIds), boundaryIds: new Set(), annotationIds: new Set() }, cx, cy, sx, sy)
+    setDoc(res.doc)
+    pushHistory(res.doc)
+    setEditScaleCx('')
+    setEditScaleCy('')
+    setEditScaleSx('')
+    setEditScaleSy('')
+    setCmdLog(`Command: SCALE > ${res.message}`)
+  }, [doc, editScaleCx, editScaleCy, editScaleSx, editScaleSy, pushHistory, setDoc, selectedBeaconIds, setCoordinateError, setCmdLog])
+
+  /** Split selected boundary at entered point. */
+  const handleEditSplit = useCallback(() => {
+    const x = parseNum(editSplitX)
+    const y = parseNum(editSplitY)
+    if (x === null || y === null) {
+      setCoordinateError('Enter valid numeric split point.')
+      return
+    }
+    const boundaryIds = selectedBoundaryIds()
+    if (boundaryIds.length === 0) {
+      setCoordinateError('Select a boundary to split.')
+      return
+    }
+    const res = splitBoundary(doc, boundaryIds[0], x, y)
+    if (!res) {
+      setCoordinateError('Split point is not on the selected boundary segment.')
+      return
+    }
+    setDoc(res.doc)
+    pushHistory(res.doc)
+    setEditSplitX('')
+    setEditSplitY('')
+    setCmdLog(`Command: SPLIT > ${res.message}`)
+  }, [doc, editSplitX, editSplitY, pushHistory, setDoc, selectedBoundaryIds, setCoordinateError, setCmdLog])
+
+  /** Join selected boundary with target boundary. */
+  const handleEditJoin = useCallback(() => {
+    const boundaryIds = selectedBoundaryIds()
+    if (boundaryIds.length === 0) {
+      setCoordinateError('Select a boundary to join.')
+      return
+    }
+    const target = editExtendTarget.trim()
+    if (!target) {
+      setCoordinateError('Enter the target boundary ID to join with.')
+      return
+    }
+    const res = joinBoundaries(doc, boundaryIds[0], target)
+    if (!res) {
+      setCoordinateError('Boundaries are not adjacent and collinear, or share a layer.')
+      return
+    }
+    setDoc(res.doc)
+    pushHistory(res.doc)
+    setEditExtendTarget('')
+    setCmdLog(`Command: JOIN > ${res.message}`)
+  }, [doc, editExtendTarget, pushHistory, setDoc, selectedBoundaryIds, setCoordinateError, setCmdLog])
+
+  /** Trim selected boundary at entered point. */
+  const handleEditTrim = useCallback(() => {
+    const x = parseNum(editTrimX)
+    const y = parseNum(editTrimY)
+    if (x === null || y === null) {
+      setCoordinateError('Enter valid numeric trim point.')
+      return
+    }
+    const boundaryIds = selectedBoundaryIds()
+    if (boundaryIds.length === 0) {
+      setCoordinateError('Select a boundary to trim.')
+      return
+    }
+    const res = trimBoundary(doc, boundaryIds[0], x, y, editTrimKeepFrom)
+    if (!res) {
+      setCoordinateError('Trim point is not on the selected boundary segment.')
+      return
+    }
+    setDoc(res.doc)
+    pushHistory(res.doc)
+    setEditTrimX('')
+    setEditTrimY('')
+    setCmdLog(`Command: TRIM > ${res.message}`)
+  }, [doc, editTrimX, editTrimY, editTrimKeepFrom, pushHistory, setDoc, selectedBoundaryIds, setCoordinateError, setCmdLog])
+
+  /** Extend selected boundary to meet target boundary. */
+  const handleEditExtend = useCallback(() => {
+    const boundaryIds = selectedBoundaryIds()
+    if (boundaryIds.length === 0) {
+      setCoordinateError('Select a boundary to extend.')
+      return
+    }
+    const target = editExtendTarget.trim()
+    if (!target) {
+      setCoordinateError('Enter the target boundary ID to extend to.')
+      return
+    }
+    const res = extendBoundary(doc, boundaryIds[0], editExtendFrom, target)
+    if (!res) {
+      setCoordinateError('Boundaries are parallel or do not intersect.')
+      return
+    }
+    setDoc(res.doc)
+    pushHistory(res.doc)
+    setEditExtendTarget('')
+    setCmdLog(`Command: EXTEND > ${res.message}`)
+  }, [doc, editExtendTarget, editExtendFrom, pushHistory, setDoc, selectedBoundaryIds, setCoordinateError, setCmdLog])
+
+  /** Fillet corner between selected boundary and target boundary. */
+  const handleEditFillet = useCallback(() => {
+    const radius = parseNum(editFilletRadius)
+    if (radius === null || radius <= 0) {
+      setCoordinateError('Enter a positive fillet radius.')
+      return
+    }
+    const boundaryIds = selectedBoundaryIds()
+    if (boundaryIds.length === 0) {
+      setCoordinateError('Select a boundary to fillet.')
+      return
+    }
+    const target = editFilletTarget.trim()
+    if (!target) {
+      setCoordinateError('Enter the adjacent boundary ID to fillet with.')
+      return
+    }
+    const res = filletCorner(doc, boundaryIds[0], target, radius)
+    if (!res) {
+      setCoordinateError('Boundaries are not adjacent, or radius is too large.')
+      return
+    }
+    setDoc(res.doc)
+    pushHistory(res.doc)
+    setEditFilletRadius('')
+    setEditFilletTarget('')
+    setCmdLog(`Command: FILLET > ${res.message}`)
+  }, [doc, editFilletRadius, editFilletTarget, pushHistory, setDoc, selectedBoundaryIds, setCoordinateError, setCmdLog])
+
   // ─── Canvas Mouse Handling ───────────────────────────────────────────────
 
   const handleCanvasPointerMove = useCallback((e: React.PointerEvent<SVGSVGElement>) => {
@@ -951,8 +1317,9 @@ export default function CADEditor({
       try {
         const current = docRef.current
         if (current.annotations.length >= 20_000) throw new RangeError('The drawing has reached its draft geometry limit.')
+        const activeLayer = resolveActiveLayer(current)
         const shape = makeCadDraftShape(draftType, activeLineStart, end, draftLineStyle, crypto.randomUUID())
-        pushHistory({ ...current, annotations: [...current.annotations, shape] })
+        pushHistory({ ...current, annotations: [...current.annotations, { ...shape, layerId: activeLayer?.id }] })
         setActiveLineStart(null)
         setTool('select')
         setSelected({ type: 'annotation', id: shape.id })
@@ -1003,12 +1370,14 @@ export default function CADEditor({
         if (startBeacon && currentB.id !== startBeacon.id) {
           const measurement=measureCadCanvasSegment(startBeacon,currentB,updatedDoc.metersPerPixel)
 
+          const activeLayer = resolveActiveLayer(updatedDoc)
           const newBoundary: CADBoundary = {
             id: `bdy-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             fromId: startBeacon.id,
             toId: currentB.id,
             ...measurement,
             type: 'standard',
+            layerId: activeLayer?.id,
           }
 
           const finalDoc: CADDocument = {
@@ -1040,6 +1409,7 @@ export default function CADEditor({
 
     // 3. Annotate Text Tool Click
     if (tool === 'annotate-text') {
+      const activeLayer = resolveActiveLayer(doc)
       const newAnn: CADAnnotation = {
         id: `ann-${Date.now()}`,
         type: 'text',
@@ -1048,6 +1418,7 @@ export default function CADEditor({
         text: 'New Note',
         fontSize: 10,
         color: '#111827',
+        layerId: activeLayer?.id,
       }
       pushHistory({ ...doc, annotations: [...doc.annotations, newAnn] })
       setTool('select')
@@ -1261,8 +1632,9 @@ export default function CADEditor({
         if (typeof reader.result !== 'string') throw new Error('The file could not be read as text.')
         const parsed = parseCadDocument(JSON.parse(reader.result) as unknown)
         if (!parsed) throw new Error('The document has invalid fields or point references.')
-        pushHistory(parsed)
-        onOpenDocument?.(parsed)
+        const normalized = ensureCadDocument(parsed)
+        pushHistory(normalized)
+        onOpenDocument?.(normalized)
         setCoordinateError('')
         setSelected(null); setActiveLineStart(null); setMeasureStart(null); setMeasureResult(null)
         setCalibrationPoints([]); setCalibrationDialogOpen(false)
@@ -1286,10 +1658,13 @@ export default function CADEditor({
     beacons:doc.beacons,boundaries:doc.boundaries,
   }),[doc.width,doc.height,doc.metersPerPixel,doc.originEasting,doc.originNorthing,doc.coordinateReferenceSystem,doc.beacons,doc.boundaries])
   const topology=useCadTopology(geometryInput)
+  const visibleLayerIds = useMemo(() => new Set(doc.layers.filter(l => l.visible).map(l => l.id)), [doc.layers])
   const visibleBoundaries=useMemo(()=>{
     const measurements=new Map(topology.result?.measurements.map(edge=>[edge.id,edge])??[])
-    return doc.boundaries.map(edge=>({...edge,...(measurements.get(edge.id)??{bearing:'—',bearingDeg:undefined,distance:topology.loading?'Checking…':'Unchecked',distanceM:undefined})}))
-  },[doc.boundaries,topology.result,topology.loading])
+    return doc.boundaries
+      .filter(edge => visibleLayerIds.has(edge.layerId ?? 'layer-0'))
+      .map(edge=>({...edge,...(measurements.get(edge.id)??{bearing:'—',bearingDeg:undefined,distance:topology.loading?'Checking…':'Unchecked',distanceM:undefined})}))
+  },[doc.boundaries, visibleLayerIds, topology.result,topology.loading])
 
   const beaconsById = useMemo(() => new Map(doc.beacons.map(beacon => [beacon.id, beacon])), [doc.beacons])
   const selectedBeacon = selected?.type === 'beacon' ? doc.beacons.find(b => b.id === selected.id) : null
@@ -1699,7 +2074,7 @@ export default function CADEditor({
             ))}
 
             {/* ── Beacons (Control & Boundary Points) ── */}
-            {doc.beacons.map(b => {
+            {doc.beacons.filter(b => visibleLayerIds.has(b.layerId ?? 'layer-0')).map(b => {
               const isSelected = selected?.type === 'beacon' && selected.id === b.id
               const isSnapTarget = snappedBeacon?.id === b.id
 
@@ -1754,7 +2129,7 @@ export default function CADEditor({
             })}
 
             {/* ── Text Annotations ── */}
-            {doc.annotations.map(a => {
+            {doc.annotations.filter(a => visibleLayerIds.has(a.layerId ?? 'layer-0')).map(a => {
               const isSelected = selected?.type === 'annotation' && selected.id === a.id
               return (
                 <g
@@ -1926,6 +2301,141 @@ export default function CADEditor({
             setCalibrationPoints([]); setTool('select')
             setCmdLog('Command: REFERENCE > Declared grid applied; supplied coordinates preserved.')
           }} />
+
+          {/* ── Layer Management Panel ── */}
+          <div className="p-2.5 rounded-lg bg-gray-950 border border-gray-800 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-gray-300 text-[10px] uppercase tracking-wider">Layers</span>
+              <button
+                onClick={() => {
+                  const name = newLayerName.trim()
+                  const next = addLayer(doc, name)
+                  if (next) {
+                    setDoc(next)
+                    pushHistory(next)
+                    setNewLayerName('')
+                    setCmdLog('Command: LAYER > Added new layer.')
+                  } else {
+                    setCoordinateError('Could not add layer — name may be blank, duplicate, or invalid.')
+                  }
+                }}
+                className="inline-flex min-h-9 min-w-9 items-center justify-center rounded text-[10px] text-gray-400 hover:text-white border border-gray-700 hover:border-gray-500 px-1.5"
+                title="Add layer"
+              >
+                <Plus className="w-3 h-3" />
+              </button>
+            </div>
+            <input
+              value={newLayerName}
+              onChange={e => setNewLayerName(e.target.value)}
+              placeholder="New layer name…"
+              className="w-full min-h-9 text-[10px] bg-gray-900 border border-gray-800 rounded px-2 py-1 text-gray-200 focus:border-cyan-500 focus:outline-none"
+            />
+            <div className="space-y-0.5">
+              {sortLayers(doc.layers).map(layer => {
+                const active = doc.activeLayerId === layer.id
+                return (
+                  <div key={layer.id} className="group flex items-center gap-1.5 rounded border border-transparent hover:border-gray-600/50 bg-transparent transition-colors">
+                    {/* Visibility */}
+                    <button
+                      onClick={() => {
+                        const next = toggleLayerVisibility(doc, layer.id)
+                        setDoc(next)
+                        pushHistory(next)
+                      }}
+                      aria-label={layer.visible ? 'Show layer' : 'Hide layer'}
+                      className={`inline-flex min-h-8 min-w-8 items-center justify-center rounded text-[9px] ${
+                        layer.visible ? 'text-cyan-400 hover:text-cyan-300' : 'text-gray-600 hover:text-gray-400'
+                      }`}
+                    >
+                      {layer.visible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                    </button>
+                    {/* Lock */}
+                    <button
+                      onClick={() => {
+                        const next = toggleLayerLocked(doc, layer.id)
+                        setDoc(next)
+                        pushHistory(next)
+                      }}
+                      aria-label={layer.locked ? 'Unlock layer' : 'Lock layer'}
+                      className={`inline-flex min-h-8 min-w-8 items-center justify-center rounded text-[9px] ${
+                        layer.locked ? 'text-amber-400 hover:text-amber-300' : 'text-gray-600 hover:text-gray-400'
+                      }`}
+                    >
+                      {layer.locked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                    </button>
+                    {/* Layer row */}
+                    <button
+                      onClick={() => {
+                        if (layer.id !== doc.activeLayerId) {
+                          const next = setActiveLayer(doc, layer.id)
+                          setDoc(next)
+                          pushHistory(next)
+                          setCmdLog(`Command: LAYER > Active layer set to "${layer.name}".`)
+                        }
+                      }}
+                      aria-label={layer.name}
+                      aria-pressed={active}
+                      className={`flex-1 min-w-0 flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] text-left transition-colors ${
+                        active
+                          ? 'bg-cyan-500/20 border border-cyan-500/40 text-cyan-300'
+                          : 'text-gray-300 hover:bg-gray-800/50 hover:text-gray-100'
+                      } ${layer.system ? 'font-mono' : ''}`}
+                    >
+                      <span className="w-3 h-3 rounded border border-current/60" style={{ backgroundColor: layer.color }} />
+                      <span className="truncate">{layer.name}</span>
+                      <span className="ml-auto text-[9px] font-mono text-gray-500">{layer.lineType}</span>
+                      {active && <span className="ml-1 text-[9px] font-bold text-cyan-400">ACTIVE</span>}
+                    </button>
+                    {/* Move up / down */}
+                    <div className="flex gap-0.5">
+                      <button
+                        onClick={() => {
+                          const next = moveLayer(doc, layer.id, -1)
+                          setDoc(next)
+                          pushHistory(next)
+                        }}
+                        disabled={layer.order <= 0 || layer.system}
+                        aria-label="Move layer up"
+                        className="inline-flex min-h-7 min-w-7 items-center justify-center rounded text-[9px] text-gray-500 hover:text-gray-300 disabled:opacity-30 disabled:cursor-not-allowed"
+                      >
+                        <span className="w-2 h-2">▲</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          const next = moveLayer(doc, layer.id, 1)
+                          setDoc(next)
+                          pushHistory(next)
+                        }}
+                        disabled={layer.order >= doc.layers.length - 1 || layer.system}
+                        aria-label="Move layer down"
+                        className="inline-flex min-h-7 min-w-7 items-center justify-center rounded text-[9px] text-gray-500 hover:text-gray-300 disabled:opacity-30 disabled:cursor-not-allowed"
+                      >
+                        <span className="w-2 h-2">▼</span>
+                      </button>
+                      {(!layer.system && doc.layers.length > 1) && (
+                        <button
+                          onClick={() => {
+                            const next = deleteLayer(doc, layer.id)
+                            if (next) {
+                              setDoc(next)
+                              pushHistory(next)
+                              setCmdLog(`Command: LAYER > Deleted layer "${layer.name}".`)
+                            }
+                          }}
+                          aria-label="Delete layer"
+                          className="inline-flex min-h-7 min-w-7 items-center justify-center rounded text-red-500/60 hover:text-red-400 hover:bg-red-500/10"
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+              {doc.layers.length === 0 && <div className="text-[9px] text-gray-500 italic">No layers</div>}
+            </div>
+          </div>
           {draftToolShape(tool) && <CadLineStyleControl value={draftLineStyle} onChange={setDraftLineStyle} />}
           {doc.backgroundImage && (
             <div className="p-2.5 rounded-lg bg-gray-950 border border-gray-800 space-y-2">
@@ -2087,6 +2597,160 @@ export default function CADEditor({
               <Button size="sm" variant="destructive" onClick={deleteSelected} className="min-h-11 w-full text-xs">
                 Delete Beacon
               </Button>
+
+              {/* ── Beacon Geometry Editing ── */}
+              <div className="p-2 bg-gray-900 rounded border border-gray-800 space-y-2">
+                <span className="font-semibold text-gray-300 text-[10px] uppercase tracking-wider block mb-1">Edit Operations</span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Move ΔE</label>
+                    <Input
+                      value={editMoveDx}
+                      onChange={e => setEditMoveDx(e.target.value)}
+                      placeholder="+10"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Move ΔN</label>
+                    <Input
+                      value={editMoveDy}
+                      onChange={e => setEditMoveDy(e.target.value)}
+                      placeholder="+10"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <button
+                    onClick={handleEditMove}
+                    className="col-span-2 min-h-8 text-[10px] bg-cyan-600 text-white rounded py-0.5 hover:bg-cyan-500 font-mono"
+                  >
+                    Move Beacon
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Rotate Angle (°)</label>
+                    <Input
+                      value={editRotateAngle}
+                      onChange={e => setEditRotateAngle(e.target.value)}
+                      placeholder="45"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Centre E</label>
+                    <Input
+                      value={editRotateCx}
+                      onChange={e => setEditRotateCx(e.target.value)}
+                      placeholder="0"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Centre N</label>
+                    <Input
+                      value={editRotateCy}
+                      onChange={e => setEditRotateCy(e.target.value)}
+                      placeholder="0"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <button
+                    onClick={handleEditRotate}
+                    className="col-span-2 min-h-8 text-[10px] bg-cyan-600 text-white rounded py-0.5 hover:bg-cyan-500 font-mono"
+                  >
+                    Rotate Beacon
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Mirror Axis E1</label>
+                    <Input
+                      value={editMirrorAx}
+                      onChange={e => setEditMirrorAx(e.target.value)}
+                      placeholder="0"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Mirror Axis N1</label>
+                    <Input
+                      value={editMirrorAy}
+                      onChange={e => setEditMirrorAy(e.target.value)}
+                      placeholder="0"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Mirror Axis E2</label>
+                    <Input
+                      value={editMirrorBx}
+                      onChange={e => setEditMirrorBx(e.target.value)}
+                      placeholder="100"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Mirror Axis N2</label>
+                    <Input
+                      value={editMirrorBy}
+                      onChange={e => setEditMirrorBy(e.target.value)}
+                      placeholder="100"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <button
+                    onClick={handleEditMirror}
+                    className="col-span-2 min-h-8 text-[10px] bg-cyan-600 text-white rounded py-0.5 hover:bg-cyan-500 font-mono"
+                  >
+                    Mirror Beacon
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Scale Centre E</label>
+                    <Input
+                      value={editScaleCx}
+                      onChange={e => setEditScaleCx(e.target.value)}
+                      placeholder="0"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Scale Centre N</label>
+                    <Input
+                      value={editScaleCy}
+                      onChange={e => setEditScaleCy(e.target.value)}
+                      placeholder="0"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Scale Factor E</label>
+                    <Input
+                      value={editScaleSx}
+                      onChange={e => setEditScaleSx(e.target.value)}
+                      placeholder="2"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[9px] text-gray-500 uppercase block">Scale Factor N</label>
+                    <Input
+                      value={editScaleSy}
+                      onChange={e => setEditScaleSy(e.target.value)}
+                      placeholder="2"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <button
+                    onClick={handleEditScale}
+                    className="col-span-2 min-h-8 text-[10px] bg-cyan-600 text-white rounded py-0.5 hover:bg-cyan-500 font-mono"
+                  >
+                    Scale Beacon
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 
@@ -2124,6 +2788,138 @@ export default function CADEditor({
               <Button size="sm" variant="destructive" onClick={deleteSelected} className="min-h-11 w-full text-xs">
                 Delete Boundary
               </Button>
+
+              {/* ── Boundary Geometry Editing ── */}
+              <div className="p-2 bg-gray-900 rounded border border-gray-800 space-y-2">
+                <span className="font-semibold text-gray-300 text-[10px] uppercase tracking-wider block mb-1">Edit Operations</span>
+
+                {/* Split */}
+                <div className="space-y-1">
+                  <label className="text-[9px] text-gray-500 uppercase block">Split at Point</label>
+                  <div className="grid grid-cols-2 gap-1">
+                    <Input
+                      value={editSplitX}
+                      onChange={e => setEditSplitX(e.target.value)}
+                      placeholder="E"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                    <Input
+                      value={editSplitY}
+                      onChange={e => setEditSplitY(e.target.value)}
+                      placeholder="N"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <button
+                    onClick={handleEditSplit}
+                    className="min-h-8 text-[10px] bg-cyan-600 text-white rounded py-0.5 hover:bg-cyan-500 font-mono"
+                  >
+                    Split
+                  </button>
+                </div>
+
+                {/* Trim */}
+                <div className="space-y-1">
+                  <label className="text-[9px] text-gray-500 uppercase block">Trim at Point</label>
+                  <div className="grid grid-cols-2 gap-1">
+                    <Input
+                      value={editTrimX}
+                      onChange={e => setEditTrimX(e.target.value)}
+                      placeholder="E"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                    <Input
+                      value={editTrimY}
+                      onChange={e => setEditTrimY(e.target.value)}
+                      placeholder="N"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="checkbox"
+                      checked={editTrimKeepFrom}
+                      onChange={e => setEditTrimKeepFrom(e.target.checked)}
+                      className="w-3 h-3 rounded border-gray-600 bg-gray-900"
+                    />
+                    <label className="text-[9px] text-gray-400">Keep from-end</label>
+                  </div>
+                  <button
+                    onClick={handleEditTrim}
+                    className="min-h-8 text-[10px] bg-cyan-600 text-white rounded py-0.5 hover:bg-cyan-500 font-mono"
+                  >
+                    Trim
+                  </button>
+                </div>
+
+                {/* Extend */}
+                <div className="space-y-1">
+                  <label className="text-[9px] text-gray-500 uppercase block">Extend to Boundary</label>
+                  <Input
+                    value={editExtendTarget}
+                    onChange={e => setEditExtendTarget(e.target.value)}
+                    placeholder="Boundary ID"
+                    className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                  />
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="checkbox"
+                      checked={editExtendFrom}
+                      onChange={e => setEditExtendFrom(e.target.checked)}
+                      className="w-3 h-3 rounded border-gray-600 bg-gray-900"
+                    />
+                    <label className="text-[9px] text-gray-400">Extend from-end</label>
+                  </div>
+                  <button
+                    onClick={handleEditExtend}
+                    className="min-h-8 text-[10px] bg-cyan-600 text-white rounded py-0.5 hover:bg-cyan-500 font-mono"
+                  >
+                    Extend
+                  </button>
+                </div>
+
+                {/* Join */}
+                <div className="space-y-1">
+                  <label className="text-[9px] text-gray-500 uppercase block">Join with Boundary</label>
+                  <Input
+                    value={editExtendTarget}
+                    onChange={e => setEditExtendTarget(e.target.value)}
+                    placeholder="Boundary ID"
+                    className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                  />
+                  <button
+                    onClick={handleEditJoin}
+                    className="min-h-8 text-[10px] bg-cyan-600 text-white rounded py-0.5 hover:bg-cyan-500 font-mono"
+                  >
+                    Join
+                  </button>
+                </div>
+
+                {/* Fillet */}
+                <div className="space-y-1">
+                  <label className="text-[9px] text-gray-500 uppercase block">Fillet Corner</label>
+                  <div className="grid grid-cols-2 gap-1">
+                    <Input
+                      value={editFilletRadius}
+                      onChange={e => setEditFilletRadius(e.target.value)}
+                      placeholder="Radius"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                    <Input
+                      value={editFilletTarget}
+                      onChange={e => setEditFilletTarget(e.target.value)}
+                      placeholder="Boundary ID"
+                      className="min-h-8 text-[10px] bg-gray-950 border border-gray-700 rounded px-1 py-0.5 focus:border-cyan-500"
+                    />
+                  </div>
+                  <button
+                    onClick={handleEditFillet}
+                    className="min-h-8 text-[10px] bg-cyan-600 text-white rounded py-0.5 hover:bg-cyan-500 font-mono"
+                  >
+                    Fillet
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 

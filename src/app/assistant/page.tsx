@@ -1,59 +1,113 @@
 'use client'
 
+import { useState } from 'react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { Wifi, AlertTriangle } from 'lucide-react'
+import { TranslatedText } from '@/components/shared/TranslatedText'
+import { useTr } from '@/lib/i18n/client'
 
 const SurveyAssistant = dynamic(() => import('@/components/ai/SurveyAssistant'), {
   ssr: false,
   loading: () => (
     <div className="flex items-center justify-center h-96">
-      <div className="text-sm text-[var(--text-muted)] animate-pulse">Loading Survey Assistant...</div>
+      <div className="text-sm text-[var(--text-muted)] animate-pulse"><TranslatedText messageKey="ui.loadingSurveyAssistant" /></div>
+    </div>
+  ),
+})
+
+const AssistantWorkspace = dynamic(() => import('@/components/ai/AssistantWorkspace'), {
+  ssr: false,
+  loading: () => (
+    <div className="flex items-center justify-center h-64">
+      <div className="text-sm text-[var(--text-muted)] animate-pulse"><TranslatedText messageKey="assistantPage.loadingWorkspace" /></div>
     </div>
   ),
 })
 
 export default function AssistantPage() {
+  const tr = useTr()
+  const [tab, setTab] = useState<'operations' | 'chat'>('operations')
+
   return (
     <div className="max-w-4xl mx-auto px-4 py-8">
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-sm text-[var(--text-muted)] mb-6">
-        <Link href="/dashboard" className="hover:text-[var(--accent)] transition-colors">Dashboard</Link>
+        <Link href="/dashboard" className="hover:text-[var(--accent)] transition-colors">{tr('nav.dashboard')}</Link>
         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
         </svg>
-        <span className="text-[var(--text-primary)]">Survey Assistant</span>
+        <span className="text-[var(--text-primary)]">{tr('assistantPage.title')}</span>
       </div>
 
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-[var(--text-primary)] mb-1">Survey Assistant</h1>
-        <p className="text-sm text-[var(--text-secondary)]">
-          Ask questions about Kenyan cadastral surveying, the Survey Act Cap 299, regulations, or submission standards.
-        </p>
+        <h1 className="text-2xl font-bold text-[var(--text-primary)] mb-1">{tr('assistantPage.title')}</h1>
+        <p className="text-sm text-[var(--text-secondary)]">{tr('assistantPage.subtitle')}</p>
       </div>
 
-      <div className="h-[600px]">
-        <SurveyAssistant />
+      <div className="mb-4 inline-flex rounded-xl border border-[var(--border-color)] bg-[var(--bg-secondary)] p-1" role="tablist" aria-label={tr('assistantPage.modeAria')}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'operations'}
+          onClick={() => setTab('operations')}
+          className={`rounded-lg px-3 py-1.5 text-sm transition-colors ${
+            tab === 'operations'
+              ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm'
+              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          {tr('assistantPage.operationsDesk')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'chat'}
+          onClick={() => setTab('chat')}
+          className={`rounded-lg px-3 py-1.5 text-sm transition-colors ${
+            tab === 'chat'
+              ? 'bg-[var(--bg-primary)] text-[var(--text-primary)] shadow-sm'
+              : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          {tr('assistantPage.chatAdvice')}
+        </button>
       </div>
+
+      {tab === 'operations' ? (
+        <AssistantWorkspace />
+      ) : (
+        <div className="h-[600px]">
+          <SurveyAssistant />
+        </div>
+      )}
 
       <div className="mt-6 p-4 bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-xl">
-        <h3 className="text-sm font-semibold text-[var(--text-primary)] mb-2">About the Assistant</h3>
+        <h3 className="text-sm font-semibold text-[var(--text-primary)] mb-2">{tr('assistantPage.aboutTitle')}</h3>
         <ul className="space-y-1.5 text-xs text-[var(--text-muted)]">
           <li className="flex items-start gap-2">
             <Cpu className="w-3.5 h-3.5 mt-0.5 shrink-0 text-amber-500" />
-            Powered by <strong>Phi-3-mini (3B)</strong> running fully offline via WebGPU — no data leaves your device.
+            <span>
+              <strong>{tr('assistantPage.aboutOperationsTitle')}</strong> {tr('assistantPage.aboutOperationsText')}
+            </span>
           </li>
           <li className="flex items-start gap-2">
             <Wifi className="w-3.5 h-3.5 mt-0.5 shrink-0 text-green-500" />
-            When online, queries route through the <strong>NVIDIA NIM cloud AI</strong> for higher quality, with automatic fallback to offline WebGPU.
+            <span>
+              <strong>{tr('assistantPage.aboutChatTitle')}</strong> {tr('assistantPage.aboutChatPrefix')} <strong>Phi-3-mini (3B)</strong> {tr('assistantPage.aboutChatMiddle')} <strong>NVIDIA NIM cloud AI</strong> {tr('assistantPage.aboutChatSuffix')}
+            </span>
           </li>
           <li className="flex items-start gap-2">
             <BookOpen className="w-3.5 h-3.5 mt-0.5 shrink-0 text-blue-500" />
-            Knowledge base: Survey Act Cap 299, Survey Regulations LN 168/1994, SRVY2025-1 Submission Standards, RIM procedures.
+            <span>
+              {tr('assistantPage.aboutKnowledgeTitle')} {tr('assistantPage.aboutKnowledgeText')}
+            </span>
           </li>
           <li className="flex items-start gap-2">
             <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-amber-500" />
-            Always verify against the official regulations. The Director of Surveys is the final authority.
+            <span>
+              {tr('assistantPage.aboutVerifyText')}
+            </span>
           </li>
         </ul>
       </div>

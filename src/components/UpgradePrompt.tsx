@@ -1,13 +1,17 @@
+'use client'
+
 import Link from 'next/link'
 import { getPlanPrice } from '@/lib/subscription/catalog'
+import { useTr } from '@/lib/i18n/client'
 
 type UpgradeType = 'projects' | 'dxf' | 'share' | 'team'
 
 export default function UpgradePrompt({ type }: { type: UpgradeType }) {
+  const tr = useTr()
   const messages: Record<UpgradeType, { title: string; desc: string }> = {
     projects: {
       title: 'Upgrade to Pro',
-      desc: 'Free plan includes 1 project. Upgrade to Pro for unlimited projects.',
+      desc: 'Free plan includes 3 projects. Upgrade to Pro for unlimited projects.',
     },
     dxf: {
       title: 'Upgrade to Pro',
@@ -34,7 +38,7 @@ export default function UpgradePrompt({ type }: { type: UpgradeType }) {
           href="/pricing"
           className="bg-amber-500 text-black px-6 py-2 rounded font-bold hover:bg-amber-400"
         >
-          View Plans
+{tr('ui.viewPlans')}
         </Link>
         <span className="text-[var(--text-secondary)] text-sm self-center">
           Pro is KES {getPlanPrice('pro', 'KES').toLocaleString('en-KE')}/month

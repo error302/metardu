@@ -82,3 +82,14 @@ describe('as-built deviation screening', () => {
     expect(report.stats.maxDeviationMm).toBeCloseTo(5, 8)
   })
 })
+
+it('keeps inclusive decisions invariant under a vertical datum shift', () => {
+  for (const z of [10, 100, 1520, -250]) {
+    const profile = [{ chainage: 0, elevation: z }, { chainage: 100, elevation: z + 1 }]
+    const points = [-5, 5, -10, 10, 5.0001, 10.0001].map(mm => ({
+      id: String(mm), chainage: 25, elevation: z + .25 + mm / 1000,
+    }))
+    expect(checkDeviations(profile, points, { ...tolerance, passLimit: 5, marginalLimit: 10 })
+      .results.map(row => row.status)).toEqual(['pass', 'pass', 'marginal', 'marginal', 'marginal', 'fail'])
+  }
+})

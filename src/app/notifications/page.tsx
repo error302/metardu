@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import { createClient } from '@/lib/api-client/client'
 import { logger } from '@/lib/logger'
+import { useTr } from '@/lib/i18n/client'
 
 interface Notification {
   id: string
@@ -61,19 +62,20 @@ function TypeIcon({ type }: { type: Notification['type'] }) {
   )
 }
 
-function relativeTime(iso: string) {
+function relativeTime(iso: string, tr: (key: string, values?: Record<string, string | number>) => string) {
   const diff = Date.now() - new Date(iso).getTime()
   const mins = Math.floor(diff / 60000)
-  if (mins < 1) return 'just now'
-  if (mins < 60) return `${mins}m ago`
+  if (mins < 1) return tr('ui.justNow')
+  if (mins < 60) return tr('ui.mAgo', { count: mins })
   const hours = Math.floor(mins / 60)
-  if (hours < 24) return `${hours}h ago`
+  if (hours < 24) return tr('ui.hAgo', { count: hours })
   const days = Math.floor(hours / 24)
-  if (days < 7) return `${days}d ago`
+  if (days < 7) return tr('ui.dAgo', { count: days })
   return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 }
 
 export default function NotificationsPage() {
+  const tr = useTr()
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<'all' | 'unread'>('all')
@@ -157,15 +159,15 @@ export default function NotificationsPage() {
         {/* Header */}
         <div className="flex items-center justify-between mb-6">
           <div>
-            <h1 className="text-2xl font-bold text-[var(--text-primary)]">Notifications</h1>
+            <h1 className="text-2xl font-bold text-[var(--text-primary)]">{tr('nav.notifications')}</h1>
             <p className="text-sm text-[var(--text-muted)] mt-0.5">
-              {unreadCount > 0 ? `${unreadCount} unread` : 'All caught up'}
+              {unreadCount > 0 ? tr('ui.unreadCount', { count: unreadCount }) : tr('ui.allCaughtUp')}
             </p>
           </div>
           {unreadCount > 0 && (
             <button onClick={markAllRead}
               className="text-sm text-[var(--accent)] hover:text-[var(--accent-dim)] transition-colors">
-              Mark all read
+              {tr('ui.markAllRead')}
             </button>
           )}
         </div>
@@ -179,7 +181,7 @@ export default function NotificationsPage() {
                   ? 'bg-[var(--accent)] text-black'
                   : 'bg-[var(--bg-secondary)] text-[var(--text-muted)] border border-[var(--border-color)]'
               }`}>
-              {f === 'all' ? 'All' : `Unread${unreadCount > 0 ? ` (${unreadCount})` : ''}`}
+              {f === 'all' ? tr('ui.allFilter') : `${tr('ui.unreadFilter')}${unreadCount > 0 ? ` (${unreadCount})` : ''}`}
             </button>
           ))}
         </div>
@@ -211,10 +213,10 @@ export default function NotificationsPage() {
               </svg>
             </div>
             <p className="text-[var(--text-secondary)] font-medium">
-              {filter === 'unread' ? 'No unread notifications' : 'No notifications yet'}
+              {filter === 'unread' ? tr('ui.noUnreadNotifications') : tr('ui.noNotificationsYet')}
             </p>
             <p className="text-sm text-[var(--text-muted)] mt-1">
-              {filter === 'unread' ? 'You\'re all caught up' : 'Activity from your projects will appear here'}
+              {filter === 'unread' ? tr('ui.youreAllCaughtUp') : tr('ui.activityFromProjects')}
             </p>
           </div>
         )}
@@ -241,13 +243,13 @@ export default function NotificationsPage() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-baseline justify-between gap-2">
                       <p className="text-sm font-semibold text-[var(--text-primary)] truncate">{n.title}</p>
-                      <span className="text-xs text-[var(--text-muted)] flex-shrink-0">{relativeTime(n.created_at)}</span>
+                      <span className="text-xs text-[var(--text-muted)] flex-shrink-0">{relativeTime(n.created_at, tr)}</span>
                     </div>
                     <p className="text-sm text-[var(--text-secondary)] mt-0.5 leading-snug">{n.message}</p>
                     {n.action_url && (
                       <Link href={n.action_url} onClick={e => e.stopPropagation()}
                         className="text-xs text-[var(--accent)] hover:text-[var(--accent-dim)] mt-2 inline-block transition-colors">
-                        View →
+                        {tr('ui.view')}
                       </Link>
                     )}
                   </div>
@@ -257,7 +259,7 @@ export default function NotificationsPage() {
                 <button
                   onClick={e => { e.stopPropagation(); dismiss(n.id) }}
                   className="absolute top-2 right-8 opacity-0 group-hover:opacity-100 transition-opacity text-[var(--text-muted)] hover:text-[var(--text-primary)] p-1"
-                  title="Dismiss">
+                  title={tr('ui.dismiss')}>
                   <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
                   </svg>

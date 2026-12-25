@@ -9,6 +9,7 @@ import {
   type CommonPoint,
   type CalibrationResult,
 } from '@/lib/geo/transformationCalibration'
+import { useTr } from '@/lib/i18n/client'
 
 /**
  * Local Transformation Calibration Panel
@@ -37,6 +38,7 @@ const EMPTY_ROW: CommonPointRow = {
 }
 
 export function LocalCalibrationPanel() {
+  const tr = useTr()
   const [rows, setRows] = useState<CommonPointRow[]>([
     { ...EMPTY_ROW, id: 'P1' },
     { ...EMPTY_ROW, id: 'P2' },
@@ -262,7 +264,7 @@ export function LocalCalibrationPanel() {
               />
             </div>
             <div>
-              <label className="text-xs text-zinc-500" htmlFor="project-name">Project Name</label>
+              <label className="text-xs text-zinc-500" htmlFor="project-name">{tr('ui.projectName')}</label>
               <input id="project-name"
                 type="text"
                 value={projectName}

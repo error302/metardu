@@ -4,6 +4,7 @@ import { flushFieldBook } from '@/lib/survey/fieldBookSaveQueue';
 import { useState, useCallback, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { ProjectParcelReview } from '@/components/documents/ParcelPlanExport'
 import type { StageReference } from '@/lib/workspaces/stageReference';
 import { useSession } from 'next-auth/react';
 import { SurveyType } from '@/types/project';
@@ -376,6 +377,12 @@ export default function ProjectWorkspaceClient({ project, workflow, boundaryData
               {saving && <span className="text-xs text-[var(--text-muted)]">Saving…</span>}
             </div>
           </div>
+          <nav aria-label="Project shortcuts" className="flex flex-wrap gap-x-5 text-sm">
+            <Link className="py-3 underline" href="/projects">Manage projects</Link>
+            <Link className="py-3 underline" href="/project/new">New project</Link>
+            <Link className="py-3 underline" href={`/field/collect?projectId=${encodeURIComponent(project.id)}`}>Collect for this project</Link>
+          </nav>
+          {project.surveyType === 'cadastral' && <ProjectParcelReview stations={boundaryData?.adjustedStations} job={project.name} reference={reference} />}
           <div className="mt-4">
             <WorkflowStepper
               projectId={project.id}

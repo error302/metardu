@@ -19,7 +19,7 @@ export async function GET() {
   if (!subscription || subscription.plan === 'free') return new Response(null, { status: 403, headers: privateHeaders })
   const logo = await resolveCompanyLogo(user.id, subscription.plan)
   if (!logo || !supportedTypes.has(logo.mimeType) || !logo.data.length || logo.data.length > 2 * 1024 * 1024) {
-    return new Response(null, { status: 404, headers: privateHeaders })
+    return new Response(null, { status: 404, headers: { ...privateHeaders, "X-Company-Branding": "empty" } })
   }
 
   return new Response(new Uint8Array(logo.data), {

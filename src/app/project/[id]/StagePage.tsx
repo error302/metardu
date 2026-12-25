@@ -36,7 +36,7 @@ export default async function StagePage({ params, stageId }: Props) {
 
   const query = dbClient
     .from('projects')
-    .select('id, user_id, name, project_type, datum, utm_zone, hemisphere, boundary_data')
+    .select('id, user_id, name, project_type, survey_type, datum, utm_zone, hemisphere, boundary_data')
     .eq('id', id)
 
   const { data: project, error } = await query.single()
@@ -92,6 +92,8 @@ export default async function StagePage({ params, stageId }: Props) {
     <StageShell
       projectId={project.id as string}
       projectName={project.name as string}
+      engineering={/^(engineering|road|road_survey|construction)$/i.test(String(project.survey_type))}
+      cadastral={/^(cadastral|boundary|boundary_survey|subdivision)$/i.test(String(project.survey_type))}
       stageId={stageId}
       boundaryData={(project.boundary_data as StageBoundaryData | null) ?? null}
       reference={reference}

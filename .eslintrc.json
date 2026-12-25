@@ -200,6 +200,7 @@
         "scripts/**/*.cjs",
         "tests/**/*.js",
         "tests/**/*.mjs",
+        "tests/**/*.cjs",
         "eslint-plugin-metardu/**/*.js",
         "eslint-plugin-metardu/**/*.cjs",
         "data/**/*.cjs",

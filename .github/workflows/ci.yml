@@ -640,7 +640,9 @@ jobs:
     name: Axe-core WCAG Sweep
     # Playwright 1.59 does not support the ubuntu-26.04 runner selected by latest.
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Cold compilation of all 99 routes took nine minutes; allow the full
+    # unchanged two-worker sweep and its evidence upload to finish.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

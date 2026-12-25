@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 import { logger } from '@/lib/logger'
+import { useTr } from '@/lib/i18n/client'
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -33,6 +34,7 @@ interface DroneTask {
 // ─── Upload Section ─────────────────────────────────────────────────────────
 
 function UploadSection({ onTaskCreated }: { onTaskCreated: (taskId: string) => void }) {
+  const tr = useTr()
   const [uploading, setUploading] = useState(false)
   const [progress, setProgress] = useState(0)
   const [taskName, setTaskName] = useState(`Drone Survey ${new Date().toLocaleDateString()}`)
@@ -101,7 +103,7 @@ function UploadSection({ onTaskCreated }: { onTaskCreated: (taskId: string) => v
       <div className="space-y-4">
         {/* Task name */}
         <div>
-          <label htmlFor="drone-survey-name" className="block text-sm text-[var(--text-muted)] mb-2">Survey Name</label>
+          <label htmlFor="drone-survey-name" className="block text-sm text-[var(--text-muted)] mb-2">{tr('ui.surveyName')}</label>
           <input
             id="drone-survey-name"
             type="text"

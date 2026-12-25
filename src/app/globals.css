@@ -41,7 +41,7 @@ h1, h2, h3 { text-wrap: balance; }
   --surface-overlay: #222427;
   --ink: #F7F4F0;
   --ink-secondary: #B8B2AB;
-  --ink-muted: #8D8880;
+  --ink-muted: #A39E96;
   --line: #2B2F31;
   --line-hover: #3E4447;
 
@@ -209,7 +209,7 @@ html[data-theme="light"] {
   --surface-overlay: #222427;
   --ink: #F7F4F0;
   --ink-secondary: #B8B2AB;
-  --ink-muted: #8D8880;
+  --ink-muted: #A39E96;
   --line: #2B2F31;
   --line-hover: #3E4447;
 
@@ -726,18 +726,25 @@ html.field-mode small {
     overflow-y: visible;
   }
 
-  /* Editorial serif for display headings — applied via .font-display utility or h1.display */
+  /* Display headings use the same Geist face as the navigation bar. */
   h1.display, .font-display, .font-serif {
     font-family: var(--font-display);
     letter-spacing: -0.025em;
-    line-height: 1.05;
-    font-weight: 400;
+    line-height: 1.15;
+    font-weight: 600;
   }
 
-  /* Monospace for coordinates, bearings, tabular data */
+  /* Monospace stays on coordinates, bearings, code and tabular survey figures. */
   .font-mono, code, kbd, pre, .font-tabular {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
+  }
+
+  /* Uppercase interface labels follow the navigation sans, not the mono face. */
+  .font-mono.uppercase,
+  .uppercase.font-mono {
+    font-family: var(--font-sans);
+    font-variant-numeric: normal;
   }
 
   /* --- Text selection -------------------------------------------------- */
@@ -1272,6 +1279,7 @@ html.outdoor-mode [class*="text-red"], html.outdoor-mode [class*="text-purple"] 
   white-space: nowrap;
   border: 0;
 }
+
 
 /* Focus visible — keyboard navigation indicator */
 *:focus-visible {

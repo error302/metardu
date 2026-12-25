@@ -185,7 +185,7 @@ export function SubscriptionProvider({ children }: { children: React.ReactNode }
   }, [authResolved, loadSubscription, resetState, userId])
 
   // Admin always has full access, regardless of plan
-  const canCreateProject = isAdmin || plan !== 'free' || projectCount < 1
+  const canCreateProject = isAdmin || TIERS[plan].maxProjects < 0 || projectCount < TIERS[plan].maxProjects
   const canAddPoints = true
 
   function hasFeature(feature: string) {

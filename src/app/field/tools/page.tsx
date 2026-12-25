@@ -1,8 +1,10 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { ChevronRight, Compass, LandPlot, NotebookPen, Ruler } from 'lucide-react'
+import { tr } from '@/lib/i18n/runtime'
+import { getServerTranslator } from '@/lib/i18n/server'
 
-export const metadata: Metadata = { title: 'Field tools | METARDU' }
+export const metadata: Metadata = { title: tr('ui.fieldTools') + ' | METARDU' }
 
 const tools = [
   { href: '/tools/distance', label: 'Distance and bearing', detail: 'Calculate a grid distance and bearing from two coordinates.', icon: Compass },
@@ -11,10 +13,11 @@ const tools = [
   { href: '/tools/two-peg-test', label: 'Two-peg test', detail: 'Check level collimation from staff readings.', icon: Ruler },
 ]
 
-export default function FieldToolsPage() {
+export default async function FieldToolsPage() {
+  const t = await getServerTranslator()
   return (
     <section className="mx-auto max-w-xl px-4 py-6 sm:px-6">
-      <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">Field tools</h1>
+      <h1 className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">{t('ui.fieldTools')}</h1>
       <p className="mt-1 text-sm text-[var(--text-secondary)]">Quick checks for use on site.</p>
       <ul className="mt-5 divide-y divide-[var(--border-color)] rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)]">
         {tools.map(({ href, label, detail, icon: Icon }) => (

@@ -5,6 +5,7 @@ import {
   STATIONS, NETWORKS, getNearestStations, getCounties, distanceKm,
   CORSStation, NetworkId,
 } from '@/lib/integrations/kencors'
+import { useTr } from '@/lib/i18n/client'
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
@@ -110,6 +111,7 @@ function NetworkCard({ net }: { net: typeof NETWORKS[NetworkId] }) {
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function KenCORSPage() {
+  const tr = useTr()
   const [filterNetwork, setFilterNetwork] = useState<'' | NetworkId>('')
   const [filterCounty,  setFilterCounty]  = useState('')
   const [search, setSearch]               = useState('')
@@ -166,7 +168,7 @@ export default function KenCORSPage() {
 
         {/* Header */}
         <div className="mb-8">
-          <h1 className="text-2xl font-bold text-[var(--text-primary)]">Kenya CORS Network</h1>
+          <h1 className="text-2xl font-bold text-[var(--text-primary)]">{tr('ui.kenyaCorsNetwork')}</h1>
           <p className="text-sm text-[var(--text-muted)] mt-1">
             Real-time GNSS corrections via Muya CORS, AGL CORS, and Survey of Kenya KenCORS.
             Review nearby reference-station options and verify availability with the provider.

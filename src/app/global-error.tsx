@@ -23,7 +23,7 @@ export default function GlobalError({
   }, [error])
 
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <body style={{ background: "var(--bg-primary, #0a0a0f)", color: "var(--text-primary, #e5e5e5)", fontFamily: 'var(--font-sans)' }}>
         <AppErrorBoundary error={error} reset={reset} context="METARDU encountered a critical error" />
       </body>

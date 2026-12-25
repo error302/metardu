@@ -52,6 +52,7 @@ function calculateRMSE(errors: number[]): number {
 }
 
 function DroneSurveyPage() {
+  const tr = useTr()
   const { t } = useLanguage()
   const [activeTab, setActiveTab] = useState<TabId>('planning');
   const [printMeta, setPrintMeta] = useState<PrintMeta>(defaultPrintMeta);
@@ -315,7 +316,7 @@ function DroneSurveyPage() {
                       <th>Name</th>
                       <th>Easting (m)</th>
                       <th>Northing (m)</th>
-                      <th>Elevation (m)</th>
+                      <th>{tr('ui.elevationM')}</th>
                       <th>Status</th>
                     </tr>
                   </thead>
@@ -654,6 +655,7 @@ function DroneSurveyPage() {
 // the page level. Server-side enforcement for any export API this
 // tool calls happens via the requirePlan() decorator on the route.
 import { ToolGate } from '@/components/shared/ToolGate'
+import { useTr } from '@/lib/i18n/client'
 
 export default function DroneSurveyPageGated() {
   return (

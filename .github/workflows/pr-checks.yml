@@ -13,7 +13,8 @@ jobs:
   check:
     name: Type Check, Lint, Build & Test
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Match the full CI coverage job's bounded two-worker run, plus build/lint.
+    timeout-minutes: 75
 
     steps:
       - name: Checkout
@@ -126,8 +127,8 @@ jobs:
       - name: Run tests
         # AUDIT FIX (2026-07-05): Add --coverage so the coverageThreshold
         # config in jest.config.js is enforced.
-        run: npx jest --silent --coverage --coverageReporters=text-summary --passWithNoTests
-        timeout-minutes: 5
+        run: npx jest --maxWorkers=2 --silent --coverage --coverageReporters=text-summary
+        timeout-minutes: 45
 
       # AUDIT FIX (2026-08-03): the static export can only contain pages that
       # are renderable without a server. API routes, dynamic web routes and
@@ -191,7 +192,8 @@ jobs:
     # Protected routes (/fieldbook, /admin*) are excluded — they need a
     # seeded Postgres + login which this job does not provision.
     name: Axe-core WCAG Sweep
-    runs-on: ubuntu-latest
+    # Locked Playwright 1.59.1 cannot install Chromium on Ubuntu 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       # fetch-depth 0 so origin/main exists locally: the sweep diffs against it

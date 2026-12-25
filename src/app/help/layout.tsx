@@ -1,7 +1,8 @@
 import type { Metadata } from 'next'
+import { tr } from '@/lib/i18n/runtime'
 
 export const metadata: Metadata = {
-  title: 'Help & Support — METARDU',
+  title: tr('ui.helpAndSupport') + ' — METARDU',
   description: 'Find answers about field collection, document generation, GNSS connection, NTRIP corrections, NLIMS export, and more.',
   alternates: { canonical: '/help' },
 }

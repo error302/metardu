@@ -20,6 +20,7 @@ import {
   FolderOpen, Link2,
 } from 'lucide-react'
 import { useMapContext } from '@/app/map/MapReactContext'
+import { useTr } from '@/lib/i18n/client'
 import { validateCoordinateRange } from '@/lib/spatial/projectCrs'
 import { CogoInfoPanel } from '@/app/map/components/CogoInfoPanel'
 import { CogoToolsPanel } from '@/app/map/components/CogoToolsPanel'
@@ -54,14 +55,16 @@ interface CategoryDef {
   accent: string
 }
 
-const LAYERS_CATEGORY: CategoryDef = { id: 'layers', icon: Layers, label: 'Layers', shortcut: '5', accent: '#D17B47' }
+const LAYERS_CATEGORY: CategoryDef = { id: 'layers', icon: Layers, label: 'ui.mapDock.catLayers', shortcut: '5', accent: '#D17B47' }
 
+// `label` holds the translation key; resolved with tr() at render time so the
+// dock follows the active language without remounting.
 const CATEGORIES: CategoryDef[] = [
-  { id: 'recon',   icon: Binoculars,  label: 'Recon',   shortcut: '1', accent: '#D17B47' },
-  { id: 'capture', icon: Crosshair,   label: 'Capture', shortcut: '2', accent: '#D17B47' },
-  { id: 'compute', icon: Calculator,  label: 'Compute', shortcut: '3', accent: '#D17B47' },
-  { id: 'setout',  icon: Target,      label: 'Set Out', shortcut: '4', accent: '#D17B47' },
-  { id: 'export',  icon: Download,    label: 'Export',  shortcut: '6', accent: '#D17B47' },
+  { id: 'recon',   icon: Binoculars,  label: 'ui.mapDock.catRecon',   shortcut: '1', accent: '#D17B47' },
+  { id: 'capture', icon: Crosshair,   label: 'ui.mapDock.catCapture', shortcut: '2', accent: '#D17B47' },
+  { id: 'compute', icon: Calculator,  label: 'ui.mapDock.catCompute', shortcut: '3', accent: '#D17B47' },
+  { id: 'setout',  icon: Target,      label: 'ui.mapDock.catSetout',  shortcut: '4', accent: '#D17B47' },
+  { id: 'export',  icon: Download,    label: 'ui.mapDock.catExport',  shortcut: '6', accent: '#D17B47' },
 ]
 
 // ---------------------------------------------------------------------------
@@ -107,7 +110,7 @@ function ActionBtn({ label, icon, isActive, onClick, danger, shortcut, disabled,
       `}
     >
       <span className="w-4 h-4 shrink-0">{icon}</span>
-      <span className="flex-1 text-left">{label}</span>
+      <span className="flex-1 text-start">{label}</span>
       {shortcut && !disabled && (
         <kbd className="px-1 py-0.5 rounded bg-white/[0.03] border border-white/[0.06] text-[8px] text-[var(--text-muted)] font-mono">
           {shortcut}
@@ -154,6 +157,7 @@ function ToolBtn({ label, icon, isActive, onClick, disabled, disabledReason }: {
 // ---------------------------------------------------------------------------
 
 function ProjectBadge() {
+  const tr = useTr()
   const searchParams = useSearchParams()
   const projectId = searchParams.get('projectId')
   if (!projectId) return null
@@ -161,10 +165,10 @@ function ProjectBadge() {
     <a
       href={`/project/${projectId}`}
       className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] border border-[color-mix(in_srgb,var(--accent)_20%,transparent)] text-[9px] font-semibold text-[var(--accent)] hover:bg-[color-mix(in_srgb,var(--accent)_20%,transparent)] transition-colors no-underline"
-      title="Go to linked project"
+      title={tr('ui.mapDock.goToLinkedProject')}
     >
       <Link2 className="w-2.5 h-2.5" />
-      Project
+      {tr('ui.mapDock.projectBadge')}
     </a>
   )
 }
@@ -205,32 +209,33 @@ function extractPolygonVertices(feature: import('ol/Feature').default | null, vi
 // ---------------------------------------------------------------------------
 
 export const ReconContent = memo(function ReconContent({ onFitProject }: { onFitProject: () => void }) {
+  const tr = useTr()
   const { fitToKenya, fitToDrawn, gpsTracking, gpsPos, toggleGPS, featureCount, schemeProjectId, currentSurveyCrs } = useMapContext()
 
   return (
     <div className="space-y-0.5">
-      <SectionLabel>Search</SectionLabel>
+      <SectionLabel>{tr('ui.mapDock.search')}</SectionLabel>
       <MapCoordSearch />
-      <p className="px-1 pt-1 text-xs text-[var(--text-secondary)]">Enter latitude, longitude or an E/N pair in the selected survey grid. Beacon and parcel search checks features loaded on this map.</p>
+      <p className="px-1 pt-1 text-xs text-[var(--text-secondary)]">{tr('ui.mapDock.searchHint')}</p>
 
-      <SectionLabel>Fit View</SectionLabel>
-      <ActionBtn label="Fit to Kenya" icon={<Globe className="w-4 h-4" />} isActive={false} onClick={fitToKenya} />
-      {schemeProjectId && <ActionBtn label="Fit to project points" icon={<MapPinned className="w-4 h-4" />} isActive={false} onClick={onFitProject} disabled={!currentSurveyCrs} />}
-      <ActionBtn label="Fit to sketches" icon={<PenTool className="w-4 h-4" />} isActive={false} onClick={fitToDrawn} disabled={featureCount === 0} />
+      <SectionLabel>{tr('ui.mapDock.fitView')}</SectionLabel>
+      <ActionBtn label={tr('ui.mapDock.fitToKenya')} icon={<Globe className="w-4 h-4" />} isActive={false} onClick={fitToKenya} />
+      {schemeProjectId && <ActionBtn label={tr('ui.mapDock.fitToProjectPoints')} icon={<MapPinned className="w-4 h-4" />} isActive={false} onClick={onFitProject} disabled={!currentSurveyCrs} />}
+      <ActionBtn label={tr('ui.mapDock.fitToSketches')} icon={<PenTool className="w-4 h-4" />} isActive={false} onClick={fitToDrawn} disabled={featureCount === 0} />
 
       <SectionLabel>GPS</SectionLabel>
       <ActionBtn
-        label={gpsTracking ? 'Stop device GPS' : 'Locate with device GPS'}
+        label={gpsTracking ? tr('ui.mapDock.stopDeviceGps') : tr('ui.mapDock.locateDeviceGps')}
         icon={<Navigation className="w-4 h-4" />}
         isActive={gpsTracking}
         pressed={gpsTracking}
         onClick={toggleGPS}
       />
       {gpsTracking && <p role="status" className="px-1 text-xs text-[var(--text-secondary)]">
-        {gpsPos ? 'Device location active. Use a survey receiver for measured observations.' : 'Waiting for a device location. Check browser location permissions.'}
+        {gpsPos ? tr('ui.mapDock.gpsActiveHint') : tr('ui.mapDock.gpsWaitingHint')}
       </p>}
 
-      <SectionLabel>Bookmarks</SectionLabel>
+      <SectionLabel>{tr('ui.mapDock.bookmarks')}</SectionLabel>
       <BookmarkPanel />
     </div>
   )
@@ -242,6 +247,7 @@ export const ReconContent = memo(function ReconContent({ onFitProject }: { onFit
  * needs a project, and sketches without one have nowhere durable to live.
  */
 function CaptureProjectPicker() {
+  const tr = useTr()
   const [projects, setProjects] = useState<Array<{ id: string; name: string }>>([])
   const [selected, setSelected] = useState('')
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -261,14 +267,15 @@ function CaptureProjectPicker() {
           : []
         setProjects(list)
       })
-      .catch(() => { if (!cancelled) setLoadError('Projects could not be loaded. Check your connection and sign-in, then reopen Capture.') })
+      .catch(() => { if (!cancelled) setLoadError(tr('ui.mapDock.projectsLoadError')) })
     return () => { cancelled = true }
-  }, [])
+    // `tr` is the stable module-level translator; listed to satisfy exhaustive-deps.
+  }, [tr])
 
   return (
     <div className="grid gap-2" data-testid="capture-project-picker">
       <label htmlFor="capture-project-picker" className="text-xs font-medium text-[var(--text-secondary)]">
-        Link a project to start capturing
+        {tr('ui.mapDock.linkProjectLabel')}
       </label>
       <select
         id="capture-project-picker"
@@ -276,21 +283,21 @@ function CaptureProjectPicker() {
         onChange={(event) => setSelected(event.target.value)}
         className="min-h-12 w-full rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 text-sm text-[var(--text-primary)]"
       >
-        <option value="">Choose a project…</option>
+        <option value="">{tr('ui.mapDock.chooseProject')}</option>
         {projects.map((project) => (
           <option key={project.id} value={project.id}>{project.name}</option>
         ))}
       </select>
       {loadError && <p role="alert" className="text-xs text-red-300">{loadError}</p>}
       {!loadError && projects.length === 0 && (
-        <p className="text-xs text-[var(--text-muted)]">No projects found yet. Create one from Projects, then return here.</p>
+        <p className="text-xs text-[var(--text-muted)]">{tr('ui.mapDock.noProjectsYet')}</p>
       )}
       <Link
         href={selected ? `/map?projectId=${encodeURIComponent(selected)}` : '#'}
         aria-disabled={!selected || undefined}
         className={`btn btn-secondary min-h-12 ${selected ? '' : 'pointer-events-none opacity-40'}`}
       >
-        Open project map
+        {tr('ui.mapDock.openProjectMap')}
       </Link>
     </div>
   )
@@ -300,6 +307,7 @@ export const CaptureContent = memo(function CaptureContent({
   onPointSaved, onSketchStart,
 }: { onPointSaved: () => void; onSketchStart: () => void }) {
   const ctx = useMapContext()
+  const tr = useTr()
   const { selectedFeature, currentSurveyCrs, schemeProjectId } = ctx
   const availability = getCaptureAvailability({ projectId: schemeProjectId, surveyCrs: currentSurveyCrs })
   const viewCrs = ctx.mapInstance.current?.getView().getProjection().getCode() ?? null
@@ -311,7 +319,7 @@ export const CaptureContent = memo(function CaptureContent({
 
   return (
     <div className="space-y-0.5">
-      <SectionLabel>Project points</SectionLabel>
+      <SectionLabel>{tr('ui.mapDock.projectPoints')}</SectionLabel>
       {availability.reason && (
         <p role="status" className="mb-2 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-200">
           {availability.reason}
@@ -321,35 +329,35 @@ export const CaptureContent = memo(function CaptureContent({
         {schemeProjectId ? <ManualPointEntry projectId={schemeProjectId} onSaved={onPointSaved} /> : <CaptureProjectPicker />}
         {availability.canRegisterPoints ? (
           <>
-            <Link href={schemeProjectId ? `/field/collect?projectId=${encodeURIComponent(schemeProjectId)}` : '/field/collect'} prefetch={false} className="btn btn-secondary min-h-11">Measure with instrument</Link>
-            <Link href={schemeProjectId ? `/import?projectId=${encodeURIComponent(schemeProjectId)}` : '/import'} prefetch={false} className="btn btn-secondary min-h-11">Import controller file</Link>
+            <Link href={schemeProjectId ? `/field/collect?projectId=${encodeURIComponent(schemeProjectId)}` : '/field/collect'} prefetch={false} className="btn btn-secondary min-h-11">{tr('ui.mapDock.measureWithInstrument')}</Link>
+            <Link href={schemeProjectId ? `/import?projectId=${encodeURIComponent(schemeProjectId)}` : '/import'} prefetch={false} className="btn btn-secondary min-h-11">{tr('ui.mapDock.importControllerFile')}</Link>
           </>
         ) : (
           <>
-            <button type="button" disabled title={availability.reason ?? undefined} className="btn btn-secondary min-h-11 opacity-40 cursor-not-allowed">Measure with instrument</button>
-            <button type="button" disabled title={availability.reason ?? undefined} className="btn btn-secondary min-h-11 opacity-40 cursor-not-allowed">Import controller file</button>
+            <button type="button" disabled title={availability.reason ?? undefined} className="btn btn-secondary min-h-11 opacity-40 cursor-not-allowed">{tr('ui.mapDock.measureWithInstrument')}</button>
+            <button type="button" disabled title={availability.reason ?? undefined} className="btn btn-secondary min-h-11 opacity-40 cursor-not-allowed">{tr('ui.mapDock.importControllerFile')}</button>
           </>
         )}
       </div>
-      <SectionLabel>Map sketch</SectionLabel>
-      <p className="px-1 pb-1 text-xs text-[var(--text-secondary)]">Sketches (dashed) stay in the drawing and are excluded from survey exports. Use Project points for field records.</p>
+      <SectionLabel>{tr('ui.mapDock.mapSketch')}</SectionLabel>
+      <p className="px-1 pb-1 text-xs text-[var(--text-secondary)]">{tr('ui.mapDock.sketchHint')}</p>
       <div className="grid grid-cols-3 gap-1.5">
-        <ToolBtn label="Sketch point"   icon={<MapPin className="w-5 h-5" />}  isActive={ctx.drawMode === 'Point'}      onClick={() => ctx.toggleDraw('Point')}      disabled={!availability.canSketch} disabledReason={availability.reason ?? undefined} />
-        <ToolBtn label="Line"    icon={<PenTool className="w-5 h-5" />} isActive={ctx.drawMode === 'LineString'} onClick={() => { ctx.toggleDraw('LineString'); onSketchStart() }} disabled={!availability.canSketch} disabledReason={availability.reason ?? undefined} />
-        <ToolBtn label="Polygon" icon={<Hexagon className="w-5 h-5" />} isActive={ctx.drawMode === 'Polygon'}    onClick={() => { ctx.toggleDraw('Polygon'); onSketchStart() }}    disabled={!availability.canSketch} disabledReason={availability.reason ?? undefined} />
-        <ToolBtn label="Circle"  icon={<Circle className="w-5 h-5" />}  isActive={ctx.drawMode === 'Circle'}     onClick={() => ctx.toggleDraw('Circle')}     disabled={!availability.canSketch} disabledReason={availability.reason ?? undefined} />
+        <ToolBtn label={tr('ui.mapDock.sketchPoint')}   icon={<MapPin className="w-5 h-5" />}  isActive={ctx.drawMode === 'Point'}      onClick={() => ctx.toggleDraw('Point')}      disabled={!availability.canSketch} disabledReason={availability.reason ?? undefined} />
+        <ToolBtn label={tr('ui.mapDock.line')}    icon={<PenTool className="w-5 h-5" />} isActive={ctx.drawMode === 'LineString'} onClick={() => { ctx.toggleDraw('LineString'); onSketchStart() }} disabled={!availability.canSketch} disabledReason={availability.reason ?? undefined} />
+        <ToolBtn label={tr('ui.mapDock.polygon')} icon={<Hexagon className="w-5 h-5" />} isActive={ctx.drawMode === 'Polygon'}    onClick={() => { ctx.toggleDraw('Polygon'); onSketchStart() }}    disabled={!availability.canSketch} disabledReason={availability.reason ?? undefined} />
+        <ToolBtn label={tr('ui.mapDock.circle')}  icon={<Circle className="w-5 h-5" />}  isActive={ctx.drawMode === 'Circle'}     onClick={() => ctx.toggleDraw('Circle')}     disabled={!availability.canSketch} disabledReason={availability.reason ?? undefined} />
       </div>
 
-      <SectionLabel>Measure</SectionLabel>
+      <SectionLabel>{tr('ui.mapDock.measure')}</SectionLabel>
       <div className="grid grid-cols-2 gap-1.5">
-        <ToolBtn label="Distance" icon={<Ruler className="w-5 h-5" />}  isActive={ctx.measureMode === 'distance'} onClick={() => { ctx.toggleMeasure('distance'); onSketchStart() }} disabled={!availability.canSketch} disabledReason={availability.reason ?? undefined} />
-        <ToolBtn label="Area"     icon={<Hexagon className="w-5 h-5" />} isActive={ctx.measureMode === 'area'}     onClick={() => { ctx.toggleMeasure('area'); onSketchStart() }}         disabled={!availability.canSketch} disabledReason={availability.reason ?? undefined} />
+        <ToolBtn label={tr('ui.mapDock.measureDistance')} icon={<Ruler className="w-5 h-5" />}  isActive={ctx.measureMode === 'distance'} onClick={() => { ctx.toggleMeasure('distance'); onSketchStart() }} disabled={!availability.canSketch} disabledReason={availability.reason ?? undefined} />
+        <ToolBtn label={tr('ui.mapDock.measureArea')}     icon={<Hexagon className="w-5 h-5" />} isActive={ctx.measureMode === 'area'}     onClick={() => { ctx.toggleMeasure('area'); onSketchStart() }}         disabled={!availability.canSketch} disabledReason={availability.reason ?? undefined} />
       </div>
       {ctx.measureResult && (
         <div className="mt-1 p-2.5 rounded-lg bg-white/[0.02] border border-white/[0.06]">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <span className="text-[10px] text-[var(--text-muted)] uppercase tracking-[0.15em] font-semibold">Result</span>
+              <span className="text-[10px] text-[var(--text-muted)] uppercase tracking-[0.15em] font-semibold">{tr('ui.mapDock.result')}</span>
               <p className="text-sm text-[var(--text-primary)] font-mono mt-1">{ctx.measureResult}</p>
             </div>
             {/* A finished measurement used to stay on the canvas forever: it is
@@ -359,47 +367,50 @@ export const CaptureContent = memo(function CaptureContent({
               onClick={() => ctx.toggleMeasure('none')}
               className="shrink-0 rounded-md border border-white/10 px-3 py-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-white/25 hover:text-[var(--text-primary)] min-h-[44px]"
             >
-              Clear
+              {tr('ui.mapDock.clear')}
             </button>
           </div>
         </div>
       )}
 
-      <SectionLabel>Annotations</SectionLabel>
+      <SectionLabel>{tr('ui.mapDock.annotations')}</SectionLabel>
+      <Link href="/tools/survey-markup" className="flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border-color)] px-3 text-sm text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]">
+        <MapPinned className="h-4 w-4 shrink-0" /> {tr('ui.mapDock.surveyIssueMarkup')}
+      </Link>
       <ActionBtn
-        label={ctx.showAnnotations ? 'Annotations On' : 'Bearing Annotations'}
+        label={ctx.showAnnotations ? tr('ui.mapDock.annotationsOn') : tr('ui.mapDock.bearingAnnotations')}
         icon={<Eye className="w-4 h-4" />}
         isActive={ctx.showAnnotations}
         onClick={ctx.toggleAnnotations}
       />
 
-      <SectionLabel>Edit</SectionLabel>
-      <ActionBtn label="Move Sketch" icon={<Move className="w-4 h-4" />} isActive={ctx.moveMode} onClick={ctx.toggleMove} disabled={!availability.canSketch} />
-      <ActionBtn label="Modify Vertices" icon={<Edit3 className="w-4 h-4" />} isActive={ctx.editMode} onClick={ctx.toggleEdit} disabled={!availability.canSketch} />
+      <SectionLabel>{tr('ui.mapDock.edit')}</SectionLabel>
+      <ActionBtn label={tr('ui.mapDock.moveSketch')} icon={<Move className="w-4 h-4" />} isActive={ctx.moveMode} onClick={ctx.toggleMove} disabled={!availability.canSketch} />
+      <ActionBtn label={tr('ui.mapDock.modifyVertices')} icon={<Edit3 className="w-4 h-4" />} isActive={ctx.editMode} onClick={ctx.toggleEdit} disabled={!availability.canSketch} />
       <details className="py-2 text-xs text-[var(--text-secondary)]">
-        <summary className="cursor-pointer py-2">Precision vertex controls</summary>
+        <summary className="cursor-pointer py-2">{tr('ui.mapDock.precisionVertexControls')}</summary>
         <VertexEditToolbarContext />
       </details>
-      <ActionBtn label="Delete Selected" icon={<Trash2 className="w-4 h-4" />} isActive={false} onClick={ctx.deleteSelected} disabled={!ctx.selectedFeature} danger shortcut="Del" />
+      <ActionBtn label={tr('ui.mapDock.deleteSelected')} icon={<Trash2 className="w-4 h-4" />} isActive={false} onClick={ctx.deleteSelected} disabled={!ctx.selectedFeature} danger shortcut="Del" />
 
-      <SectionLabel>Advanced</SectionLabel>
+      <SectionLabel>{tr('ui.mapDock.advanced')}</SectionLabel>
       <div className="grid grid-cols-3 gap-1">
-        <ToolBtn label="Split"   icon={<Scissors className="w-4 h-4" />}  isActive={ctx.activeDigitizingTool === 'split'}   onClick={() => ctx.setActiveDigitizingTool(ctx.activeDigitizingTool === 'split'   ? null : 'split')}   disabled={!availability.canSketch} disabledReason={availability.reason ?? undefined} />
-        <ToolBtn label="Merge"   icon={<GitMerge className="w-4 h-4" />}  isActive={ctx.activeDigitizingTool === 'merge'}   onClick={() => ctx.setActiveDigitizingTool(ctx.activeDigitizingTool === 'merge'   ? null : 'merge')}   disabled={!availability.canSketch} disabledReason={availability.reason ?? undefined} />
-        <ToolBtn label="Reshape" icon={<RefreshCw className="w-4 h-4" />} isActive={ctx.activeDigitizingTool === 'reshape'} onClick={() => ctx.setActiveDigitizingTool(ctx.activeDigitizingTool === 'reshape' ? null : 'reshape')} disabled={!availability.canSketch} disabledReason={availability.reason ?? undefined} />
-        <ToolBtn label="Rotate"  icon={<RefreshCw className="w-4 h-4" />} isActive={ctx.activeDigitizingTool === 'rotate'}  onClick={() => ctx.setActiveDigitizingTool(ctx.activeDigitizingTool === 'rotate'  ? null : 'rotate')}  disabled={!availability.canSketch} disabledReason={availability.reason ?? undefined} />
-        <ToolBtn label="Offset"  icon={<Ruler className="w-4 h-4" />}     isActive={ctx.activeDigitizingTool === 'offset'}  onClick={() => ctx.setActiveDigitizingTool(ctx.activeDigitizingTool === 'offset'  ? null : 'offset')}  disabled={!availability.canSketch} disabledReason={availability.reason ?? undefined} />
+        <ToolBtn label={tr('ui.mapDock.split')}   icon={<Scissors className="w-4 h-4" />}  isActive={ctx.activeDigitizingTool === 'split'}   onClick={() => ctx.setActiveDigitizingTool(ctx.activeDigitizingTool === 'split'   ? null : 'split')}   disabled={!availability.canSketch} disabledReason={availability.reason ?? undefined} />
+        <ToolBtn label={tr('ui.mapDock.merge')}   icon={<GitMerge className="w-4 h-4" />}  isActive={ctx.activeDigitizingTool === 'merge'}   onClick={() => ctx.setActiveDigitizingTool(ctx.activeDigitizingTool === 'merge'   ? null : 'merge')}   disabled={!availability.canSketch} disabledReason={availability.reason ?? undefined} />
+        <ToolBtn label={tr('ui.mapDock.reshape')} icon={<RefreshCw className="w-4 h-4" />} isActive={ctx.activeDigitizingTool === 'reshape'} onClick={() => ctx.setActiveDigitizingTool(ctx.activeDigitizingTool === 'reshape' ? null : 'reshape')} disabled={!availability.canSketch} disabledReason={availability.reason ?? undefined} />
+        <ToolBtn label={tr('ui.mapDock.rotate')}  icon={<RefreshCw className="w-4 h-4" />} isActive={ctx.activeDigitizingTool === 'rotate'}  onClick={() => ctx.setActiveDigitizingTool(ctx.activeDigitizingTool === 'rotate'  ? null : 'rotate')}  disabled={!availability.canSketch} disabledReason={availability.reason ?? undefined} />
+        <ToolBtn label={tr('ui.mapDock.offset')}  icon={<Ruler className="w-4 h-4" />}     isActive={ctx.activeDigitizingTool === 'offset'}  onClick={() => ctx.setActiveDigitizingTool(ctx.activeDigitizingTool === 'offset'  ? null : 'offset')}  disabled={!availability.canSketch} disabledReason={availability.reason ?? undefined} />
       </div>
 
       {ctx.activeDigitizingTool === 'offset' && (
         <div className="mt-1 p-2.5 rounded-lg bg-white/[0.02] border border-white/[0.06] space-y-2">
           <div className="flex items-center gap-2">
-            <span className="font-mono text-[9px] text-[var(--text-muted)] uppercase">Distance:</span>
-            <input aria-label="Offset distance" type="range" min="-50" max="50" step="1" value={ctx.offsetDistance} onChange={e => ctx.setOffsetDistance(parseFloat(e.target.value))} className="flex-1" />
+            <span className="font-mono text-[9px] text-[var(--text-muted)] uppercase">{tr('ui.mapDock.distanceLabel')}</span>
+            <input aria-label={tr('ui.mapDock.offsetDistanceAria')} type="range" min="-50" max="50" step="1" value={ctx.offsetDistance} onChange={e => ctx.setOffsetDistance(parseFloat(e.target.value))} className="flex-1" />
             <span className="font-mono text-[10px] text-[var(--text-primary)] w-10 text-right">{ctx.offsetDistance}m</span>
           </div>
           <button onClick={ctx.applyOneShotTool} className="w-full py-1.5 rounded-lg bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] text-[10px] font-semibold text-[var(--accent)] hover:bg-[color-mix(in_srgb,var(--accent)_25%,transparent)] transition-colors">
-            Create Offset
+            {tr('ui.mapDock.createOffset')}
           </button>
         </div>
       )}
@@ -407,12 +418,12 @@ export const CaptureContent = memo(function CaptureContent({
       {ctx.activeDigitizingTool === 'rotate' && (
         <div className="mt-1 p-2.5 rounded-lg bg-white/[0.02] border border-white/[0.06] space-y-2">
           <div className="flex items-center gap-2">
-            <span className="font-mono text-[9px] text-[var(--text-muted)] uppercase">Angle:</span>
-            <input aria-label="Rotation angle" type="range" min="-180" max="360" step="1" value={ctx.rotateAngle} onChange={e => ctx.setRotateAngle(parseFloat(e.target.value))} className="flex-1" />
+            <span className="font-mono text-[9px] text-[var(--text-muted)] uppercase">{tr('ui.mapDock.angleLabel')}</span>
+            <input aria-label={tr('ui.mapDock.rotationAngleAria')} type="range" min="-180" max="360" step="1" value={ctx.rotateAngle} onChange={e => ctx.setRotateAngle(parseFloat(e.target.value))} className="flex-1" />
             <span className="font-mono text-[10px] text-[var(--text-primary)] w-10 text-right">{ctx.rotateAngle}°</span>
           </div>
           <button onClick={ctx.applyOneShotTool} className="w-full py-1.5 rounded-lg bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] text-[10px] font-semibold text-[var(--accent)] hover:bg-[color-mix(in_srgb,var(--accent)_25%,transparent)] transition-colors">
-            Apply Rotation
+            {tr('ui.mapDock.applyRotation')}
           </button>
         </div>
       )}
@@ -420,7 +431,7 @@ export const CaptureContent = memo(function CaptureContent({
       {ctx.activeDigitizingTool === 'merge' && (
         <div className="mt-1 p-2.5 rounded-lg bg-white/[0.02] border border-white/[0.06]">
           <button onClick={ctx.applyOneShotTool} className="w-full py-1.5 rounded-lg bg-[color-mix(in_srgb,var(--accent)_15%,transparent)] border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] text-[10px] font-semibold text-[var(--accent)] hover:bg-[color-mix(in_srgb,var(--accent)_25%,transparent)] transition-colors">
-            Merge Selected Polygons
+            {tr('ui.mapDock.mergeSelectedPolygons')}
           </button>
         </div>
       )}
@@ -429,17 +440,17 @@ export const CaptureContent = memo(function CaptureContent({
         <div className="mt-1 p-2.5 rounded-lg bg-[var(--accent)]/[0.06] border border-[color-mix(in_srgb,var(--accent)_20%,transparent)] flex items-start gap-2">
           <Info className="w-3 h-3 text-[var(--accent)] shrink-0 mt-0.5" />
           <p className="text-[10px] text-[var(--text-secondary)]">
-            {ctx.activeDigitizingTool === 'split'   && 'Draw a line across the polygon to split it. The line must cross at 2 points.'}
-            {ctx.activeDigitizingTool === 'merge'   && 'Shift+click 2+ adjacent polygons, then click Merge.'}
-            {ctx.activeDigitizingTool === 'reshape' && 'Draw a new line across the polygon boundary to reshape it.'}
-            {ctx.activeDigitizingTool === 'rotate'  && 'Click a polygon, adjust the angle slider, then Apply.'}
-            {ctx.activeDigitizingTool === 'offset'  && 'Click a feature, adjust distance, then Create Offset.'}
+            {ctx.activeDigitizingTool === 'split'   && tr('ui.mapDock.splitHint')}
+            {ctx.activeDigitizingTool === 'merge'   && tr('ui.mapDock.mergeHint')}
+            {ctx.activeDigitizingTool === 'reshape' && tr('ui.mapDock.reshapeHint')}
+            {ctx.activeDigitizingTool === 'rotate'  && tr('ui.mapDock.rotateHint')}
+            {ctx.activeDigitizingTool === 'offset'  && tr('ui.mapDock.offsetHint')}
           </p>
         </div>
       )}
 
       <ActionBtn
-        label="Snapping settings"
+        label={tr('ui.mapDock.snappingSettings')}
         icon={<Magnet className="w-4 h-4" />}
         isActive={ctx.showSnappingOptions}
         pressed={ctx.showSnappingOptions}
@@ -447,29 +458,29 @@ export const CaptureContent = memo(function CaptureContent({
       />
 
       {ctx.selectedFeature && (
-        <ActionBtn label="Fit selected sketch" icon={<Crosshair className="h-4 w-4" />}
+        <ActionBtn label={tr('ui.mapDock.fitSelectedSketch')} icon={<Crosshair className="h-4 w-4" />}
           isActive={false} onClick={ctx.fitSelectedSketch} />
       )}
       {ctx.selectedFeature && (
         <div className="mt-1 p-2.5 rounded-lg bg-white/[0.02] border border-white/[0.06] space-y-1.5">
-          <span className="text-[10px] text-[var(--text-muted)] uppercase tracking-[0.15em] font-semibold">Feature Name</span>
+          <span className="text-[10px] text-[var(--text-muted)] uppercase tracking-[0.15em] font-semibold">{tr('ui.mapDock.featureName')}</span>
           <input
             type="text"
             value={ctx.featureName}
             onChange={(e) => ctx.updateFeatureName(e.target.value)}
-            aria-label="Feature name"
-            placeholder="Feature name…"
+            aria-label={tr('ui.mapDock.featureName')}
+            placeholder={tr('ui.mapDock.featureNamePlaceholder')}
             className="w-full h-7 bg-white/[0.03] border border-white/[0.07] rounded-md px-2 text-[11px] text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[color-mix(in_srgb,var(--accent)_40%,transparent)] transition-colors"
           />
         </div>
       )}
 
       {ctx.selectedFeature && ['Polygon', 'LineString'].includes(ctx.selectedFeature.getGeometry()?.getType() ?? '') && polygonVertices.length === 0 && (
-        <p role="status" className="text-xs text-[var(--text-muted)]">Topology is not assessed. Select a projected survey reference system and a valid single parcel boundary.</p>
+        <p role="status" className="text-xs text-[var(--text-muted)]">{tr('ui.mapDock.topologyNotAssessed')}</p>
       )}
       {polygonVertices.length >= 3 && (
         <>
-          <SectionLabel>Topology Check</SectionLabel>
+          <SectionLabel>{tr('ui.mapDock.topologyCheck')}</SectionLabel>
           <TopologyGuardrail vertices={polygonVertices} epsg={ctx.currentSurveyCrs} compact />
         </>
       )}
@@ -478,28 +489,30 @@ export const CaptureContent = memo(function CaptureContent({
 })
 
 export const ComputeContent = memo(function ComputeContent() {
+  const tr = useTr()
   const { schemeProjectId } = useMapContext()
   return (
     <div className="space-y-0.5">
-      <SectionLabel>COGO Computation</SectionLabel>
+      <SectionLabel>{tr('ui.mapDock.cogoComputation')}</SectionLabel>
       <CogoToolsPanel />
-      <SectionLabel>Traverse Readout</SectionLabel>
+      <SectionLabel>{tr('ui.mapDock.traverseReadout')}</SectionLabel>
       <CogoInfoPanel />
       <InstantClosureFeedback />
-      <SectionLabel>Parcel Boundary Review</SectionLabel>
+      <SectionLabel>{tr('ui.mapDock.parcelBoundaryReview')}</SectionLabel>
       {schemeProjectId ? (
         <div className="space-y-2 px-1 text-xs">
-          <p>Choose a parcel in its block register, then review its retained coordinates and boundary order.</p>
+          <p>{tr('ui.mapDock.parcelReviewHint')}</p>
           <Link href={`/project/${schemeProjectId}/scheme/blocks`} className="inline-flex items-center gap-2 rounded-lg border border-[var(--border-color)] px-3 py-2 underline underline-offset-4">
-            <GeomaticsIcon symbol="parcel" className="h-4 w-4" />Open parcel registers
+            <GeomaticsIcon symbol="parcel" className="h-4 w-4" />{tr('ui.mapDock.openParcelRegisters')}
           </Link>
         </div>
-      ) : <p className="px-1 text-xs text-[var(--text-muted)]">Open a project to review a parcel boundary.</p>}
+      ) : <p className="px-1 text-xs text-[var(--text-muted)]">{tr('ui.mapDock.openProjectForBoundary')}</p>}
     </div>
   )
 })
 
 export const SetOutContent = memo(function SetOutContent({ onStakeoutStarted }: { onStakeoutStarted?: () => void } = {}) {
+  const tr = useTr()
   const { gpsTracking, toggleGPS, stakeoutActive, startStakeout, deactivateStakeout, currentSurveyCrs, schemeProjectId, hasFeature, stakeoutPicking, setStakeoutPicking } = useMapContext()
   const [target, setTarget] = useState({ easting: '', northing: '' })
   const [starting, setStarting] = useState(false)
@@ -518,11 +531,11 @@ export const SetOutContent = memo(function SetOutContent({ onStakeoutStarted }: 
       // Navigation HUD lives at workspace level; free the map view.
       onStakeoutStarted?.()
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not start navigation.')
+      setError(reason instanceof Error ? reason.message : tr('ui.mapDock.couldNotStartNavigation'))
     } finally {
       setStarting(false)
     }
-  }, [startStakeout, setStakeoutPicking, onStakeoutStarted])
+  }, [startStakeout, setStakeoutPicking, onStakeoutStarted, tr])
 
   const rangeCheck = useCallback((easting: number, northing: number) => {
     if (!currentSurveyCrs) return null
@@ -539,7 +552,7 @@ export const SetOutContent = memo(function SetOutContent({ onStakeoutStarted }: 
     const values = [target.easting, target.northing].map(value => value.trim())
     const [easting, northing] = values.map(Number)
     if (!values.every(value => /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value)) || !Number.isFinite(easting) || !Number.isFinite(northing)) {
-      setError('Enter numeric easting and northing in the displayed survey grid.')
+      setError(tr('ui.mapDock.enterNumericError'))
       return
     }
     setError('')
@@ -557,19 +570,19 @@ export const SetOutContent = memo(function SetOutContent({ onStakeoutStarted }: 
 
   return (
     <div className="space-y-0.5">
-      <SectionLabel>Project setout</SectionLabel>
+      <SectionLabel>{tr('ui.mapDock.projectSetout')}</SectionLabel>
       {schemeProjectId
-        ? <Link href={'/field/setout?projectId=' + encodeURIComponent(schemeProjectId)} prefetch={false} className="btn btn-secondary min-h-11">Open field setout register</Link>
-        : <p className="px-1 text-xs text-[var(--text-secondary)]">Open the map from a project to use its setout register.</p>}
+        ? <Link href={'/field/setout?projectId=' + encodeURIComponent(schemeProjectId)} prefetch={false} className="btn btn-secondary min-h-11">{tr('ui.mapDock.openFieldSetoutRegister')}</Link>
+        : <p className="px-1 text-xs text-[var(--text-secondary)]">{tr('ui.mapDock.setoutNeedsProject')}</p>}
 
-      <SectionLabel>Device GPS navigation</SectionLabel>
-      <p className="px-1 pb-2 text-xs text-[var(--text-secondary)]">Navigate to a grid coordinate or tap it on the map. Verify position and tolerances with a survey instrument.</p>
+      <SectionLabel>{tr('ui.mapDock.deviceGpsNavigation')}</SectionLabel>
+      <p className="px-1 pb-2 text-xs text-[var(--text-secondary)]">{tr('ui.mapDock.gpsNavigationHint')}</p>
       {stakeoutActive ? (
-        <ActionBtn label="End navigation" icon={<Target className="h-4 w-4" />} isActive onClick={deactivateStakeout} />
+        <ActionBtn label={tr('ui.mapDock.endNavigation')} icon={<Target className="h-4 w-4" />} isActive onClick={deactivateStakeout} />
       ) : (
         <form onSubmit={submitTarget} className="space-y-2">
           <fieldset disabled={!canNavigate || !currentSurveyCrs || starting} className="grid grid-cols-2 gap-2 disabled:opacity-50">
-            <legend className="mb-2 text-xs text-[var(--text-secondary)]">{currentSurveyCrs ?? 'Choose a survey grid first'}</legend>
+            <legend className="mb-2 text-xs text-[var(--text-secondary)]">{currentSurveyCrs ?? tr('ui.mapDock.chooseSurveyGrid')}</legend>
             {(['easting', 'northing'] as const).map(axis => (
               <label key={axis} className="min-w-0 text-xs capitalize text-[var(--text-secondary)]">
                 {axis}
@@ -588,22 +601,22 @@ export const SetOutContent = memo(function SetOutContent({ onStakeoutStarted }: 
               data-active={stakeoutPicking}
             >
               <Crosshair className="mr-1.5 inline h-4 w-4" aria-hidden="true" />
-              {stakeoutPicking ? 'Picking — tap the map to cancel' : 'Pick on map'}
+              {stakeoutPicking ? tr('ui.mapDock.pickingCancel') : tr('ui.mapDock.pickOnMap')}
             </button>
-            <button type="submit" className="btn btn-secondary col-span-2 min-h-11">{starting ? 'Starting…' : 'Navigate to target'}</button>
+            <button type="submit" className="btn btn-secondary col-span-2 min-h-11">{starting ? tr('ui.mapDock.starting') : tr('ui.mapDock.navigateToTarget')}</button>
           </fieldset>
-          {stakeoutPicking && <p role="status" className="px-1 text-xs text-[var(--accent)]">Tap the map to start navigation to that point.</p>}
-          {!canNavigate && <p className="px-1 text-xs text-[var(--text-secondary)]">Device GPS navigation requires a Pro plan.</p>}
+          {stakeoutPicking && <p role="status" className="px-1 text-xs text-[var(--accent)]">{tr('ui.mapDock.tapMapToNavigate')}</p>}
+          {!canNavigate && <p className="px-1 text-xs text-[var(--text-secondary)]">{tr('ui.mapDock.gpsNavigationProRequired')}</p>}
           {warning && (
             <div role="alert" className="rounded-lg border border-[color-mix(in_srgb,var(--warning)_45%,transparent)] bg-[color-mix(in_srgb,var(--warning)_12%,transparent)] p-2.5 text-xs text-[var(--text-primary)]">
               <p className="mb-2">{warning.messages.join(' ')}</p>
               <div className="flex gap-2">
                 <button type="button" className="btn btn-secondary min-h-9 flex-1" disabled={starting}
                   onClick={() => { void beginStakeout(warning.easting, warning.northing, undefined, { allowFar: true }) }}>
-                  Start anyway
+                  {tr('ui.mapDock.startAnyway')}
                 </button>
                 <button type="button" className="btn btn-secondary min-h-9 flex-1" onClick={() => setWarning(null)}>
-                  Edit coordinates
+                  {tr('ui.mapDock.editCoordinates')}
                 </button>
               </div>
             </div>
@@ -612,9 +625,9 @@ export const SetOutContent = memo(function SetOutContent({ onStakeoutStarted }: 
         </form>
       )}
 
-      <SectionLabel>GPS Track</SectionLabel>
+      <SectionLabel>{tr('ui.mapDock.gpsTrack')}</SectionLabel>
       <ActionBtn
-        label={gpsTracking ? 'GPS Active' : 'Enable GPS'}
+        label={gpsTracking ? tr('ui.mapDock.gpsActive') : tr('ui.mapDock.enableGps')}
         icon={<Navigation className="w-4 h-4" />}
         isActive={gpsTracking}
         onClick={toggleGPS}
@@ -632,6 +645,7 @@ export const LayersContent = memo(function LayersContent() {
     showOsmBuildings, toggleOsmBuildings,
     hasProjectId, featureCount, currentSurveyCrs,
   } = useMapContext()
+  const tr = useTr()
   const [section, setSection] = useState<'base' | 'survey' | 'reference'>('base')
   const [cachedTileSources, setCachedTileSources] = useState<CachedSourceInfo[]>([])
   const [cachedTilesLoading, setCachedTilesLoading] = useState(false)
@@ -701,16 +715,16 @@ export const LayersContent = memo(function LayersContent() {
 
   return (
     <div className="space-y-0.5">
-      <div className="map-layer-tabs mb-2 flex flex-wrap gap-1" role="group" aria-label="Layer groups">
+      <div className="map-layer-tabs mb-2 flex flex-wrap gap-1" role="group" aria-label={tr('ui.mapDock.layerGroups')}>
         {(['base', 'survey', 'reference'] as const).map(group => (
           <button type="button" key={group} aria-pressed={section === group} onClick={() => setSection(group)}
             className="min-h-11 rounded-lg border border-transparent px-3 text-xs text-[var(--text-secondary)] aria-pressed:border-[var(--border-color)] aria-pressed:bg-white/[0.08] aria-pressed:text-[var(--text-primary)]">
-            {group.charAt(0).toUpperCase() + group.slice(1)}
+            {tr(`ui.mapDock.tab${group.charAt(0).toUpperCase() + group.slice(1)}`)}
           </button>
         ))}
       </div>
       <div hidden={section !== 'base'}>
-      <SectionLabel>Downloaded Basemaps</SectionLabel>
+      <SectionLabel>{tr('ui.mapDock.downloadedBasemaps')}</SectionLabel>
       <div className="space-y-1">
         <button
           type="button"
@@ -719,11 +733,11 @@ export const LayersContent = memo(function LayersContent() {
           className="flex w-full items-center gap-1.5 px-1 py-1 text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-50"
         >
           <RefreshCw className={`h-3 w-3 ${cachedTilesLoading ? 'animate-spin' : ''}`} />
-          {cachedTilesLoading ? 'Checking this device…' : 'Refresh cached maps'}
+          {cachedTilesLoading ? tr('ui.mapDock.checkingDevice') : tr('ui.mapDock.refreshCachedMaps')}
         </button>
         {cachedTileSources.length === 0 && !cachedTilesLoading && (
           <p className="px-1 text-[10px] leading-relaxed text-[var(--text-muted)]">
-            Download an area from a licensed XYZ provider to use it here without a connection.
+            {tr('ui.mapDock.downloadAreaHint')}
           </p>
         )}
         {cachedTileSources.map((source) => (
@@ -742,33 +756,33 @@ export const LayersContent = memo(function LayersContent() {
         {cachedTilesError && <p role="alert" className="px-1 text-[10px] text-red-400">{cachedTilesError}</p>}
       </div>
 
-      <SectionLabel>Basemap Opacity</SectionLabel>
+      <SectionLabel>{tr('ui.mapDock.basemapOpacity')}</SectionLabel>
       <div className="flex items-center gap-2 px-1">
         <input
           type="range" min={0} max={1} step={0.05}
           value={layerOpacity}
           onChange={(e) => handleOpacityChange(parseFloat(e.target.value))}
           className="flex-1 h-11 accent-[#D17B47] cursor-pointer"
-          aria-label="Layer opacity"
+          aria-label={tr('ui.mapDock.layerOpacity')}
         />
         <span className="text-[10px] text-[var(--text-muted)] font-mono w-8 text-right">{Math.round(layerOpacity * 100)}%</span>
       </div>
 
-      <SectionLabel>Offline</SectionLabel>
-      <ActionBtn label="Download Tiles" icon={<Download className="w-4 h-4" />} isActive={false} onClick={() => setOfflineDialogOpen(true)} />
+      <SectionLabel>{tr('ui.mapDock.offline')}</SectionLabel>
+      <ActionBtn label={tr('ui.mapDock.downloadTiles')} icon={<Download className="w-4 h-4" />} isActive={false} onClick={() => setOfflineDialogOpen(true)} />
       </div>
       <div hidden={section !== 'survey'}>
-        <SectionLabel>Sketch appearance</SectionLabel>
+        <SectionLabel>{tr('ui.mapDock.sketchAppearance')}</SectionLabel>
         <div className="mb-3 space-y-2 px-1">
           <label className="block text-xs text-[var(--text-secondary)]">
-            <span className="flex justify-between gap-2">Line opacity <span aria-hidden="true">{sketchAppearance.lineOpacity}%</span></span>
+            <span className="flex justify-between gap-2">{tr('ui.mapDock.lineOpacity')} <span aria-hidden="true">{sketchAppearance.lineOpacity}%</span></span>
             <input type="range" min={10} max={100} step={5} value={sketchAppearance.lineOpacity}
-              aria-label="Line opacity" aria-valuetext={sketchAppearance.lineOpacity + '%'}
+              aria-label={tr('ui.mapDock.lineOpacity')} aria-valuetext={sketchAppearance.lineOpacity + '%'}
               onChange={event => setSketchAppearance({ ...sketchAppearance, lineOpacity: event.currentTarget.valueAsNumber })}
               className="h-11 w-full accent-[#D17B47]" />
           </label>
           <label className="block text-xs text-[var(--text-secondary)]">
-            Line pointer shape
+            {tr('ui.mapDock.linePointerShape')}
             <select value={sketchAppearance.linePointerShape} className="input mt-1 min-h-11 w-full capitalize"
               onChange={event => {
                 const shape = linePointerShapes.find(option => option === event.currentTarget.value)
@@ -778,45 +792,46 @@ export const LayersContent = memo(function LayersContent() {
             </select>
           </label>
           <label className="block text-xs text-[var(--text-secondary)]">
-            <span className="flex justify-between gap-2">Sketch point size <span aria-hidden="true">{sketchAppearance.pointSize} px</span></span>
+            <span className="flex justify-between gap-2">{tr('ui.mapDock.sketchPointSize')} <span aria-hidden="true">{sketchAppearance.pointSize} px</span></span>
             <input type="range" min={6} max={28} step={1} value={sketchAppearance.pointSize}
-              aria-label="Sketch point size" aria-valuetext={sketchAppearance.pointSize + ' pixels'}
+              aria-label={tr('ui.mapDock.sketchPointSize')} aria-valuetext={tr('ui.mapDock.sketchPointSizePixels', { size: sketchAppearance.pointSize })}
               onChange={event => setSketchAppearance({ ...sketchAppearance, pointSize: event.currentTarget.valueAsNumber })}
               className="h-11 w-full accent-[#D17B47]" />
           </label>
         </div>
-        <p className="mb-3 text-xs text-[var(--text-secondary)]">{featureCount} drawn feature{featureCount === 1 ? '' : 's'}. Import GeoJSON, KML or WKT by dropping a file onto the map.</p>
-        {hasProjectId ? <SchemeLayerPanel /> : <p className="text-xs leading-relaxed text-[var(--text-muted)]">Open the map from a project to load its parcels, blocks and beacons. <a href="/projects" className="text-[var(--accent)] underline">Choose a project</a></p>}
+        <p className="mb-3 text-xs text-[var(--text-secondary)]">{tr('ui.mapDock.drawnFeatures', { count: featureCount })}</p>
+        {hasProjectId ? <SchemeLayerPanel /> : <p className="text-xs leading-relaxed text-[var(--text-muted)]">{tr('ui.mapDock.openFromProjectLayers')} <a href="/projects" className="text-[var(--accent)] underline">{tr('ui.mapDock.chooseProjectLink')}</a></p>}
       </div>
       <div hidden={section !== 'reference'}>
-        <SectionLabel>Context layers</SectionLabel>
-        <ActionBtn label={showOsmBuildings ? 'OSM Buildings (Active)' : 'OSM Buildings'} icon={<Building2 className="w-4 h-4" />} isActive={showOsmBuildings} onClick={toggleOsmBuildings} />
-        <p className="mt-2 text-[11px] leading-relaxed text-[var(--text-muted)]">OpenStreetMap footprints provide context and are not surveyed boundaries.</p>
-        <SectionLabel>Coordinate reference</SectionLabel>
-        <p className="text-xs text-[var(--text-secondary)]">{currentSurveyCrs ?? 'Survey grid not set'}</p>
-        <p className="mt-2 text-[11px] leading-relaxed text-[var(--text-muted)]">The map displays in EPSG:3857. The survey grid in the header controls coordinate calculations.</p>
+        <SectionLabel>{tr('ui.mapDock.contextLayers')}</SectionLabel>
+        <ActionBtn label={showOsmBuildings ? tr('ui.mapDock.osmBuildingsActive') : tr('ui.mapDock.osmBuildings')} icon={<Building2 className="w-4 h-4" />} isActive={showOsmBuildings} onClick={toggleOsmBuildings} />
+        <p className="mt-2 text-[11px] leading-relaxed text-[var(--text-muted)]">{tr('ui.mapDock.osmFootprintsHint')}</p>
+        <SectionLabel>{tr('ui.mapDock.coordinateReference')}</SectionLabel>
+        <p className="text-xs text-[var(--text-secondary)]">{currentSurveyCrs ?? tr('ui.mapDock.surveyGridNotSet')}</p>
+        <p className="mt-2 text-[11px] leading-relaxed text-[var(--text-muted)]">{tr('ui.mapDock.mapDisplayCrsHint')}</p>
       </div>
     </div>
   )
 })
 
 export const ExportContent = memo(function ExportContent() {
+  const tr = useTr()
   const { saveToProject, exportFeatures, clearDrawn, featureCount, printMap, captureMap, isPrinting } = useMapContext()
   const searchParams = useSearchParams()
   const projectId = searchParams.get('projectId')
 
   return (
     <div className="space-y-0.5">
-      <SectionLabel>Save to Project</SectionLabel>
+      <SectionLabel>{tr('ui.mapDock.saveToProject')}</SectionLabel>
       {projectId ? (
-        <ActionBtn label="Save to Project" icon={<FolderOpen className="w-4 h-4" />} isActive={false} onClick={saveToProject} />
+        <ActionBtn label={tr('ui.mapDock.saveToProject')} icon={<FolderOpen className="w-4 h-4" />} isActive={false} onClick={saveToProject} />
       ) : (
         <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-[10px] text-amber-400">
-          Open from a project to enable saving. <a href="/dashboard" className="underline text-[var(--accent)]">Go to dashboard →</a>
+          {tr('ui.mapDock.openProjectToSave')} <a href="/dashboard" className="underline text-[var(--accent)]">{tr('ui.mapDock.goToDashboard')}</a>
         </div>
       )}
 
-      <SectionLabel>Export Format</SectionLabel>
+      <SectionLabel>{tr('ui.mapDock.exportFormat')}</SectionLabel>
       <div className="grid grid-cols-3 gap-1 mt-1">
         {(['GeoJSON','KML','DXF','WKT'] as const).map(fmt => (
           <button key={fmt} onClick={() => exportFeatures(fmt)} className="min-h-[44px] rounded-lg border border-white/[0.06] px-2 text-xs font-medium text-[var(--text-secondary)] transition-all hover:bg-white/[0.04] hover:text-[var(--text-primary)]">{fmt}</button>
@@ -824,17 +839,17 @@ export const ExportContent = memo(function ExportContent() {
         <button onClick={() => exportFeatures('LandXML')} className="col-span-2 min-h-[44px] rounded-lg border border-white/[0.06] px-2 text-xs font-medium text-[var(--text-secondary)] transition-all hover:bg-white/[0.04] hover:text-[var(--text-primary)]">LandXML</button>
       </div>
 
-      <SectionLabel>Current map</SectionLabel>
-      <ActionBtn label={isPrinting ? 'Preparing map…' : 'Capture map (PNG)'} icon={<Download className="w-4 h-4" />}
+      <SectionLabel>{tr('ui.mapDock.currentMap')}</SectionLabel>
+      <ActionBtn label={isPrinting ? tr('ui.mapDock.preparingMap') : tr('ui.mapDock.captureMapPng')} icon={<Download className="w-4 h-4" />}
         isActive={false} disabled={isPrinting} onClick={() => void captureMap()} />
-      <ActionBtn label="Print / PDF" icon={<Printer className="w-4 h-4" />}
+      <ActionBtn label={tr('ui.mapDock.printPdf')} icon={<Printer className="w-4 h-4" />}
         isActive={false} disabled={isPrinting} onClick={() => void printMap()} />
       <MapCaptureBranding />
 
       {featureCount > 0 && (
         <>
-          <SectionLabel>Clear</SectionLabel>
-          <ActionBtn label={`Clear All (${featureCount})`} icon={<Trash2 className="w-4 h-4" />} isActive={false} onClick={clearDrawn} danger />
+          <SectionLabel>{tr('ui.mapDock.clear')}</SectionLabel>
+          <ActionBtn label={tr('ui.mapDock.clearAll', { count: featureCount })} icon={<Trash2 className="w-4 h-4" />} isActive={false} onClick={clearDrawn} danger />
         </>
       )}
     </div>
@@ -868,8 +883,9 @@ export const MapToolDock = memo(function MapToolDock({
     canFinishPath, finishPath, toggleDraw, toggleEdit, toggleMove, toggleMeasure, measureResult,
     stakeoutPicking, setStakeoutPicking,
   } = useMapContext()
-  const finishLabel = measureMode === 'area' ? 'Finish area' : measureMode === 'distance' ? 'Finish distance'
-    : drawMode === 'LineString' ? 'Finish line' : drawMode === 'Polygon' ? 'Finish polygon' : null
+  const tr = useTr()
+  const finishLabel = measureMode === 'area' ? tr('ui.mapDock.finishArea') : measureMode === 'distance' ? tr('ui.mapDock.finishDistance')
+    : drawMode === 'LineString' ? tr('ui.mapDock.finishLine') : drawMode === 'Polygon' ? tr('ui.mapDock.finishPolygon') : null
   const sketchActive = drawMode !== 'none' || measureMode !== 'none'
   const closePanel = useCallback(() => setOpenPanel(null), [])
 
@@ -940,7 +956,7 @@ export const MapToolDock = memo(function MapToolDock({
         }}
       >
         <Layers className="h-4 w-4" />
-        Map tools
+        {tr('ui.mapDock.mapTools')}
       </button>}
 
       {/* Active panel — styled gracefully on both mobile & desktop */}
@@ -952,14 +968,14 @@ export const MapToolDock = memo(function MapToolDock({
             id={`map-tools-${cat}`}
             className={`map-mobile-tool-panel map-sheet-snap-${sheetSnap} bg-[var(--bg-secondary)] shadow-xl`}
             role="region"
-            aria-label={`${catDef.label} tools`}
+            aria-label={tr('ui.mapDock.toolsAria', { category: tr(catDef.label) })}
           >
             <div className="flex justify-center pt-1 pb-1">
               <button
                 type="button"
                 className="map-sheet-handle"
-                aria-label={`Resize ${catDef.label} panel. Current height: ${sheetSnap}. Tap to cycle peek, half and full.`}
-                title="Tap to resize: peek, half, full"
+                aria-label={tr('ui.mapDock.resizePanelAria', { category: tr(catDef.label) })}
+                title={tr('ui.mapDock.resizePanelTitle')}
                 onClick={() => setSheetSnap(previous => previous === 'peek' ? 'half' : previous === 'half' ? 'full' : 'peek')}
               >
                 <span className="w-10 h-1.5 rounded-full bg-white/[0.25]" />
@@ -971,13 +987,13 @@ export const MapToolDock = memo(function MapToolDock({
             >
               <div className="flex items-center gap-2">
                 <div className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: catDef.accent }} />
-                <span className="text-xs text-[var(--text-secondary)] font-semibold">{catDef.label}</span>
+                <span className="text-xs text-[var(--text-secondary)] font-semibold">{tr(catDef.label)}</span>
                 <ProjectBadge />
               </div>
               <button
                 onClick={() => setOpenPanel(null)}
                 className="min-h-11 min-w-11 shrink-0 flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-white/[0.06]"
-                aria-label="Close panel"
+                aria-label={tr('ui.mapDock.closePanel')}
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -993,47 +1009,47 @@ export const MapToolDock = memo(function MapToolDock({
       {(expanded || sketchActive || measureResult) && (
         <div id="map-mobile-tool-groups" className="map-tools-dock">
           {sketchActive ? (
-            <div className="flex flex-wrap items-center gap-x-2 border-t border-[var(--border-color)] px-2" role="group" aria-label="Active sketch">
+            <div className="flex flex-wrap items-center gap-x-2 border-t border-[var(--border-color)] px-2" role="group" aria-label={tr('ui.mapDock.activeSketch')}>
               <p className="flex-1 text-xs text-[var(--text-secondary)]" role="status">
-                {measureMode === 'area' ? 'Double-tap the last vertex or the start to close the area.'
-                  : finishLabel ? 'Double-tap the last vertex to finish.'
-                  : drawMode === 'Point' ? 'Tap to place a point.' : 'Tap the centre, then the edge.'}
+                {measureMode === 'area' ? tr('ui.mapDock.hintCloseArea')
+                  : finishLabel ? tr('ui.mapDock.hintFinish')
+                  : drawMode === 'Point' ? tr('ui.mapDock.hintPlacePoint') : tr('ui.mapDock.hintCentreEdge')}
               </p>
               {finishLabel && <button type="button" className="btn btn-secondary min-h-11" disabled={!canFinishPath} onClick={finishPath}>{finishLabel}</button>}
               <button type="button" className="btn btn-secondary min-h-11" onClick={() => {
                 if (measureMode !== 'none') toggleMeasure('none')
                 else toggleDraw('none')
-              }}>Cancel sketch</button>
+              }}>{tr('ui.mapDock.cancelSketch')}</button>
             </div>
           ) : moveMode ? (
-            <div className="flex flex-wrap items-center gap-x-2 border-t border-[var(--border-color)] px-2" role="group" aria-label="Move sketch">
+            <div className="flex flex-wrap items-center gap-x-2 border-t border-[var(--border-color)] px-2" role="group" aria-label={tr('ui.mapDock.moveSketchGroup')}>
               <p className="flex-1 text-xs text-[var(--text-secondary)]" role="status">
-                Drag a sketch to reposition it, or press Delete to remove the selected one.
+                {tr('ui.mapDock.moveHint')}
               </p>
-              <button type="button" className="btn btn-secondary min-h-11" onClick={toggleMove}>Done moving</button>
+              <button type="button" className="btn btn-secondary min-h-11" onClick={toggleMove}>{tr('ui.mapDock.doneMoving')}</button>
             </div>
           ) : editMode ? (
-            <div className="flex flex-wrap items-center gap-x-2 border-t border-[var(--border-color)] px-2" role="group" aria-label="Edit sketch vertices">
+            <div className="flex flex-wrap items-center gap-x-2 border-t border-[var(--border-color)] px-2" role="group" aria-label={tr('ui.mapDock.editVerticesGroup')}>
               <p className="flex-1 text-xs text-[var(--text-secondary)]" role="status">
-                Drag a vertex to reshape. Switch to Move Sketch to shift the whole line.
+                {tr('ui.mapDock.editHint')}
               </p>
-              <button type="button" className="btn btn-secondary min-h-11" onClick={toggleEdit}>Done editing</button>
+              <button type="button" className="btn btn-secondary min-h-11" onClick={toggleEdit}>{tr('ui.mapDock.doneEditing')}</button>
             </div>
           ) : measureResult && openPanel !== 'capture' && (
             <p role="status" className="border-t border-[var(--border-color)] px-3 py-2 text-xs font-mono">{measureResult}</p>
           )}
           {expanded && <>
-          <div className="map-sketch-history" role="group" aria-label="Sketch history">
+          <div className="map-sketch-history" role="group" aria-label={tr('ui.mapDock.sketchHistoryLabel')}>
             <button type="button" onClick={undo} disabled={!canUndo}
-              title={sketchHistory ? 'Undo last vertex (Ctrl+Z)' : 'Undo sketch edit (Ctrl+Z)'}>
-              <Undo2 className="h-4 w-4" aria-hidden="true" /> {sketchHistory ? 'Undo vertex' : 'Undo'}
+              title={sketchHistory ? tr('ui.mapDock.undoVertexTitle') : tr('ui.mapDock.undoTitle')}>
+              <Undo2 className="h-4 w-4" aria-hidden="true" /> {sketchHistory ? tr('ui.mapDock.undoVertex') : tr('ui.mapDock.undo')}
             </button>
             <button type="button" onClick={redo} disabled={!canRedo}
-              title={sketchHistory ? 'Redo vertex (Ctrl+Shift+Z)' : 'Redo sketch edit (Ctrl+Shift+Z)'}>
-              <Redo2 className="h-4 w-4" aria-hidden="true" /> {sketchHistory ? 'Redo vertex' : 'Redo'}
+              title={sketchHistory ? tr('ui.mapDock.redoVertexTitle') : tr('ui.mapDock.redoTitle')}>
+              <Redo2 className="h-4 w-4" aria-hidden="true" /> {sketchHistory ? tr('ui.mapDock.redoVertex') : tr('ui.mapDock.redo')}
             </button>
           </div>
-          <div className="map-mobile-tool-bar" role="toolbar" aria-label="Map tools">
+          <div className="map-mobile-tool-bar" role="toolbar" aria-label={tr('ui.mapDock.mapToolsAria')}>
           {CATEGORIES.map(cat => {
             const Icon = cat.icon
             const open = openPanel === cat.id
@@ -1042,11 +1058,11 @@ export const MapToolDock = memo(function MapToolDock({
               <button
                 key={cat.id}
                 onClick={() => togglePanel(cat.id)}
-                aria-label={cat.label}
+                aria-label={tr(cat.label)}
                 aria-keyshortcuts={cat.shortcut}
                 aria-expanded={open}
                 aria-controls={open ? `map-tools-${cat.id}` : undefined}
-                title={`${cat.label} (${cat.shortcut})`}
+                title={`${tr(cat.label)} (${cat.shortcut})`}
                 className={`flex flex-col items-center justify-center gap-0.5 rounded-xl transition-all duration-200 w-12 h-12 shrink-0 relative
                   ${open ? 'bg-white/[0.08] border border-white/[0.12] text-[var(--text-primary)]'
                     : active ? 'text-[var(--text-primary)]'
@@ -1054,14 +1070,14 @@ export const MapToolDock = memo(function MapToolDock({
                 style={open ? { boxShadow: `0 0 12px ${cat.accent}30` } : undefined}
               >
                 <Icon className="w-4 h-4" />
-                <span className="text-[8px] leading-tight font-medium">{cat.label}</span>
+                <span className="text-[8px] leading-tight font-medium">{tr(cat.label)}</span>
                 {open && <div className="absolute -top-0.5 left-1/2 -translate-x-1/2 w-4 h-0.5 rounded-full" style={{ backgroundColor: cat.accent }} />}
               </button>
             )
           })}
-          <button type="button" aria-label="Hide map tools" onClick={() => { setOpenPanel(null); onExpandedChange?.(false) }} className="flex flex-col items-center justify-center gap-0.5 text-[var(--text-secondary)]">
+          <button type="button" aria-label={tr('ui.mapDock.hideMapTools')} onClick={() => { setOpenPanel(null); onExpandedChange?.(false) }} className="flex flex-col items-center justify-center gap-0.5 text-[var(--text-secondary)]">
             <X className="w-4 h-4" aria-hidden="true" />
-            <span className="text-[10px]">Hide</span>
+            <span className="text-[10px]">{tr('ui.mapDock.hide')}</span>
           </button>
           </div>
           </>}

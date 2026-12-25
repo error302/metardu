@@ -1,16 +1,19 @@
 'use client'
 
+import { loadingText } from '@/lib/i18n/loadingText'
 import { Suspense, useState, useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import { AlertCircle } from 'lucide-react'
+import { useTr } from '@/lib/i18n/client'
 
 const DataCleaner = dynamic(
   () => import('@/components/fieldguard/DataCleaner'),
-  { ssr: false, loading: () => <div className="p-8">Loading...</div> }
+  { ssr: false, loading: () => <div className="p-8">{loadingText()}</div> }
 )
 
 function FieldGuardContent() {
+  const tr = useTr()
   const searchParams = useSearchParams()
   const projectId = searchParams.get('project') || ''
   const [showWarning, setShowWarning] = useState(false)
@@ -21,7 +24,7 @@ function FieldGuardContent() {
 
   return (
     <div className="container mx-auto py-8">
-      <h1 className="text-3xl font-bold mb-8">FieldGuard AI</h1>
+      <h1 className="text-3xl font-bold mb-8">{tr('ui.fieldGuardAI')}</h1>
 
       {showWarning && (
         <div className="mb-4 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-start gap-2">
@@ -39,7 +42,7 @@ function FieldGuardContent() {
 
 export default function FieldGuardPage() {
   return (
-    <Suspense fallback={<div className="p-8">Loading...</div>}>
+    <Suspense fallback={<div className="p-8">{loadingText()}</div>}>
       <FieldGuardContent />
     </Suspense>
   )

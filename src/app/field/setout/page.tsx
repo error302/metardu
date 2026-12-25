@@ -33,6 +33,7 @@ import {
 } from '@/lib/field/setoutQueue'
 import { evaluateSetoutCaptureEvidence } from '@/lib/field/setoutCapture'
 import { resolveSetoutToleranceProfile } from '@/lib/engineering/setoutToleranceProfile'
+import { useTr } from '@/lib/i18n/client'
 
 type SetoutPoint = FieldSetoutPoint
 type Definition = FieldSetoutDefinition
@@ -86,6 +87,7 @@ export default function FieldSetOutPage() {
 }
 
 function PointSetOutCollector() {
+  const tr = useTr()
   const params = useSearchParams()
   const router = useRouter()
   const projectId = params?.get('projectId') ?? ''
@@ -469,7 +471,7 @@ function PointSetOutCollector() {
   }
 
   if (loading) {
-    return <div className="min-h-screen flex items-center justify-center text-sm text-[var(--text-muted)]">Loading set-out…</div>
+    return <div className="min-h-screen flex items-center justify-center text-sm text-[var(--text-muted)]">{tr('ui.loadingSetOut')}</div>
   }
 
   return (

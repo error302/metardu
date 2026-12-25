@@ -10,8 +10,10 @@ import {
   SignedDocument,
   QRVerificationResult
 } from '@/lib/integrations/digitalSignature'
+import { useTr } from '@/lib/i18n/client'
 
 export default function DigitalSignaturePage() {
+  const tr = useTr()
   const [validationMsg, setValidationMsg] = useState<string|null>(null)
   const [activeTab, setActiveTab] = useState<'sign' | 'verify'>('sign')
   const [signForm, setSignForm] = useState({
@@ -100,7 +102,7 @@ export default function DigitalSignaturePage() {
   return (
     <div className="min-h-screen bg-[var(--bg-primary)]">
       <div className="max-w-4xl mx-auto px-4 py-8">
-        <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-2">Local HMAC Demonstration</h1>
+        <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-2">{tr('ui.localHmac')}</h1>
         <p className="text-[var(--text-muted)] mb-4">Training example for content hashing and keyed checks; it is not connected to project records.</p>
         <div role="note" className="mb-8 rounded-lg border border-amber-600 bg-amber-950/30 p-4 text-sm text-amber-100">
           This browser-only demonstration uses a secret entered by the user and a shared fixed salt. It does not verify signer identity, professional registration, key ownership, document custody, or legal acceptance. Do not use its output for survey submissions or engineering decisions.

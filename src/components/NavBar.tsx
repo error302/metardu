@@ -15,6 +15,7 @@ import SubscriptionBadge from '@/components/SubscriptionBadge'
 import type { PlanId } from '@/lib/subscription/catalog'
 import { APP_DESKTOP_NAV, APP_SHELL_LINKS, PHONE_DOCK_LINKS, PHONE_MORE_LINKS, PUBLIC_SHELL_LINKS, isExplicitPublicRoute, isWebsiteRoute, isNavGroupActive, isNavItemActive, type PrimaryNavItem } from '@/lib/navigation-shell'
 import FieldModeToggle from '@/components/shared/FieldModeToggle'
+import { useTr } from '@/lib/i18n/client'
 
 const LANDING_NAV_LINKS: PrimaryNavItem[] = [
   { href: '/#workflow', label: 'How it works' },
@@ -196,6 +197,7 @@ export function SearchTrigger({ t }: { t: Translator }) {
 }
 
 export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: boolean }) {
+  const tr = useTr()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [openDropdown, setOpenDropdown] = useState<string | null>(null)
   const [userPlan, setUserPlan] = useState<PlanId>('free')
@@ -209,9 +211,51 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
   const hasAdministrativeRole = isAdminUser || userRole === 'org_admin'
   const roleLabel = userRole === 'super_admin' ? 'SUPER ADMIN' : userRole === 'org_admin' ? 'ORG ADMIN' : 'ADMIN'
 
-  const { language, setLanguage, t } = useLanguage()
+  const { language, setLanguage } = useLanguage()
   const pathname = usePathname()
   const router = useRouter()
+
+  const navLabelKeys: Record<string, string> = {
+    '#workflow': 'nav.howItWorks',
+    '/': 'nav.home',
+    '/demo': 'nav.productDemo',
+    '/marketplace': 'nav.marketplace',
+    '/pricing': 'nav.pricing',
+    '/dashboard': 'nav.dashboard',
+    '/projects': 'nav.projects',
+    '/map': 'nav.surveyMap',
+    '/fieldbook': 'nav.fieldbook',
+    '/equipment': 'nav.equipment',
+    '/tools': 'nav.toolbox',
+    '/reports': 'nav.documents',
+    '/field/collect': 'nav.collectPoints',
+    '/field/setout': 'nav.setOut',
+    '/schedule': 'nav.jobSchedule',
+    '/beacons': 'nav.beaconRegistry',
+    '/docs': 'nav.documentation',
+    '/field': 'nav.field',
+    '/account': 'nav.account',
+  }
+  const navDescKeys: Record<string, string> = {
+    '/field/collect': 'nav.collectPointsDesc',
+    '/field/setout': 'nav.setOutDesc',
+    '/fieldbook': 'nav.fieldBookDesc',
+    '/map': 'nav.surveyMapDesc',
+    '/schedule': 'nav.jobScheduleDesc',
+    '/beacons': 'nav.beaconRegistryDesc',
+    '/equipment': 'nav.equipmentDesc',
+    '/marketplace': 'nav.marketplaceDesc',
+    '/docs': 'nav.documentationDesc',
+  }
+  const navLabel = (item: { href: string; label: string }) => {
+    const key = navLabelKeys[item.href]
+    return key ? tr(key) : item.label
+  }
+  const navDescription = (item: { href: string; description?: string }) => {
+    const key = navDescKeys[item.href]
+    return key ? tr(key) : item.description
+  }
+  const navGroupLabel = (id: string, fallback: string) => id === 'field' ? tr('nav.field') : id === 'more' ? tr('nav.more') : fallback
 
   // Helper to check if a route is a mobile root-level view
   const isRootPath = (path: string) => {
@@ -247,11 +291,11 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
   // Resolve dynamic sub-page titles using searchablePages definitions
   const pageTitle = useMemo(() => {
     if (pathname === '/offline') return 'Connection help'
-    if (pathname === '/field/tools') return 'Field tools'
+    if (pathname === '/field/tools') return tr('ui.fieldTools')
     if (pathname === '/field/setout') return 'Set out'
     if (pathname === '/project/new') return 'New project'
     const matchedPage = searchablePages.find(p => p.href === pathname)
-    if (matchedPage) return t(matchedPage.labelKey)
+    if (matchedPage) return tr(matchedPage.labelKey)
 
     // Manual/Dynamic overrides
     if (pathname.startsWith('/fieldbook/')) {
@@ -269,7 +313,7 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
       return last.charAt(0).toUpperCase() + last.slice(1).replace(/-/g, ' ')
     }
     return 'METARDU'
-  }, [pathname, t])
+  }, [pathname, tr])
 
   // Fetch user subscription plan when session changes (uses server API which detects admin emails)
   useEffect(() => {
@@ -355,7 +399,7 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
   const phoneLinks = useGroupedDesktopNav && !hasMobileDock ? [...PHONE_DOCK_LINKS, ...PHONE_MORE_LINKS] : []
 
   return (
-    <nav aria-label="Primary navigation" className="border-b border-[var(--border-color)] bg-[var(--bg-primary)] sticky top-0 z-50 pt-[env(safe-area-inset-top,0px)]">
+    <nav aria-label={tr('nav.primaryNav')} className="border-b border-[var(--border-color)] bg-[var(--bg-primary)] sticky top-0 z-50 pt-[env(safe-area-inset-top,0px)]">
       <div ref={navRef} className="max-w-7xl mx-auto px-4">
         {/* Main Navbar */}
         <div className="flex min-h-16 min-w-0 items-center justify-between gap-2 py-2">
@@ -366,12 +410,12 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
                 href={getParentPath(pathname)}
                 onClick={handleBack}
                 className="flex min-h-11 items-center gap-1.5 text-[var(--accent)] hover:text-[#FFB84D] transition-colors py-2 px-1"
-                aria-label="Go back"
+                aria-label={tr('nav.goBack')}
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2.5}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
                 </svg>
-                <span className="text-sm font-semibold hidden sm:inline">Back</span>
+                <span className="text-sm font-semibold hidden sm:inline">{tr('nav.back')}</span>
               </Link>
             ) : (
               /* Default Logo on mobile root pages */
@@ -386,7 +430,7 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
             <Link href={showDashboardEntry ? '/' : '/dashboard'} prefetch={false}>
               <MetarduLogo color="var(--text-primary)" size={28} showWordmark={true} />
             </Link>
-            {!showDashboardEntry && <span className="hidden xl:block border-l border-[var(--border-color)] pl-3 text-[10px] font-medium text-[var(--text-muted)]">Work mode</span>}
+            {!showDashboardEntry && <span className="hidden xl:block border-l border-[var(--border-color)] pl-3 text-[10px] font-medium text-[var(--text-muted)]">{tr('nav.workMode')}</span>}
           </div>
 
           {/* Centered Page Title on Mobile Sub-pages */}
@@ -413,7 +457,7 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
                         active ? 'text-[var(--accent)] bg-white/5' : 'text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-white/5'
                       }`}
                     >
-                      {entry.item.label}
+                      {navLabel(entry.item)}
                     </Link>
                   )
                 }
@@ -422,7 +466,7 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
                 return (
                   <Dropdown
                     key={group.id}
-                    label={group.label}
+                    label={navGroupLabel(group.id, group.label)}
                     isOpen={openDropdown === `nav-${group.id}`}
                     onToggle={() => handleDropdownToggle(`nav-${group.id}`)}
                     panelClassName="w-72 p-1.5"
@@ -443,9 +487,9 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
                             onClick={() => setOpenDropdown(null)}
                             className="block rounded-md px-3 py-2 transition-colors hover:bg-white/5"
                           >
-                            <span className={`block text-sm ${active ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]'}`}>{item.label}</span>
-                            {item.description ? (
-                              <span className="block text-xs text-[var(--text-muted)]">{item.description}</span>
+                            <span className={`block text-sm ${active ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]'}`}>{navLabel(item)}</span>
+                            {navDescription(item) ? (
+                              <span className="block text-xs text-[var(--text-muted)]">{navDescription(item)}</span>
                             ) : null}
                           </Link>
                         )
@@ -474,13 +518,13 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
                     <path strokeLinecap="round" strokeLinejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l5.447 2.724A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
                   </svg>
                 ) : null}
-                {item.label}
+                {navLabel(item)}
               </Link>
             ))}
             {desktopLinks.length > 4 && (
               <div className="lg:block xl:hidden">
                 <Dropdown
-                  label="More"
+                  label={tr('nav.more')}
                   isOpen={openDropdown === 'nav-more'}
                   onToggle={() => handleDropdownToggle('nav-more')}
                   panelClassName="min-w-[200px] py-1"
@@ -495,7 +539,7 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
                       onClick={() => setOpenDropdown(null)}
                       className={`block rounded px-3 py-2 text-sm transition-colors hover:bg-white/5 ${isNavItemActive(pathname, item.href) ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]'}`}
                     >
-                      {item.label}
+                      {navLabel(item)}
                     </Link>
                   ))}
                 </Dropdown>
@@ -517,11 +561,11 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
                 <svg aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2.2} viewBox="0 0 24 24">
                   <path strokeLinecap="round" d="M12 5v14M5 12h14" />
                 </svg>
-                New project
+                {tr('nav.newProject')}
               </Link>
             )}
             {/* Global Search — opens CommandPalette via synthetic Cmd+K (UI-5) */}
-            {!landingPage && <div className="hidden md:block"><SearchTrigger t={t} /></div>}
+            {!landingPage && <div className="hidden md:block"><SearchTrigger t={tr} /></div>}
 
             {/* Narrow screens use the language control inside the menu. */}
             <div className={useGroupedDesktopNav ? 'hidden xl:block' : 'hidden md:block'}>
@@ -563,7 +607,7 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
               <div className="hidden lg:block relative">
                 <button
                   onClick={() => handleDropdownToggle('user')}
-                  aria-label="Account menu"
+                  aria-label={tr('nav.accountMenu')}
                   aria-expanded={openDropdown === 'user'}
                   aria-haspopup="menu"
                   className="flex items-center gap-2 px-2 py-1.5 rounded-lg border border-[var(--border-color)] bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] hover:border-[var(--accent)] transition-colors"
@@ -592,7 +636,7 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
                   <div className="absolute top-full right-0 pt-2 z-50">
                     <div className="bg-[var(--bg-secondary)] border border-[#D17B4720] rounded-lg shadow-xl min-w-[220px] py-2">
                       <div className="px-4 pb-2 flex items-center justify-between">
-                        <div className="text-xs text-[var(--text-muted)] uppercase tracking-wider font-semibold">Account</div>
+                        <div className="text-xs text-[var(--text-muted)] uppercase tracking-wider font-semibold">{tr('nav.account')}</div>
                         {/* AUDIT FIX (M-005, 2026-07-27): show ADMIN badge for admin users. */}
                         {hasAdministrativeRole ? (
                           <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-amber-900/50 text-amber-400 border border-amber-700/50">
@@ -608,31 +652,31 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
                           onClick={() => setOpenDropdown(null)}
                           className="block px-2 py-1.5 text-sm text-[var(--text-primary)] hover:text-[var(--accent)] hover:bg-white/5 rounded"
                         >
-                          {t('nav.dashboard')}
+                          {tr('nav.dashboard')}
                         </Link>
                         <Link
                           href="/account"
                           onClick={() => setOpenDropdown(null)}
                           className="block px-2 py-1.5 text-sm text-[var(--text-primary)] hover:text-[var(--accent)] hover:bg-white/5 rounded"
                         >
-                          Account Settings
+                          {tr('nav.accountSettings')}
                         </Link>
                         <Link
                           href="/account/billing"
                           onClick={() => setOpenDropdown(null)}
                           className="block px-2 py-1.5 text-sm text-[var(--text-primary)] hover:text-[var(--accent)] hover:bg-white/5 rounded"
                         >
-                          Billing
+                          {tr('nav.billing')}
                         </Link>
                         <Link
                           href="/notifications"
                           onClick={() => setOpenDropdown(null)}
                           className="block px-2 py-1.5 text-sm text-[var(--text-primary)] hover:text-[var(--accent)] hover:bg-white/5 rounded"
                         >
-                          Notifications
+                          {tr('nav.notifications')}
                         </Link>
                         {useGroupedDesktopNav && (
-                          <div className="xl:hidden mt-1 flex flex-wrap gap-1 px-2 py-1" aria-label="Language">
+                          <div className="xl:hidden mt-1 flex flex-wrap gap-1 px-2 py-1" aria-label={tr('nav.language')}>
                             {languages.map((lang) => (
                               <button
                                 key={lang.code}
@@ -650,21 +694,21 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
                           <>
                             <div className="border-t border-white/5 my-2" />
                             <div className="px-2 py-1">
-                              <span className="text-[10px] font-semibold text-[var(--accent)] uppercase tracking-wider">Admin</span>
+                              <span className="text-[10px] font-semibold text-[var(--accent)] uppercase tracking-wider">{tr('nav.admin')}</span>
                             </div>
                             <Link
                               href="/admin"
                               onClick={() => setOpenDropdown(null)}
                               className="block px-2 py-1.5 text-sm text-[var(--text-primary)] hover:text-[var(--accent)] hover:bg-white/5 rounded"
                             >
-                              Admin Dashboard
+                              {tr('nav.adminDashboard')}
                             </Link>
                             <Link
                               href="/admin/users"
                               onClick={() => setOpenDropdown(null)}
                               className="block px-2 py-1.5 text-sm text-[var(--text-primary)] hover:text-[var(--accent)] hover:bg-white/5 rounded"
                             >
-                              User Management
+                              {tr('nav.userManagement')}
                             </Link>
                           </>
                         )}
@@ -678,7 +722,7 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
                           }}
                           className="w-full text-left px-2 py-2 text-sm text-red-200 hover:bg-white/5 rounded"
                         >
-                          {t('nav.signOut')}
+                          {tr('nav.signOut')}
                         </button>
                       </div>
                     </div>
@@ -688,10 +732,10 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
               ) : authStatus === 'unauthenticated' && !showDashboardEntry && (
               <div className="hidden lg:flex items-center gap-2">
                 <Link href="/login" className="px-4 py-2 text-sm border border-[var(--accent)] text-[var(--accent)] rounded hover:bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] transition-colors">
-                  Log In
+                  {tr('nav.logIn')}
                 </Link>
                 <Link href="/register" className="px-4 py-2 text-sm bg-[var(--accent)] text-black font-semibold rounded hover:bg-[var(--accent-dim)] transition-colors">
-                  Get Started
+                  {tr('nav.getStarted')}
                 </Link>
               </div>
             )}
@@ -700,7 +744,7 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
             <div className="block lg:hidden">
               <button
                 onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+                aria-label={mobileMenuOpen ? tr('nav.closeMenu') : tr('nav.openMenu')}
                 aria-expanded={mobileMenuOpen}
                 aria-controls="primary-nav-menu"
                 className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]"
@@ -726,8 +770,8 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
           >
             <div className="py-2">
               <label className="mx-4 mb-3 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-color)] py-3 text-sm text-[var(--text-secondary)]">
-                Language
-                <select aria-label="Language" value={language} onChange={event => {
+                {tr('nav.language')}
+                <select aria-label={tr('nav.language')} value={language} onChange={event => {
                   const selected = languages.find(item => item.code === event.target.value)
                   if (selected) setLanguage(selected.code)
                 }} className="min-h-11 max-w-full rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] px-3 text-[var(--text-primary)]">
@@ -746,7 +790,7 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
                       : 'text-[var(--text-primary)] hover:text-[var(--accent)]'
                   }`}
                 >
-                  {item.label}
+                  {navLabel(item)}
                 </Link>
               ))}
 
@@ -754,7 +798,7 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
                 <Link key={item.href} href={item.href} prefetch={false} onClick={() => setMobileMenuOpen(false)}
                   aria-current={isNavItemActive(pathname, item.href) ? 'page' : undefined}
                   className="flex min-h-11 items-center px-4 text-sm text-[var(--text-primary)] aria-[current=page]:text-[var(--accent)] md:hidden">
-                  {item.label}
+                  {navLabel(item)}
                 </Link>
               ))}
 
@@ -762,25 +806,25 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
                 <div className="hidden md:block">
                   <div className="border-t border-[var(--border-color)] my-2"></div>
                   <div className="px-4 py-1">
-                    <span className="text-[10px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">Field Operations</span>
+                    <span className="text-[10px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">{tr('nav.fieldOperations')}</span>
                   </div>
                   <Link href="/field/collect" className="flex min-h-11 items-center px-4 text-[var(--text-primary)] hover:text-[var(--accent)]">
-                    Collect points
+                    {tr('nav.collectPoints')}
                   </Link>
                   <Link href="/field/setout" className="flex min-h-11 items-center px-4 text-[var(--text-primary)] hover:text-[var(--accent)]">
-                    Set out
+                    {tr('nav.setOut')}
                   </Link>
                   <Link href="/schedule" className="flex min-h-11 items-center px-4 text-[var(--text-primary)] hover:text-[var(--accent)]">
-                    Job Schedule
+                    {tr('nav.jobSchedule')}
                   </Link>
                   <Link href="/field" className="flex min-h-11 items-center px-4 text-[var(--text-primary)] hover:text-[var(--accent)]">
-                    {t('field.fieldMode')}
+                    {tr('field.fieldMode')}
                   </Link>
                   <Link href="/beacons" className="flex min-h-11 items-center px-4 text-[var(--text-primary)] hover:text-[var(--accent)]">
-                    Beacon Registry
+                    {tr('nav.beaconRegistry')}
                   </Link>
                   <Link href="/docs" className="flex min-h-11 items-center px-4 text-[var(--text-primary)] hover:text-[var(--accent)]">
-                    Documentation
+                    {tr('nav.documentation')}
                   </Link>
                 </div>
               )}
@@ -789,20 +833,20 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
                 <>
                   <div className="border-t border-[var(--border-color)] my-2"></div>
                   <Link href="/account" className="flex min-h-11 items-center px-4 text-[var(--text-primary)] hover:text-[var(--accent)]">
-                    Account
+                    {tr('nav.account')}
                   </Link>
                   {isAdminUser && (
                     <>
                       <Link href="/admin" className="hidden px-4 py-2 font-medium text-[var(--accent)] md:block">
-                        Admin Dashboard
+                        {tr('nav.adminDashboard')}
                       </Link>
                       <Link href="/admin/users" className="hidden px-4 py-2 text-[var(--accent)] md:block">
-                        User Management
+                        {tr('nav.userManagement')}
                       </Link>
                     </>
                   )}
                   <button onClick={handleSignOut} className="flex min-h-11 w-full items-center px-4 text-left text-[var(--text-primary)] hover:text-[var(--accent)]">
-                    {t('nav.signOut')}
+                    {tr('nav.signOut')}
                   </button>
                 </>
               )}
@@ -811,10 +855,10 @@ export default function NavBar({ hasMobileDock = false }: { hasMobileDock?: bool
                 <>
                   <div className="border-t border-[var(--border-color)] my-2"></div>
                   <Link href="/login" className="flex min-h-11 items-center px-4 text-[var(--accent)]">
-                    Log In
+                    {tr('nav.logIn')}
                   </Link>
                   <Link href="/register" className="flex min-h-11 items-center px-4 text-[var(--accent)] font-semibold">
-                    Get Started
+                    {tr('nav.getStarted')}
                   </Link>
                 </>
               )}

@@ -51,6 +51,7 @@ import {
   type VerticalAlignmentResult,
   type AlignmentCurve,
 } from '@/lib/survey/curves/verticalCurveDesigner';
+import { useTr } from '@/lib/i18n/client'
 
 // ─── Defaults ────────────────────────────────────────────────────────────────
 
@@ -439,6 +440,7 @@ export default function VerticalCurveDesignerPage() {
 // ─── ProfileDiagram ──────────────────────────────────────────────────────────
 
 function ProfileDiagram({ alignment }: { alignment: VerticalAlignmentResult }) {
+  const tr = useTr()
   const WIDTH = 1000;
   const HEIGHT = 320;
   const PAD_L = 60;
@@ -589,7 +591,7 @@ function ProfileDiagram({ alignment }: { alignment: VerticalAlignmentResult }) {
           fill="var(--text-secondary)"
           transform={`rotate(-90 15 ${HEIGHT / 2})`}
         >
-          Elevation (m)
+{tr('ui.elevationM')}
         </text>
 
         {/* Tangent lines (light) */}
@@ -792,6 +794,7 @@ function StationTable({
 }: {
   stations: ReturnType<typeof stationAlignment>;
 }) {
+  const tr = useTr()
   if (stations.length === 0) {
     return (
       <p className="text-xs text-[var(--text-muted)] py-4">
@@ -805,7 +808,7 @@ function StationTable({
         <thead className="sticky top-0 bg-[var(--bg-card)]">
           <tr className="text-[var(--text-muted)] uppercase tracking-wide border-b border-[var(--border-color)]">
             <th className="text-right py-2 pr-3 font-medium">Chainage (m)</th>
-            <th className="text-right py-2 px-3 font-medium">Elevation (m)</th>
+            <th className="text-right py-2 px-3 font-medium">{tr('ui.elevationM')}</th>
             <th className="text-right py-2 px-3 font-medium">Grade %</th>
             <th className="text-right py-2 px-3 font-medium">Tangent offset (m)</th>
             <th className="text-left py-2 px-3 font-medium">Segment</th>

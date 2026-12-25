@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import Link from 'next/link';
 import { logger } from '@/lib/logger'
+import { useTr } from '@/lib/i18n/client'
 
 export default function MapErrorPage({
   error,
@@ -11,6 +12,7 @@ export default function MapErrorPage({
   error: Error & { digest?: string }
   reset: () => void
 }) {
+  const tr = useTr()
   useEffect(() => {
     logger.error('[Map Error]', { error: error })
     import('@sentry/nextjs').then(({ captureException }) => captureException(error)).catch(() => {})
@@ -23,7 +25,7 @@ export default function MapErrorPage({
             <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
           </svg>
         </div>
-        <h3 className="text-[var(--text-primary)] font-semibold text-lg mb-2">Map failed to load</h3>
+        <h3 className="text-[var(--text-primary)] font-semibold text-lg mb-2">{tr('ui.mapFailedToLoad')}</h3>
         <p className="text-[var(--text-secondary)] text-sm mb-1">
           {error?.message || 'An unexpected error occurred while loading the map.'}
         </p>

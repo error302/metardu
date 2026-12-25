@@ -4,6 +4,7 @@ import type { Metadata, Viewport } from 'next'
 import './globals.css'
 import './fonts.css'
 import AuthProvider from '@/components/AuthProvider'
+import { defaultLanguage } from '@/lib/i18n/shared'
 import { ThemeProvider } from 'next-themes'
 import AppShell from '@/components/layout/AppShell'
 import QueryProvider from '@/lib/api/QueryProvider'
@@ -128,6 +129,19 @@ export default function RootLayout({
         <script
           dangerouslySetInnerHTML={{
             __html: `(function(){try{if(!localStorage.getItem('theme')){var legacy=localStorage.getItem('metardu_display_mode');if(legacy==='field'||legacy==='dark'){localStorage.setItem('theme',legacy);}}}catch(e){}})();`,
+          }}
+        />
+        {/* Set the document language + direction from the saved preference
+            before the body parses. This runs in the head so the HTML
+            direction is correct on first paint: without it an Arabic page
+            flashes LTR then flips to RTL, which cuts off / misaligns
+            content and makes the language change feel inconsistent. The
+            LanguageProvider useEffect below re-confirms + keeps the value
+            in sync after hydration. */}
+        <script
+          id="metardu-dir-lang"
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var saved=localStorage.getItem('metardu_language');var lang=saved==='ar'||saved==='de'||saved==='fr'?saved:'${defaultLanguage}';var el=document.documentElement;el.lang=lang;el.dir=saved==='ar'?'rtl':'ltr';}catch(e){}})();`,
           }}
         />
       </head>

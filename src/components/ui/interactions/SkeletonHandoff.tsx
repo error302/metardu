@@ -10,6 +10,7 @@
  * no fade and no lingering skeleton.
  */
 
+import { loadingText } from '@/lib/i18n/loadingText'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { MOTION_MEDIUM_MS } from '@/lib/motion/principles'
@@ -35,7 +36,7 @@ export function SkeletonHandoff({
   loading,
   children,
   rows = 3,
-  label = 'Loading…',
+  label = loadingText(),
   reservedHeight,
   skeleton,
   className,

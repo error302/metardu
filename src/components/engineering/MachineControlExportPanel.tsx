@@ -7,6 +7,7 @@ import {
   type MachineControlPoint,
   type MachineControlFormat,
 } from '@/lib/export/machineControlExport'
+import { useTr } from '@/lib/i18n/client'
 
 // ─── Demo data: 20 points simulating a road alignment ────────────────────────
 
@@ -94,6 +95,7 @@ function getFormatDescription(formatId: MachineControlFormat): string {
 // ─── Component ───────────────────────────────────────────────────────────────
 
 export default function MachineControlExportPanel() {
+  const tr = useTr()
   const [points, setPoints] = useState<MachineControlPoint[]>([])
   const [selectedFormat, setSelectedFormat] = useState<MachineControlFormat>('trimble_csv')
   const [coordSystem, setCoordSystem] = useState('Arc 1960 / UTM Zone 37S')
@@ -289,7 +291,7 @@ export default function MachineControlExportPanel() {
 
           {/* Project name */}
           <div>
-            <label className="block text-xs text-zinc-400 mb-1" htmlFor="project-name">Project Name</label>
+            <label className="block text-xs text-zinc-400 mb-1" htmlFor="project-name">{tr('ui.projectName')}</label>
             <input id="project-name"
               type="text"
               value={projectName}

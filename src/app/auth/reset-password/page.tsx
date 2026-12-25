@@ -5,6 +5,8 @@ import { useSearchParams } from 'next/navigation'
 import { CheckCircle2, Eye, EyeOff, XCircle } from 'lucide-react'
 import { safeRedirectPath } from '@/lib/auth/safeRedirect'
 import { authFetch } from '@/lib/auth/client'
+import { useTr } from '@/lib/i18n/client'
+import { LoadingState } from '@/components/shared/LoadingState'
 
 function getPasswordStrength(password: string): { label: string; color: string; width: string } {
   if (password.length < 8) return { label: 'Weak', color: 'bg-red-500', width: 'w-1/3' }
@@ -19,6 +21,7 @@ function getPasswordStrength(password: string): { label: string; color: string; 
 }
 
 function ResetPasswordContent() {
+  const tr = useTr()
   const searchParams = useSearchParams()
 
   const token = searchParams.get('token') || ''
@@ -53,7 +56,7 @@ function ResetPasswordContent() {
       return
     }
     if (!token) {
-      setError('Invalid reset link. Request a new one from login.')
+      setError(tr('ui.invalidResetLink') + '. ' + tr('ui.resetLinkRequest'))
       return
     }
 
@@ -86,7 +89,7 @@ function ResetPasswordContent() {
       <div className="min-h-screen bg-[var(--bg-primary)] flex items-center justify-center p-8">
         <div className="max-w-md w-full text-center">
           <XCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
-          <h2 className="text-2xl font-bold text-[var(--text-primary)] mb-2">Invalid reset link</h2>
+          <h2 className="text-2xl font-bold text-[var(--text-primary)] mb-2">{tr('ui.invalidResetLink')}</h2>
           <p className="text-[var(--text-secondary)] mb-6">This link is invalid or has expired.</p>
           <a href={recoveryUrl} className="text-[var(--accent)] hover:underline">Request a new reset link</a>
         </div>
@@ -189,8 +192,8 @@ export default function ResetPasswordPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[var(--bg-primary)] flex items-center justify-center">
-          <div className="w-6 h-6 border-2 border-[var(--accent)] border-t-transparent rounded-full animate-spin" />
+        <div className="min-h-screen bg-[var(--bg-primary)]">
+          <LoadingState />
         </div>
       }
     >

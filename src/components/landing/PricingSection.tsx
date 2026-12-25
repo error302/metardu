@@ -1,16 +1,20 @@
+'use client'
+
 import Link from 'next/link'
 import { PLAN_CATALOG } from '@/lib/subscription/catalog'
+import { useTr } from '@/lib/i18n/client'
 
 /* ────────────────────────────────────────────────────────────── */
 /*  Data                                                          */
 /* ────────────────────────────────────────────────────────────── */
 
-const PRICING = [
+function buildPricing(tr: (key: string) => string) {
+  return [
   {
     tier: 'Free',
     description: 'For students & occasional use',
     period: '/month',
-    features: ['All quick calculation tools', '1 survey project', 'Up to 50 survey points', 'Watermarked PDF report', 'CSV import'],
+    features: ['All quick calculation tools', '3 survey projects', 'Up to 50 survey points', 'Watermarked PDF report', 'CSV import'],
     cta: 'Start Free',
     href: '/register',
     highlighted: false,
@@ -28,12 +32,13 @@ const PRICING = [
     tier: 'Team',
     description: 'For surveying firms',
     period: '/month',
-    features: ['Everything in Pro', `${requirePlan('team').includedSeats} included seats`, 'Shared project workspace', 'Role-based access', 'Audit trail'],
+    features: [tr('ui.everythingInPro'), `${requirePlan('team').includedSeats} included seats`, tr('ui.sharedProjectWorkspace'), tr('ui.roleBasedAccess'), tr('ui.auditTrail')],
     cta: 'Start Team',
     href: '/checkout?plan=team',
     highlighted: false,
   },
-]
+  ]
+}
 
 function requirePlan(planId: string) {
   const plan = PLAN_CATALOG.find(candidate => candidate.id === planId)
@@ -53,6 +58,8 @@ function MPesaBadge() {
 }
 
 export function PricingSection() {
+  const tr = useTr()
+  const PRICING = buildPricing(tr)
 
   return (
     <section aria-labelledby="pricing-heading" className="py-32 md:py-40 bg-[var(--bg-secondary)] border-t border-[var(--border-color)]">

@@ -69,6 +69,8 @@ export interface ReconciliationTolerance {
   nearDuplicateAreaRatio: number
   /** Maximum boundary distance (m) for near-duplicate polygons. */
   nearDuplicateBoundaryDistanceM: number
+  /** Narrow separation (m) between non-overlapping polygons treated as a sliver gap candidate. */
+  sliverGapMaxWidthM: number
   /** Coordinate proximity (m) for duplicate vertex/point candidates. */
   vertexProximityM: number
   /** Minimum normalized identifier similarity (0-1) for identifier suggestions. */
@@ -78,6 +80,7 @@ export interface ReconciliationTolerance {
 export const DEFAULT_RECONCILIATION_TOLERANCE: ReconciliationTolerance = Object.freeze({
   nearDuplicateAreaRatio: 0.995,
   nearDuplicateBoundaryDistanceM: 0.05,
+  sliverGapMaxWidthM: 0.05,
   vertexProximityM: 0.01,
   identifierSimilarity: 0.9,
 })

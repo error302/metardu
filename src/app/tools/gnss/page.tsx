@@ -1,5 +1,6 @@
 'use client';
 
+import { toCSV, downloadCSV } from '@/lib/export/helpers'
 import { useState } from 'react';
 import { PageHeader } from '@/components/shared/PageHeader'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
@@ -27,7 +28,7 @@ interface GNSSResult {
   baseECEF?: GNSSBaseStation
   obsECEF?: GNSSBaseStation
   points?: GNSSNetworkResult['points']
-  adjustmentStats?: GNSSNetworkResult['adjustmentStats']
+  roverSigma?: number
 }
 
 export default function GNSSProcessor() {
@@ -94,7 +95,7 @@ export default function GNSSProcessor() {
     if (!Number.isFinite(originHeight)) issues.push('Enter the local-origin ellipsoidal height in metres.')
     const selectedObservations = mode === 'baseline' ? observations.slice(0, 1) : observations
     if (selectedObservations.length < (mode === 'baseline' ? 1 : 2)) {
-      issues.push(mode === 'baseline' ? 'Add one rover coordinate for the baseline.' : 'Add at least two rover coordinates for a network adjustment.')
+      issues.push(mode === 'baseline' ? 'Add one rover coordinate for the baseline.' : 'Add at least two rover coordinates for a local coordinate conversion.')
     }
     selectedObservations.forEach((observation, index) => {
       const label = observation.name.trim() || `Rover point ${index + 1}`
@@ -131,15 +132,15 @@ export default function GNSSProcessor() {
         obsECEF.name = obs.name;
         const baseline = computeBaseline(
           { pointName: baseStation.name, ...baseECEF },
-          { pointName: obs.name, x: obsECEF.x, y: obsECEF.y, z: obsECEF.z, sigmaX: numeric(obs.sigma) }
+          { pointName: obs.name, x: obsECEF.x, y: obsECEF.y, z: obsECEF.z, sigmaX: numeric(obs.sigma), sigmaY: numeric(obs.sigma), sigmaZ: numeric(obs.sigma) }
         );
         const enu = ecefToENU(obsECEF.x, obsECEF.y, obsECEF.z, originLat, originLon, originHeight);
-        setResult({ baseline, enu, baseECEF, obsECEF });
+        setResult({ baseline, roverSigma: numeric(obs.sigma), enu, baseECEF, obsECEF });
       } else {
         const obsData = selectedObservations.map((o) => ({
           pointName: o.name,
           x: 0, y: 0, z: 0,
-          sigmaX: numeric(o.sigma)
+          sigmaX: numeric(o.sigma), sigmaY: numeric(o.sigma), sigmaZ: numeric(o.sigma)
         })).map((o, i) => {
           const ecef = geodeticToECEF(
             numeric(selectedObservations[i].lat),
@@ -185,7 +186,7 @@ export default function GNSSProcessor() {
           Coordinate baseline
         </button>
         <button type="button" aria-pressed={mode === 'network'} onClick={() => { setMode('network'); setResult(null); setError(''); }} className={`btn transition-colors ${mode === 'network' ? 'btn-primary' : 'btn-secondary'}`}>
-          Network Adjustment
+          Local coordinates
         </button>
         <button type="button" aria-pressed={mode === 'rinex'} onClick={() => { setMode('rinex'); setResult(null); setError(''); }} className={`btn transition-colors ${mode === 'rinex' ? 'btn-primary' : 'btn-secondary'}`}>
           RINEX baseline processing
@@ -240,7 +241,7 @@ export default function GNSSProcessor() {
             <div className="flex justify-between items-center mb-4">
               <div>
                 <h3 className="font-semibold">Rover coordinates</h3>
-                <p className="mt-1 text-xs text-[var(--text-secondary)]">One rover is used for a coordinate baseline; add at least two for network adjustment.</p>
+                <p className="mt-1 text-xs text-[var(--text-secondary)]">One rover is used for a coordinate baseline; add at least two for local coordinate conversion.</p>
               </div>
               <button onClick={addObservation} className="btn btn-secondary text-sm">{t('toolUI.addPoint')}</button>
             </div>
@@ -290,17 +291,32 @@ export default function GNSSProcessor() {
                 <div className="space-y-4">
                   <div className="bg-[var(--bg)] p-3 rounded">
                     <h4 className="text-sm font-medium mb-2">Baseline Vector</h4>
+                    <button className="btn btn-secondary mb-3" onClick={() => {
+                      const b = result.baseline
+                      if (!b) return
+                      downloadCSV(toCSV(
+                        ['From', 'To', 'Frame', 'From_lat_deg', 'From_lon_deg', 'From_h_m', 'To_lat_deg', 'To_lon_deg', 'To_h_m',
+                          'ECEF_dX_m', 'ECEF_dY_m', 'ECEF_dZ_m', 'Chord_m', 'Base_horizontal_m', 'Base_local_azimuth_deg',
+                          'Elevation_deg', 'Rover_sigma_per_axis_m', 'Baseline_sigma_m', 'Status'],
+                        [[b.from, b.to, 'WGS 84', baseStation.lat, baseStation.lon, baseStation.h, observations[0].lat,
+                          observations[0].lon, observations[0].h,
+                          ...[b.deltaX, b.deltaY, b.deltaZ, b.distance3D, b.distance2D].map(v => v.toFixed(6)),
+                          b.azimuth?.toFixed(8) ?? '', b.elevationAngle?.toFixed(8) ?? '', String(result.roverSigma),
+                          b.sigma?.toFixed(6) ?? '', 'Coordinate comparison only. Base uncertainty unavailable.']],
+                      ), 'coordinate-baseline.csv')
+                    }}>Download baseline CSV</button>
                     <div className="grid grid-cols-2 gap-2 text-sm">
                       <div><span className="text-[var(--text-secondary)]">From:</span> {result.baseline.from}</div>
                       <div><span className="text-[var(--text-secondary)]">To:</span> {result.baseline.to}</div>
                       <div><span className="text-[var(--text-secondary)]">ΔX:</span> {result.baseline.deltaX.toFixed(4)} m</div>
                       <div><span className="text-[var(--text-secondary)]">ΔY:</span> {result.baseline.deltaY.toFixed(4)} m</div>
                       <div><span className="text-[var(--text-secondary)]">ΔZ:</span> {result.baseline.deltaZ.toFixed(4)} m</div>
-                      <div><span className="text-[var(--text-secondary)]">Distance 3D:</span> {result.baseline.distance3D.toFixed(4)} m</div>
-                      <div><span className="text-[var(--text-secondary)]">Distance 2D:</span> {result.baseline.distance2D.toFixed(4)} m</div>
-                      <div><span className="text-[var(--text-secondary)]">Azimuth:</span> {result.baseline.azimuth.toFixed(4)}°</div>
-                      <div><span className="text-[var(--text-secondary)]">Elev. Angle:</span> {result.baseline.elevationAngle.toFixed(4)}°</div>
-                      <div><span className="text-[var(--text-secondary)]">Sigma:</span> ±{result.baseline.sigma.toFixed(4)} m</div>
+                      <div><span className="text-[var(--text-secondary)]">ECEF chord:</span> {result.baseline.distance3D.toFixed(4)} m</div>
+                      <div><span className="text-[var(--text-secondary)]">Base horizontal:</span> {result.baseline.distance2D.toFixed(4)} m</div>
+                      <div><span className="text-[var(--text-secondary)]">Local azimuth:</span> {result.baseline.azimuth === null ? "Undefined" : result.baseline.azimuth.toFixed(4) + "°"}</div>
+                      <div><span className="text-[var(--text-secondary)]">Elev. Angle:</span> {result.baseline.elevationAngle === null ? "Undefined" : result.baseline.elevationAngle.toFixed(4) + "°"}</div>
+                      <div><span className="text-[var(--text-secondary)]">Rover σ per axis:</span> {result.roverSigma} m</div>
+                      <div>Baseline σ unavailable without base uncertainty.</div>
                     </div>
                   </div>
                   <div className="bg-[var(--bg)] p-3 rounded">
@@ -322,10 +338,10 @@ export default function GNSSProcessor() {
                 </div>
               )}
 
-              {mode === 'network' && result.points && result.adjustmentStats && (
+              {mode === 'network' && result.points && (
                 <div className="space-y-4">
                   <div className="bg-[var(--bg)] p-3 rounded">
-                    <h4 className="text-sm font-medium mb-2">Adjusted Points</h4>
+                    <h4 className="text-sm font-medium mb-2">Local coordinates</h4>
                     <table className="w-full text-sm">
                       <thead>
                         <tr className="text-left text-[var(--text-secondary)]">
@@ -349,14 +365,7 @@ export default function GNSSProcessor() {
                       </tbody>
                     </table>
                   </div>
-                  <div className="bg-[var(--bg)] p-3 rounded">
-                    <h4 className="text-sm font-medium mb-2">Adjustment Statistics</h4>
-                    <div className="grid grid-cols-2 gap-2 text-sm">
-                      <div><span className="text-[var(--text-secondary)]">RMS:</span> {result.adjustmentStats.rms.toFixed(4)} m</div>
-                      <div><span className="text-[var(--text-secondary)]">Max Residual:</span> {result.adjustmentStats.maxResidual.toFixed(4)} m</div>
-                      <div><span className="text-[var(--text-secondary)]">DoF:</span> {result.adjustmentStats.degreesOfFreedom}</div>
-                    </div>
-                  </div>
+                  <p>Coordinate conversion only. A network adjustment requires redundant observations.</p>
                 </div>
               )}
             </div>

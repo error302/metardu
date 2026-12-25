@@ -4,6 +4,7 @@ import { useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 import type { LevelingResult } from '@/lib/engine/types'
 import styles from './FieldbookTable.module.css'
+import { useTr } from '@/lib/i18n/client'
 
 type Translator = (key: string, values?: Record<string, string | number>) => string
 
@@ -76,6 +77,7 @@ export function LevelingBook({
   signOff?: { name: string; date: string; confirmed: boolean } | null
   onSignOff?: (signOff: { name: string; date: string; confirmed: boolean }) => void
 }) {
+  const tr = useTr()
   const [rejectTarget, setRejectTarget] = useState<string | null>(null)
   const [rejectReason, setRejectReason] = useState('')
 
@@ -222,7 +224,7 @@ export function LevelingBook({
 
         {audit.length > 0 && (
           <details className="text-xs text-[var(--text-secondary)]">
-            <summary className="cursor-pointer">Audit trail ({audit.length} entr{audit.length === 1 ? 'y' : 'ies'})</summary>
+            <summary className="cursor-pointer">{tr('ui.auditTrail')} ({audit.length} entr{audit.length === 1 ? 'y' : 'ies'})</summary>
             <ul className="mt-2 space-y-1 font-mono">
               {audit.map((a) => (
                 <li key={a.id}>{a.at} · {a.by} · {a.action}{a.reason ? ` · ${a.reason}` : ''}</li>

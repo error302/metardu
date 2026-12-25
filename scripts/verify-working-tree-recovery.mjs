@@ -26,7 +26,6 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import pg from 'pg'
 import {
   WORKING_TREE_RECOVERY_PROOF_CHECKS,
   WORKING_TREE_RECOVERY_PROOF_SOURCE_FILES,
@@ -1141,6 +1140,7 @@ function runSource(root, script, env) {
  */
 export async function executeRecoveryProof({ root, sourceSha256, prepared, execute }) {
   assert.equal(execute, true, 'The mutating recovery proof requires the explicit --execute flag.')
+  const { default: pg } = await import('pg')
   const state = {
     status: 'failed',
     phase: 'prepare',

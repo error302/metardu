@@ -15,6 +15,7 @@ import { getPlanPrice } from '@/lib/subscription/catalog'
 import * as Dialog from '@radix-ui/react-dialog'
 import { Search, MapPin, ArrowUpRight, SlidersHorizontal, ScanLine } from 'lucide-react'
 import styles from './marketplace.module.css'
+import { useTr } from '@/lib/i18n/client'
 
 function MarketplaceDialog({ title, onClose, children, drawer = false }: { title: string; onClose: () => void; children: ReactNode; drawer?: boolean }) {
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose() }}><Dialog.Portal><Dialog.Overlay className={styles.overlay} /><Dialog.Content aria-describedby={undefined} className={drawer ? styles.drawer : styles.dialog}><Dialog.Title asChild><span className="sr-only">{title}</span></Dialog.Title>{children}</Dialog.Content></Dialog.Portal></Dialog.Root>
@@ -200,6 +201,7 @@ function ImagePicker({
 // ── Image gallery (in detail panel) ─────────────────────────────────────────
 
 function ImageGallery({ images }: { images: string[] }) {
+  const tr = useTr()
   const [active, setActive] = useState(0)
   const [lightbox, setLightbox] = useState(false)
 
@@ -272,7 +274,7 @@ function ImageGallery({ images }: { images: string[] }) {
 
       {/* Lightbox */}
       <Dialog.Root open={lightbox} onOpenChange={setLightbox}>
-        <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[100] bg-black/95" /><Dialog.Content aria-describedby={undefined} className="fixed inset-0 z-[101] flex items-center justify-center"><Dialog.Title className="sr-only">Listing image</Dialog.Title>
+        <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[100] bg-black/95" /><Dialog.Content aria-describedby={undefined} className="fixed inset-0 z-[101] flex items-center justify-center"><Dialog.Title className="sr-only">{tr('ui.listingImage')}</Dialog.Title>
           <button aria-label="Close lightbox" onClick={() => setLightbox(false)} className="absolute top-4 right-4 min-h-11 min-w-11 flex items-center justify-center text-white/60 hover:text-white p-2">
             <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
           </button>

@@ -1,3 +1,4 @@
+import { sheetBrand, markSheet } from '@/lib/export/sheetBrand'
 import { contourLabelMidpoint, type ContourLine, type SpotHeight } from '@/lib/engine/contours'
 import type { Bounds } from './types'
 import { assertProjectedCrs } from '@/lib/spatial/projectCrs'
@@ -71,10 +72,16 @@ function niceScaleStep(maximum: number): number {
   return result
 }
 
-function fitMap(bounds: Bounds, x: number, y: number, width: number, height: number) {
+function fitMap(bounds: Bounds, x: number, y: number, width: number, height: number, paper = false) {
   const rangeE = bounds.maxE - bounds.minE
   const rangeN = bounds.maxN - bounds.minN
-  const scale = Math.min(width / rangeE, height / rangeN)
+  const fit = Math.min(width / rangeE, height / rangeN)
+  // Millimetres on A3 per ground metre. Always round the denominator up.
+  const minimum = 1000 / fit
+  const unit = 10 ** Math.floor(Math.log10(minimum))
+  const ratio = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 7.5, 8, 10]
+    .map(step => step * unit).find(value => value >= minimum) ?? minimum
+  const scale = paper ? 1000 / ratio : fit
   const plotWidth = rangeE * scale
   const plotHeight = rangeN * scale
   if (![scale, plotWidth, plotHeight].every(value => Number.isFinite(value) && value > 0)) throw new RangeError('The bounds cannot form a finite readable map scale.')
@@ -135,11 +142,14 @@ export function generateDXF(
     const closed = contour.points.length > 2 && last != null &&
       contour.points[0].easting === last.easting &&
       contour.points[0].northing === last.northing
+    // The DXF closed flag supplies the last edge. Repeating the start
+    // vertex would create a zero-length edge in the receiving CAD model.
+    const vertices = closed ? contour.points.slice(0, -1) : contour.points
     lines.push(
-      '0', 'LWPOLYLINE', '100', 'AcDbEntity', '8', contourLayer(contour.elevation), '100', 'AcDbPolyline', '90', String(contour.points.length),
+      '0', 'LWPOLYLINE', '100', 'AcDbEntity', '8', contourLayer(contour.elevation), '100', 'AcDbPolyline', '90', String(vertices.length),
       '70', closed ? '1' : '0', '38', numberTag(contour.elevation),
     )
-    for (const point of contour.points) lines.push('10', numberTag(point.easting), '20', numberTag(point.northing))
+    for (const point of vertices) lines.push('10', numberTag(point.easting), '20', numberTag(point.northing))
   }
   lines.push('0', 'ENDSEC', '0', 'EOF')
   return lines.join('\r\n')
@@ -177,7 +187,7 @@ export async function generateContourPDF(
   pdf.text(`Prepared ${new Date().toLocaleDateString('en-GB')}`, pageWidth - 16, 17, { align: 'right' })
 
   const frame = { x: 16, y: 31, w: 318, h: 215 }
-  const map = fitMap(bounds, frame.x + 7, frame.y + 7, frame.w - 14, frame.h - 20)
+  const map = fitMap(bounds, frame.x + 21, frame.y + 7, frame.w - 36, frame.h - 23, true)
   pdf.setDrawColor(105, 119, 132)
   pdf.setLineWidth(0.25)
   pdf.rect(frame.x, frame.y, frame.w, frame.h)
@@ -186,21 +196,35 @@ export async function generateContourPDF(
 
   // Coordinate graticule and numeric edge labels follow actual projected coordinates.
   pdf.setFont('helvetica', 'normal')
-  pdf.setFontSize(6.5)
+  pdf.setFontSize(8)
   pdf.setTextColor(74, 85, 97)
   pdf.setDrawColor(222, 227, 232)
-  for (let i = 0; i <= 5; i++) {
-    const easting = bounds.minE + (bounds.maxE - bounds.minE) * i / 5
-    const x = map.toX(easting)
+  const spacing = niceScaleStep(55 / map.scale)
+  const decimals = Math.min(10, Math.max(0, -Math.floor(Math.log10(spacing))))
+  // Anchor to grid multiples and use the same ground spacing on both axes.
+  for (let i = 0; i <= Math.ceil(map.plotWidth / (spacing * map.scale)); i++) {
+    const e = (Math.ceil(bounds.minE / spacing) + i) * spacing
+    if (e > bounds.maxE) break
+    const x = map.toX(e)
     pdf.line(x, map.plotY, x, map.plotY + map.plotHeight)
-    pdf.text(easting.toFixed(0), x, Math.min(frame.y + frame.h - 3, map.plotY + map.plotHeight + 5), { align: 'center' })
-    const northing = bounds.minN + (bounds.maxN - bounds.minN) * i / 5
-    const y = map.toY(northing)
+    pdf.text(e.toFixed(decimals), x, map.plotY + map.plotHeight + 5, { align: 'center' })
+  }
+  for (let i = 0; i <= Math.ceil(map.plotHeight / (spacing * map.scale)); i++) {
+    const n = (Math.ceil(bounds.minN / spacing) + i) * spacing
+    if (n > bounds.maxN) break
+    const y = map.toY(n)
     pdf.line(map.plotX, y, map.plotX + map.plotWidth, y)
-    pdf.text(northing.toFixed(0), map.plotX - 2, y + 1.2, { align: 'right' })
+    pdf.text(n.toFixed(decimals), map.plotX - 2, y + 1.2, { align: 'right' })
   }
 
   // Regular contours are fine brown lines; index contours are heavier and labelled.
+  const occupied: { x: number; y: number; width: number }[] = []
+  function reserve(x: number, y: number, width: number) {
+    if (x < frame.x + 1 || x + width > frame.x + frame.w - 1 ||
+      occupied.some(box => Math.abs(box.y - y) < 4 && x < box.x + box.width + 1 && box.x < x + width + 1)) return false
+    occupied.push({ x, y, width })
+    return true
+  }
   for (const contour of contours) {
     if (contour.points.length < 2) continue
     if (contour.isIndex) {
@@ -221,35 +245,44 @@ export async function generateContourPDF(
       const labelPoint = contourLabelMidpoint(contour)
       if (!labelPoint) continue
       pdf.setFont('helvetica', 'bold')
-      pdf.setFontSize(6.5)
+      pdf.setFontSize(8)
       const text = `${formatContourHeight(contour.elevation)} m`
       const x = map.toX(labelPoint.easting), y = map.toY(labelPoint.northing) - 1
       const textWidth = pdf.getTextWidth(text)
+      if (!reserve(x - textWidth / 2, y, textWidth)) continue
       pdf.setFillColor(255, 255, 255)
       pdf.rect(x - textWidth / 2 - 0.6, y - 2.5, textWidth + 1.2, 3.2, 'F')
       pdf.text(text, x, y, { align: 'center' })
     }
   }
 
-  const pointStep = Math.max(1, Math.ceil(points.length / 120))
+  const pointStep = Math.max(1, Math.ceil(points.length / 48))
   pdf.setDrawColor(35, 46, 57)
   pdf.setFillColor(35, 46, 57)
   for (let i = 0; i < points.length; i += pointStep) {
     const point = points[i]
     const x = map.toX(point.easting)
     const y = map.toY(point.northing)
+    pdf.setFillColor(35, 46, 57)
     pdf.circle(x, y, 0.45, 'F')
     pdf.setFont('helvetica', 'normal')
-    pdf.setFontSize(5.5)
+    pdf.setFontSize(7)
     pdf.setTextColor(47, 57, 67)
-    pdf.text(`${clean(point.name)} ${point.elevation.toFixed(2)}`, x + 1, y - 1)
+    const label = point.elevation.toFixed(2)
+    const width = pdf.getTextWidth(label)
+    const left = x + width + 1 > map.plotX + map.plotWidth ? x - width - 1 : x + 1
+    if (reserve(left, y - 1, width)) {
+      pdf.setFillColor(255, 255, 255)
+      pdf.rect(left - 0.2, y - 3.1, width + 0.4, 2.7, 'F')
+      pdf.text(label, left, y - 1)
+    }
   }
   pdf.setDrawColor(65, 75, 85)
   pdf.setLineWidth(0.2)
   pdf.rect(map.plotX, map.plotY, map.plotWidth, map.plotHeight)
 
   // North arrow.
-  const arrowX = frame.x + frame.w - 12
+  const arrowX = frame.x + frame.w - 7
   const arrowY = frame.y + 20
   pdf.setDrawColor(30, 42, 54)
   pdf.setFillColor(30, 42, 54)
@@ -264,17 +297,17 @@ export async function generateContourPDF(
   const scaleMeters = niceScaleStep(Math.min(bounds.maxE - bounds.minE, bounds.maxN - bounds.minN) * 0.2)
   const scaleMm = scaleMeters * map.scale
   const scaleX = frame.x + frame.w - scaleMm - 15
-  const scaleY = frame.y + frame.h - 9
+  const scaleY = frame.y + frame.h - 4
   pdf.setDrawColor(35, 46, 57)
   pdf.setLineWidth(0.8)
   pdf.line(scaleX, scaleY, scaleX + scaleMm, scaleY)
   pdf.line(scaleX, scaleY - 1.5, scaleX, scaleY + 1.5)
   pdf.line(scaleX + scaleMm, scaleY - 1.5, scaleX + scaleMm, scaleY + 1.5)
-  pdf.setFontSize(6.5)
+  pdf.setFontSize(8)
   pdf.text('0', scaleX, scaleY - 2, { align: 'center' })
   pdf.text(`${scaleMeters.toLocaleString('en-GB')} m`, scaleX + scaleMm, scaleY - 2, { align: 'center' })
   pdf.setFont('helvetica', 'normal')
-  pdf.setFontSize(6)
+  pdf.setFontSize(7)
   pdf.setTextColor(70, 83, 95)
   pdf.text('Easting (m)', map.plotX + map.plotWidth / 2, frame.y + frame.h - 2, { align: 'center' })
   pdf.text('Northing (m)', frame.x + 2, frame.y + frame.h / 2, { angle: 90, align: 'center' })
@@ -301,15 +334,17 @@ export async function generateContourPDF(
   pdf.text('Index contour', panelX + 21, frame.y + 25)
   pdf.setFillColor(35, 46, 57)
   pdf.circle(panelX + 11.5, frame.y + 32, 0.55, 'F')
-  pdf.text('Source spot height', panelX + 21, frame.y + 33)
+  pdf.text('Selected spot height (m)', panelX + 21, frame.y + 33)
 
   const accuracyBasis = contourAccuracyBasisLine(metadata.sourceVerticalRmseM ?? '', metadata.contourInterval)
   const metadataRows = [
+    ['Print scale at A3 (100%)', '1:' + (1000 / map.scale).toLocaleString('en-GB', { maximumFractionDigits: 6 })],
     ['Contour interval', `${metadata.contourInterval} m`],
     ['Horizontal CRS', crs],
     ['Vertical datum', verticalDatum],
     ...(metadata.sourceVerticalRmseM?.trim() ? [['Source vertical RMSE (declared)', `${metadata.sourceVerticalRmseM.trim()} m`]] : []),
     ...(accuracyBasis ? [['Contour interval basis', accuracyBasis.replace(/^METARDU /, '')]] : []),
+    ['Grid spacing', spacing + ' m'],
     ['Source points', String(points.length)],
     ['Contour lines', String(contours.length)],
     ['Elevation range', `${bounds.minZ.toFixed(2)} - ${bounds.maxZ.toFixed(2)} m`],
@@ -317,11 +352,11 @@ export async function generateContourPDF(
   let rowY = frame.y + 47
   for (const [label, value] of metadataRows) {
     pdf.setFont('helvetica', 'bold')
-    pdf.setFontSize(6)
+    pdf.setFontSize(7)
     pdf.setTextColor(73, 84, 95)
     pdf.text(label.toUpperCase(), panelX + 6, rowY)
     pdf.setFont('helvetica', 'normal')
-    pdf.setFontSize(7)
+    pdf.setFontSize(9)
     pdf.setTextColor(25, 37, 49)
     const wrapped = pdf.splitTextToSize(value, panelW - 12) as string[]
     pdf.text(wrapped, panelX + 6, rowY + 4)
@@ -330,7 +365,8 @@ export async function generateContourPDF(
     rowY += 8 + wrapped.length * 4
   }
 
-  const footerY = 256
+  if (rowY > frame.y + frame.h + 4) throw new RangeError('Reference notes exceed the map key. Shorten the notes before export.')
+  const footerY = 254
   pdf.setDrawColor(105, 119, 132)
   pdf.line(16, footerY, pageWidth - 16, footerY)
   pdf.setFont('helvetica', 'bold')
@@ -338,7 +374,7 @@ export async function generateContourPDF(
   pdf.setTextColor(25, 37, 49)
   pdf.text('SURVEY QA REQUIRED', 16, footerY + 6)
   pdf.setFont('helvetica', 'normal')
-  pdf.setFontSize(6.5)
+  pdf.setFontSize(8)
   pdf.setTextColor(70, 83, 95)
   pdf.text(
     'Interpolated contours are a derived surface. Confirm coordinate reference system, vertical datum, source observations, breaklines, and project accuracy before issue or construction use.',
@@ -346,8 +382,14 @@ export async function generateContourPDF(
     footerY + 12,
     { maxWidth: pageWidth - 32 },
   )
-  pdf.setFontSize(6)
-  pdf.text('METARDU - working plan; not a cadastral submission or certification', pageWidth - 16, pageHeight - 8, { align: 'right' })
+  pdf.setFillColor(235, 240, 243)
+  pdf.rect(16, pageHeight - 22, pageWidth - 32, 12, 'F')
+  pdf.setFont('helvetica', 'bold')
+  pdf.setFontSize(9)
+  pdf.setTextColor(20, 32, 44)
+  markSheet(pdf, await sheetBrand(), 20, pageHeight - 20)
+  pdf.text('TIN interpolation     /     Grid north     /     Print at actual size', 115, pageHeight - 14)
+  pdf.text('DRAFT     /     UNVERIFIED     /     01 of 01', pageWidth - 20, pageHeight - 14, { align: 'right' })
   return pdf.output('blob')
 }
 
@@ -398,7 +440,7 @@ export function generateSVGExport(
     }
   }
 
-  const pointStep = Math.max(1, Math.ceil(points.length / 120))
+  const pointStep = Math.max(1, Math.ceil(points.length / 48))
   for (let i = 0; i < points.length; i += pointStep) {
     const point = points[i]
     const x = plot.toX(point.easting)
@@ -409,7 +451,7 @@ export function generateSVGExport(
   const scaleMeters = niceScaleStep(Math.min(bounds.maxE - bounds.minE, bounds.maxN - bounds.minN) * 0.2)
   const scaleLength = scaleMeters * plot.scale
   const scaleX = plot.plotX + 8
-  const scaleY = plot.plotY + plot.plotHeight - 12
+  const scaleY = 730
   svg.push(`<line x1="${scaleX}" y1="${scaleY}" x2="${scaleX + scaleLength}" y2="${scaleY}" stroke="#25313d" stroke-width="2"/><line x1="${scaleX}" y1="${scaleY - 4}" x2="${scaleX}" y2="${scaleY + 4}" stroke="#25313d"/><line x1="${scaleX + scaleLength}" y1="${scaleY - 4}" x2="${scaleX + scaleLength}" y2="${scaleY + 4}" stroke="#25313d"/><text x="${scaleX}" y="${scaleY - 7}" font-family="Arial,sans-serif" font-size="10" fill="#25313d">0</text><text x="${scaleX + scaleLength}" y="${scaleY - 7}" text-anchor="end" font-family="Arial,sans-serif" font-size="10" fill="#25313d">${scaleMeters.toLocaleString('en-GB')} m</text>`)
   svg.push(`<text x="${plot.plotX + plot.plotWidth / 2}" y="${plot.plotY + plot.plotHeight + 32}" text-anchor="middle" font-family="Arial,sans-serif" font-size="11" fill="#425466">Easting (m)</text>`)
   svg.push(`<text x="85" y="${plot.plotY + plot.plotHeight / 2}" text-anchor="middle" font-family="Arial,sans-serif" font-size="11" fill="#425466" transform="rotate(-90 85 ${plot.plotY + plot.plotHeight / 2})">Northing (m)</text>`)

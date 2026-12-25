@@ -1,9 +1,18 @@
-export default function ManualsPage() {
+import { getServerTranslator } from '@/lib/i18n/server'
+export default async function ManualsPage() {
+  const t = await getServerTranslator()
   return (
     <div className="max-w-4xl mx-auto px-4 py-8">
-      <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-8">Surveying Manuals</h1>
+      <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-8">{t('ui.surveyingManuals')}</h1>
       
       <div className="space-y-6">
+        <section className="space-y-3">
+          <h2 className="text-xl font-semibold">Kenya · Survey and road references</h2>
+          <a className="block py-2 underline" href="https://portal.lsb.go.ke/media/Resource/resource_2025-11-06%2008%3A36%3A29.278131%2B00%3A00/The_Survey_Regulations_1994.pdf#page=26">Land Surveyors Board · Survey Regulations, plans and grids (PDF)</a>
+          <p>Review regulations 84 and 86–95 for areas, scale, grid spacing, adjoining boundaries and dimensions. Confirm the applicable edition and required forms before issue.</p>
+          <a className="block py-2 underline" href="https://kenha.co.ke/wp-content/uploads/2026/01/KeNHA-2928-2026-TERMS-OF-REFERENCE_RREDP-.pdf">KeNHA · RREDP project terms of reference (PDF)</a>
+          <p>Use the signed assignment to establish road survey tolerances and deliverables. This example is specific to one project.</p>
+        </section>
         <section>
           <h2 className="text-xl font-semibold text-[var(--text-primary)] mb-4">Fundamentals</h2>
           <div className="grid gap-4">

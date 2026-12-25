@@ -6,6 +6,7 @@ import { PrintMetaPanel, defaultPrintMeta, type PrintMeta } from '@/components/s
 import { buildPrintDocument, openPrint } from '@/lib/print/buildPrintDocument'
 import { CONTROL_MARK_REGISTER_COLUMNS } from '@/lib/standards/rdm11'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
+import { useTr } from '@/lib/i18n/client'
 
 interface MarkRow {
   id: string
@@ -64,6 +65,8 @@ function esc(value: string) {
 }
 
 export default function ControlMarksRegisterPage() {
+  const tr = useTr()
+  const fieldLabels = { ...FIELD_LABELS, elevation: tr('ui.elevationM') }
   const { t } = useLanguage()
   const [meta, setMeta] = useState<PrintMeta>(defaultPrintMeta)
   const [rows, setRows] = useState<MarkRow[]>([blankRow()])
@@ -142,7 +145,7 @@ export default function ControlMarksRegisterPage() {
                 <tr key={`${row}-${index}`}>
                   {(Object.keys(row) as (keyof MarkRow)[]).map(field => (
                     <td key={field}>
-                      <input aria-label={FIELD_LABELS[field]}
+                      <input aria-label={fieldLabels[field]}
                         className={`input ${FIELD_WIDTHS[field]} text-xs`}
                         value={row[field]}
                         onChange={e => updateRow(index, field, e.target.value)}

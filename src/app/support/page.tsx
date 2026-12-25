@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { z } from 'zod'
+import { TranslatedText } from '@/components/shared/TranslatedText'
 
 export const dynamic = 'force-dynamic'
 
@@ -23,7 +24,7 @@ export default function SupportPage() {
       <nav aria-label="Support resources" className="mt-10 flex flex-wrap gap-x-6 gap-y-3 text-sm">
         <Link className="text-[var(--accent)] underline" href="/help">Help and workflow guidance</Link>
         <Link className="text-[var(--accent)] underline" href="/docs/chatgpt-integration">ChatGPT integration guide</Link>
-        <Link className="text-[var(--accent)] underline" href="/docs/privacy">Privacy policy</Link>
+        <Link className="text-[var(--accent)] underline" href="/docs/privacy"><TranslatedText messageKey="ui.privacyPolicy" /></Link>
         <Link className="text-[var(--accent)] underline" href="/docs/terms">Terms of service</Link>
       </nav>
     </article>

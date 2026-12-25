@@ -5,8 +5,10 @@ import { listLocalProjects, deleteProjectLocally } from '@/lib/field/storage';
 import { exportToCSV, exportToKML, downloadBlob } from '@/lib/field/export';
 import { FolderOpen, ArrowLeft, Download, Trash2, MapPin } from 'lucide-react';
 import Link from 'next/link';
+import { useTr } from '@/lib/i18n/client'
 
 export default function FieldProjectsPage() {
+  const tr = useTr()
   const [projects, setProjects] = useState<FieldProject[]>([]);
 
   useEffect(() => {
@@ -34,7 +36,7 @@ export default function FieldProjectsPage() {
     <div className="flex flex-col h-screen w-screen bg-gray-900 text-white">
       <div className="flex items-center gap-3 px-4 py-2 bg-gray-800 border-b border-gray-700 z-10">
         <Link href="/field"><ArrowLeft className="w-5 h-5 text-gray-400 hover:text-white" /></Link>
-        <span className="font-semibold text-sm flex-1">Field Projects (Local)</span>
+        <span className="font-semibold text-sm flex-1">{tr('ui.fieldProjectsLocal')}</span>
       </div>
 
       <div className="p-4 overflow-y-auto space-y-4">

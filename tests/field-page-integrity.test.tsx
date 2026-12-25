@@ -1,6 +1,6 @@
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import FieldPage from '@/app/field/page'
+import FieldPage from '@/components/field/FieldPointWorkspace'
 import type { FieldInstrumentReading } from '@/lib/field/fieldSession'
 import * as toleranceEngine from '@/lib/survey/liveToleranceChecker'
 
@@ -170,7 +170,7 @@ test('a delayed instrument callback from the previous project cannot populate a 
 
 test('quick bearings cannot be converted into invented face and vertical-angle observations for grading', async () => {
   const check = jest.spyOn(toleranceEngine, 'checkTolerance')
-  await render(); await change('select', 'job-a')
+  await render(); await change('select', 'job-a'); await click('Traverse')
   for (const [station, bearing] of [['B', '0'], ['C', '120'], ['D', '240']]) {
     await change('#traverse-station', station); await change('#traverse-distance', '100')
     await change('input[aria-label="Bearing degrees"]', bearing)

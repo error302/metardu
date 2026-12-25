@@ -162,21 +162,25 @@ Then, in this order:
 4. Disable the laptop `METARDU-Startup` scheduled task so a logon/reboot cannot
    relaunch the old connector against the stale laptop database.
 5. Sign in, open a project, open collaboration, upload a file, run a sync.
-6. Keep the laptop stack running until the owner confirms (instant rollback).
+6. Keep the laptop stack and volumes intact until the owner confirms. Once
+   Azure accepts writes, a return to the laptop requires data reconciliation.
 
-### 6. Rollback (under two minutes)
+### 6. Rollback
 
-1. `sudo systemctl stop cloudflared` on the VM (so the two connectors never
-   serve the diverging databases at once).
-2. `Start-Service cloudflared` on the laptop (elevated) — its StartType was set
-   to Manual at cutover. Re-enable the `METARDU-Startup` scheduled task if a
-   logon should restore it automatically.
-3. Confirm the public health endpoint and sign-in again; `uptime` should match
-   the laptop app.
-4. Leave the VM running; nothing on it was destructive.
+1. Stop new writes and take a verified backup of the Azure database and uploads.
+   Preserve the VM and its volumes.
+2. If Azure has accepted writes since the migration snapshot, restore or
+   reconcile those changes into the laptop stack and verify data before
+   sending traffic there. Do not serve the stale laptop database as current.
+3. Stop `cloudflared` on the VM so the two connectors cannot serve different
+   databases at once.
+4. Start the laptop connector only after the laptop data is current. Confirm
+   the public health endpoint, sign-in, project data and uploads again.
+5. Leave the VM intact until the return is accepted.
 
-The laptop's Docker volumes are untouched by every step above, so rollback never
-depends on the Azure copy.
+The laptop's Docker volumes were untouched by migration, preserving the source
+snapshot. A later rollback **does** depend on Azure's newer data if users have
+written to the Azure site.
 
 ## Cutover receipt — 2026-12-18
 
@@ -244,3 +248,55 @@ move it to Azure Key Vault and reference it at boot.
 - Play Console: the Android build points at `https://metardu.space`, so the
   hosting move is invisible to it — but do not cut over during a Play review
   window.
+
+## Current verification — 2026-12-19
+
+The migration above was already executed before this check. Read-only checks
+confirmed that `metardu-vm` is running in `southafricanorth` on
+`Standard_B2als_v2`, with static public IP `20.164.40.153`. The VM's
+`cloudflared` service is active and enabled. Its seven required containers are
+running; app, collaboration, worker, NTRIP, Redis and Postgres report healthy.
+The database migration ledger remains `135|130_sync_receipts`. The VM has 48 GB
+free on `/`, and the `postgres_data`, `uploads_data`, `redis_data` and `backups`
+volumes exist. The VM's application `.env` and tunnel token both have mode 600.
+The backup volume contains a database dump and uploads archive dated
+2026-12-19 02:00 UTC; their contents were **not** restored in this check.
+
+The public and VM loopback `/api/public/health` endpoints returned the same
+release `18f275a956f35bdaebcb4a7094c09159b50215fb` with database, Redis and
+disk checks healthy. The latest production GitHub Actions deployment for that
+commit passed. `https://metardu.space/` and `https://www.metardu.space/`
+returned 200. Public `wss://metardu.space/ws/collaboration` upgraded, then
+the room server rejected an unauthorized test with close code 1008; the
+unauthenticated ticket request returned 401. This proves public WSS routing
+and access rejection, not an authenticated collaboration session.
+
+Cloudflare nameservers currently serve the domain. The tunnel hostname and
+Cloudflare edge TLS mean no registrar record change was required. The app image
+was built with `NEXT_PUBLIC_WS_URL=wss://metardu.space/ws/collaboration` and
+`NEXT_PUBLIC_COLLABORATION_SAME_ORIGIN=1` in the production workflow. Port
+3001 stays private to the Docker network.
+
+On the laptop, `cloudflared` and Docker Desktop services are stopped and the
+`METARDU-Startup` task is disabled. `npm run docker:verify` could not inspect
+the local containers because the Docker engine is unavailable. The local stack
+and volumes were not deleted or modified during this check.
+
+The ~$38–46/month figure above is a planning estimate, not measured Azure
+spend or a verified price for the current `Standard_B2als_v2` SKU. At that
+rate, $100 lasts about 2.2–2.6 months, short of a full three months. No Azure
+budget is configured for `metardu-rg`. Moe should inspect the Azure Cost
+Management forecast and remaining student credit, then set a budget alert.
+Microsoft's Azure for Students FAQ limits use to education, noncommercial
+research, or developing, testing and demonstrating applications for those
+purposes; Moe needs to confirm the subscription is suitable for METARDU's
+actual production use before relying on the credit.
+
+Owner acceptance still needed: sign in with a real account, open an existing
+project, test a permitted collaboration session with two clients, upload and
+retrieve a file, and verify sync. Do not decommission the laptop data until
+these checks pass and a current backup has been restored successfully. Daily
+backups currently share the VM disk; arrange an off-VM copy for protection
+against VM or disk loss. If Moe is not already signed in to Azure, only he can
+complete `az login`; if DNS or the Cloudflare zone later needs changing, only
+the owner should approve that change.

@@ -6,6 +6,7 @@ import { ArrowDownToLine, ArrowLeft, ArrowRight, Check, FileText, RotateCcw } fr
 import type { NamedPoint2D } from '@/lib/engine/types'
 import { CLOSING_SHOT, CONTROL, CRS, MIN_PRECISION, metres, ratio, sampleObservations, sampleTraverse } from './survey'
 import styles from './survey.module.css'
+import { useTr } from '@/lib/i18n/client'
 
 const steps = [
   { label: 'Set up', title: 'Establish survey control', detail: 'Start with the known station, confirm the coordinate system, and plan to close the traverse back on the same mark.' },
@@ -22,12 +23,13 @@ const sketch = [CONTROL, ...firstTraverse.raw.legs.slice(0, -1).map(leg => ({
   name: leg.to, easting: leg.easting, northing: leg.northing,
 }))]
 const files = [
-  { format: 'pdf', title: 'Survey plan', detail: 'A4 plot at 1:2,000 with north arrow, scale, coordinate schedule and closure summary.' },
+  { format: 'pdf', title: 'Survey plan', detail: 'A3 plot at 1:1,250 with north arrow, scale, coordinate schedule and closure summary.' },
   { format: 'dxf', title: 'Boundary drawing', detail: 'Editable metre-grid boundary, beacon points and labels on separate CAD layers.' },
   { format: 'csv', title: 'Coordinate schedule', detail: 'Five adjusted eastings and northings in the project CRS, ready for a spreadsheet.' },
 ] as const
 
 function Plan({ points, adjusted, selected }: { points: NamedPoint2D[]; adjusted: boolean; selected?: number }) {
+  const tr = useTr()
   const xy = ({ easting, northing }: NamedPoint2D) => [
     107 + (easting - CONTROL.easting) * 1.04,
     108 - (northing - CONTROL.northing) * 1.04,
@@ -38,7 +40,7 @@ function Plan({ points, adjusted, selected }: { points: NamedPoint2D[]; adjusted
   return (
     <figure className={styles.plan}>
       <figcaption className={styles.planHeader}>
-        <div><span className={styles.eyebrow}>Sample parcel 01</span><strong>{datum}</strong></div>
+        <div><span className={styles.eyebrow}>{tr('ui.sampleParcel')}</span><strong>{datum}</strong></div>
         <span className={styles.planTag}>{adjusted ? 'Bowditch adjusted' : 'Field reference'}</span>
       </figcaption>
       <svg viewBox="0 0 410 338" role="img" aria-label={`${datum}. Stations MB1 through MB5 form a loop back to MB1.`} className={styles.plot}>

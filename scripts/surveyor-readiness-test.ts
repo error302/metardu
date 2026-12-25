@@ -142,6 +142,7 @@ test('Traverse Computation', 'Closed-loop 4-station Bowditch adjustment meets Ca
 
 test('CAD & Deed Plan', 'CAD document generates AutoCAD AC1021 DXF with all survey layers', () => {
   const samplePlan: CADDocument = {
+    layers: [],
     beacons: [
       { id: 'b1', label: 'B1', x: 200, y: 200, easting: 250100.0, northing: 9800100.0, symbol: 'concrete_beacon' },
       { id: 'b2', label: 'B2', x: 450, y: 200, easting: 250350.0, northing: 9800100.0, symbol: 'concrete_beacon' },

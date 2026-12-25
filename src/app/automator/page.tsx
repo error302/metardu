@@ -7,10 +7,11 @@ import { Play, FileText, Loader2 } from 'lucide-react'
 import type { Node, Edge } from 'reactflow'
 import type { WorkflowNode, WorkflowEdge } from '@/types/workflow'
 import { logger } from '@/lib/logger'
+import { TranslatedText } from '@/components/shared/TranslatedText'
 
 const WorkflowCanvas = dynamic(
   () => import('@/components/automator/WorkflowCanvas'),
-  { ssr: false, loading: () => <div className="animate-pulse bg-[var(--bg-secondary)] rounded-lg h-96">Loading workflow...</div> }
+  { ssr: false, loading: () => <div className="animate-pulse bg-[var(--bg-secondary)] rounded-lg h-96"><TranslatedText messageKey="ui.loadingWorkflow" /></div> }
 )
 
 export default function AutomatorPage() {

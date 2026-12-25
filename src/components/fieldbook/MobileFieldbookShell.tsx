@@ -27,6 +27,7 @@ import type { BookQualitySummary } from '@/lib/fieldbook/qualitySummary'
 import type { ControlRow, ControlSetup } from '@/app/fieldbook/types'
 import { SwipeableRow } from './FieldbookSwipeWrapper'
 import { logger } from '@/lib/logger'
+import { useTr } from '@/lib/i18n/client'
 
 export type Row = { id: string; rejected?: boolean; rejectedReason?: string; [key: string]: string | boolean | undefined }
 
@@ -261,6 +262,7 @@ export function MobileFieldbookShell({
   controlStation,
   setControlStation,
 }: MobileFieldbookShellProps) {
+  const tr = useTr()
   const [showForm, setShowForm] = useState(false)
   const [editingRow, setEditingRow] = useState<Row | undefined>(undefined)
   const [methodChooserOpen, setMethodChooserOpen] = useState(false)
@@ -382,7 +384,7 @@ export function MobileFieldbookShell({
                 onClick={onViewAuditLog}
                 className="grid min-h-11 min-w-11 place-items-center rounded-lg bg-[var(--bg-tertiary)] text-[var(--text-muted)] transition hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                 aria-label="View audit log"
-                title="Audit trail"
+                title={tr('ui.auditTrail')}
               >
                 <History aria-hidden="true" className="h-4 w-4" />
               </button>

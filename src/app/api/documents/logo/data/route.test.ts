@@ -32,7 +32,9 @@ test('a paid account can only retrieve its own private logo with a sandboxed res
   jest.mocked(resolveCompanyLogo).mockResolvedValueOnce(null).mockResolvedValueOnce({
     data: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), filename: 'company.svg', mimeType: 'image/svg+xml',
   })
-  expect((await GET()).status).toBe(404)
+  const empty = await GET()
+  expect(empty.status).toBe(404)
+  expect(empty.headers.get('X-Company-Branding')).toBe('empty')
   const response = await GET()
   expect(response.status).toBe(200)
   expect(response.headers.get('Content-Type')).toBe('image/svg+xml')

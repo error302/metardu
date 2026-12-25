@@ -52,6 +52,7 @@ test('oversized constrained arrays are rejected before per-element validation al
   assert.equal(result.error.issues.length, 1)
 })
 
+// The integrated MAP-01 fixtures declare the grid explicitly, including invalid closing pairs.
 test('captured v3 wire contracts preserve acceptance and exact output keys and values', () => {
   const baseline = JSON.parse(readFileSync('tests/fixtures/zod-v3-wire-contracts.json', 'utf8'))
   assert.equal(baseline.version, '3.25.76')
@@ -65,6 +66,38 @@ test('captured v3 wire contracts preserve acceptance and exact output keys and v
   }
 })
 
+// Also retain exact old pre-MAP-01 requests instead of replacing the safety
+// regression evidence with only the new accepted wire declarations.
+test('historical requests require an explicit CRS and complete closing coordinates', () => {
+  const baseline = JSON.parse(readFileSync('tests/fixtures/zod-v3-legacy-crs-admission.json', 'utf8'))
+  assert.equal(baseline.syntheticOnly, true)
+  assert.equal(baseline.sourceVersion, '3.25.76')
+  assert.equal(baseline.cases.length, 22)
+  const incompleteClosing = new Map([[519, 'closing_easting'], [520, 'closing_easting'], [522, 'closing_northing'], [523, 'closing_northing']])
+  for (const item of baseline.cases) {
+    const schema = require(path.resolve(item.file))[item.name]
+    const label = `${item.name} historical case ${item.index}`
+    assert.equal(item.success, true, label)
+    const input = decode(item.input)
+    assert.equal(input.srid, undefined, label)
+    const rejected = schema.safeParse(input)
+    assert.equal(rejected.success, false, label)
+    assert.deepEqual(rejected.error.issues.map(issue => ({path: issue.path, code: issue.code})),
+      [{path: ['srid'], code: 'invalid_type'}], label)
+    const declared = schema.safeParse({ ...input, srid: 21037 })
+    const missingClosing = incompleteClosing.get(item.index)
+    if (missingClosing) {
+      assert.equal(item.name, 'CreateTraverseObservationSchema', label)
+      assert.equal(input[missingClosing], undefined, label)
+      assert.equal(declared.success, false, label)
+      assert.deepEqual(declared.error.issues.map(issue => ({path: issue.path, code: issue.code})),
+        [{path: [missingClosing], code: 'custom'}], label)
+    } else {
+      assert.equal(declared.success, true, label)
+      assert.deepEqual(encode(declared.data), { ...item.output, srid: 21037 }, label)
+    }
+  }
+})
 test('retained synthetic v3 revisions retain their hashes, original evidence and geometry', () => {
   const baseline = JSON.parse(readFileSync('tests/fixtures/zod-v3-retained-surfaces.json', 'utf8'))
   assert.equal(baseline.syntheticOnly, true)
@@ -74,6 +107,19 @@ test('retained synthetic v3 revisions retain their hashes, original evidence and
   baseline.rows.forEach((row, index) => assert.deepEqual(verifySurfaceRevision(row), baseline.expected[index]))
 })
 
+test('historical metre reference hash matching still rejects altered saved evidence', () => {
+  const baseline = JSON.parse(readFileSync('tests/fixtures/zod-v3-retained-surfaces.json', 'utf8'))
+  const { verifySurfaceRevision, hashSurfaceValue } = require(path.resolve('src/lib/topo/surfaceRevision.ts'))
+  const row = structuredClone(baseline.rows[0])
+  const original = JSON.stringify(row)
+  assert.doesNotThrow(() => verifySurfaceRevision(row))
+  assert.equal(JSON.stringify(row), original, 'verification cannot rewrite retained evidence')
+  row.result.snapshot.referenceHash = '0'.repeat(64)
+  // Isolate the reference digest check; even if the outer snapshot is rehashed,
+  // an arbitrary reference digest cannot pass either valid normalization.
+  row.input_hash = hashSurfaceValue(row.result.snapshot)
+  assert.throws(() => verifySurfaceRevision(row), { code: 'SURFACE_REVISION_UNVERIFIED' })
+})
 test('legacy UUID-shaped database identities retain their accepted syntax and case normalization', () => {
   const { requestUuid } = require(path.resolve('src/lib/topo/surfaceRequest.ts'))
   assert.equal(requestUuid.parse('00000000-0000-0000-0000-000000000001'), '00000000-0000-0000-0000-000000000001')

@@ -97,7 +97,7 @@ export function ResidualsTab({
         <textarea
           className="input font-mono text-sm w-full"
           rows={10}
-          placeholder={`Paste residual table here...\n\nAgisoft format example:\n#point  x(m)  y(m)  z(m)  error(m)\nGCP-01  484500.012  9863100.008  120.485  0.023\n\nPix4D format example:\nGCP_Name,...,X_GCP,Y_GCP,Z_GCP,ErrorX,ErrorY,ErrorZ,ErrorXY,ErrorTotal`}
+          placeholder={`Paste residual table here...\n\nAgisoft format example:\n#point  x(m)  y(m)  z(m)  error(px)\nGCP-01  484500.012  9863100.008  120.485  0.023\n\nPix4D format example:\nGCP_Name,...,X_GCP,Y_GCP,Z_GCP,ErrorX,ErrorY,ErrorZ,ErrorXY,ErrorTotal`}
           value={residualText}
           onChange={e => {
             setResidualText(e.target.value);
@@ -129,7 +129,7 @@ export function ResidualsTab({
           <div className="p-4 bg-[var(--bg-tertiary)] rounded">
             <h4 className="font-semibold text-sm mb-2 text-[var(--accent)]">Agisoft Metashape</h4>
             <pre className="text-xs font-mono text-[var(--text-muted)] whitespace-pre-wrap overflow-x-auto">
-{`#point  x(m)    y(m)    z(m)    error(m)
+{`#point  x(m)    y(m)    z(m)    error(px)
 GCP-01  484500.012 9863100.008 120.485 0.023
 GCP-02  484750.018 9863249.995 118.235 0.031`}
             </pre>

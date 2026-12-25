@@ -20,6 +20,8 @@ import {
   type RegionalPaymentMethod,
 } from '@/lib/payments/regionalCheckout'
 import type { PaymentUnavailableReason } from '@/lib/payments/eligibility'
+import { useTr } from '@/lib/i18n/client'
+import { LoadingState } from '@/components/shared/LoadingState'
 
 type PaymentAvailability =
   | { status: 'loading' }
@@ -46,6 +48,7 @@ const PROVIDER_LABELS: Record<PaymentProvider, string> = {
 }
 
 function CheckoutContent() {
+  const tr = useTr()
   const searchParams = useSearchParams()
   const { data: session } = useSession()
   const requestedPlanParam = searchParams.get('plan')
@@ -359,7 +362,7 @@ function CheckoutContent() {
           <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)] md:text-3xl">Checkout</h1>
           <p className="mt-1.5 flex items-center gap-1.5 text-sm text-[var(--text-secondary)]">
             <Lock className="h-3.5 w-3.5 shrink-0 text-emerald-400" aria-hidden="true" />
-            Secure payment via M-Pesa or PayPal.
+{tr('ui.securePayment')}
           </p>
         </header>
 
@@ -791,7 +794,7 @@ function CheckoutContent() {
       {/* Mobile sticky footer: the total and the primary action stay in
           thumb reach on every step. */}
       {step < 4 && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border-color)] bg-[var(--bg-primary)]/95 backdrop-blur px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] pt-3 md:hidden">
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border-color)] bg-[color-mix(in_srgb,var(--bg-primary)_95%,transparent)] backdrop-blur px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] pt-3 md:hidden">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="truncate text-xs text-[var(--text-muted)]">{plan.name}{plan.isPerSeat ? ` · ${seatCount} seats` : ''}</p>
@@ -826,8 +829,8 @@ function CheckoutContent() {
 export default function CheckoutPage() {
   return (
     <Suspense fallback={
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="w-6 h-6 border-2 border-[var(--accent)] border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-screen bg-[var(--bg-primary)]">
+        <LoadingState />
       </div>
     }>
       <CheckoutContent />

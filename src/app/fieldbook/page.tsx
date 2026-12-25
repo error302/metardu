@@ -56,6 +56,7 @@ import { summarizeBookQuality } from '@/lib/fieldbook/qualitySummary'
 import { useAutoSave } from '@/hooks/useAutoSave'
 import { useNotifications } from '@/hooks/useNotifications'
 import { crossCheckAdjustedTraverse } from '@/lib/engine/calculationCrossCheck'
+import { useTr } from '@/lib/i18n/client'
 
 /** useIsMobile â€” SSR-safe media-query hook (lg breakpoint = 1024px). */
 function useIsMobile() {
@@ -109,6 +110,8 @@ function niceNow() {
 function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
+      type="button"
+      aria-pressed={active}
       onClick={onClick}
       className={`px-3 py-2 rounded-lg text-sm border transition-colors ${
         active ? 'bg-amber-500/10 border-amber-500/40 text-amber-300' : 'bg-[color-mix(in_srgb,var(--bg-secondary)_40%,transparent)] border-[var(--border-color)] text-[var(--text-secondary)] hover:border-amber-500/30'
@@ -120,6 +123,7 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
 }
 
 export default function DigitalFieldBookPage() {
+  const tr = useTr()
   const { t } = useLanguage()
   const dbClient = useMemo(() => createClient(), [])
   const isMobile = useIsMobile()
@@ -1783,7 +1787,7 @@ export default function DigitalFieldBookPage() {
                 </div>
 
                 <div className="text-xs text-[var(--text-muted)]">
-                  Each setup groups observations from one instrument station. Use <span className="text-[var(--text-primary)] font-semibold">Add Row</span> to record more points.
+                  Each setup groups observations from one instrument station. Use <span className="text-[var(--text-primary)] font-semibold">{tr('ui.addRow')}</span> to record more points.
                 </div>
               </div>
 

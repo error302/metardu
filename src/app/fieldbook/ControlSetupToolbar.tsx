@@ -1,6 +1,7 @@
 'use client';
 
 import type { ControlSetup, ControlStation } from './types';
+import { useTr } from '@/lib/i18n/client'
 
 interface ControlSetupToolbarProps {
   controlSetups: ControlSetup[];
@@ -17,6 +18,7 @@ export default function ControlSetupToolbar({
   setActiveControlSetupId,
   controlStation,
 }: ControlSetupToolbarProps) {
+  const tr = useTr()
   return (
     <div className="card p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -108,7 +110,7 @@ export default function ControlSetupToolbar({
       </div>
 
       <div className="text-xs text-[var(--text-muted)]">
-        A “setup” is one instrument station (HI) with multiple shots/points in the table below. Use <span className="text-[var(--text-primary)] font-semibold">Add Row</span> to record more than one control/detail point.
+        A “setup” is one instrument station (HI) with multiple shots/points in the table below. Use <span className="text-[var(--text-primary)] font-semibold">{tr('ui.addRow')}</span> to record more than one control/detail point.
       </div>
     </div>
   );

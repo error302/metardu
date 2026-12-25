@@ -1,4 +1,5 @@
 'use client';
+import { loadingText } from '@/lib/i18n/loadingText'
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import Link from 'next/link'
 import { createClient, type BrowserSession } from '@/lib/api-client/client'
@@ -7,6 +8,7 @@ import type { CurrencyCode } from '@/lib/subscription/catalog'
 import { z } from 'zod'
 import { apiGet, apiPost, ApiError } from '@/lib/api/client'
 import { resolveBillingMutationProvider } from '@/lib/payments/billingProvider'
+import { useTr } from '@/lib/i18n/client'
 
 // ---------------------------------------------------------------------------
 // Schemas
@@ -63,6 +65,7 @@ const STATUS_COLORS: Record<string, string> = {
 }
 
 export default function BillingPage() {
+  const tr = useTr()
   // AUDIT FIX (H-007, 2026-07-27): useMemo prevents infinite loop.
   const dbClient = useMemo(() => createClient(), [])
   const [, setUser] = useState<NonNullable<BrowserSession['user']> | null>(null)
@@ -175,7 +178,7 @@ export default function BillingPage() {
   if (loading) {
     return (
       <div className="min-h-screen bg-[var(--bg-primary)] flex items-center justify-center">
-        <div className="text-[var(--accent)]">Loading...</div>
+        <div className="text-[var(--accent)]">{loadingText()}</div>
       </div>
     )
   }
@@ -186,7 +189,7 @@ export default function BillingPage() {
         <div className="flex items-center justify-between mb-8">
           <h1 className="text-3xl font-bold text-[var(--text-primary)]">Billing</h1>
           <Link href="/pricing" className="text-[var(--accent)] hover:underline text-sm">
-            View Plans
+{tr('ui.viewPlans')}
           </Link>
         </div>
 

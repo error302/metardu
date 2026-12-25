@@ -48,10 +48,10 @@ export const DUPLICATE_RULE_VERSION = '1.0.0'
 /** Part of the fingerprint string: a fingerprint is only comparable within one version. */
 export const GEOMETRY_FINGERPRINT_VERSION = 'ring-fp-v1'
 
-type Vertex = [number, number]
-type Segment = [Vertex, Vertex]
+export type Vertex = [number, number]
+export type Segment = [Vertex, Vertex]
 
-interface ValidatedRecord {
+export interface ValidatedRecord {
   record: ParcelSourceRecord
   /** Exterior first (CCW), holes after (CCW), each deduplicated and rotated. */
   canonicalRings: Ring[]
@@ -193,11 +193,11 @@ export function geometryFingerprint(rings: Ring[]): string {
 
 // ─── validation ────────────────────────────────────────────────────────────
 
-type ValidationOutcome =
+export type ValidationOutcome =
   | { ok: true; value: ValidatedRecord }
   | { ok: false; reason: string }
 
-function validateRecord(record: ParcelSourceRecord): ValidationOutcome {
+export function validateRecord(record: ParcelSourceRecord): ValidationOutcome {
   if (!record || typeof record.sourceId !== 'string' || record.sourceId.length === 0) {
     return { ok: false, reason: 'record is missing a sourceId' }
   }
@@ -252,7 +252,7 @@ function closeRing(ring: Ring): Vertex[] {
  * GeoJSON polygon feature: exterior CCW, holes CW (RFC 7946 winding), which is
  * also what turf's clippers expect. Rings are already canonical copies.
  */
-function polygonFeature(canonicalRings: Ring[]): Feature<GeoJsonPolygon> {
+export function polygonFeature(canonicalRings: Ring[]): Feature<GeoJsonPolygon> {
   const coordinates: Vertex[][] = [closeRing(canonicalRings[0])]
   for (let index = 1; index < canonicalRings.length; index++) {
     const hole = [...canonicalRings[index]].reverse()
@@ -261,7 +261,7 @@ function polygonFeature(canonicalRings: Ring[]): Feature<GeoJsonPolygon> {
   return polygon(coordinates)
 }
 
-function ringsBoundingBox(rings: Ring[]): BoundingBox {
+export function ringsBoundingBox(rings: Ring[]): BoundingBox {
   let minX = Infinity
   let minY = Infinity
   let maxX = -Infinity
@@ -277,7 +277,7 @@ function ringsBoundingBox(rings: Ring[]): BoundingBox {
   return { minX, minY, maxX, maxY }
 }
 
-function planarPolygonArea(coordinates: number[][][]): number {
+export function planarPolygonArea(coordinates: number[][][]): number {
   if (coordinates.length === 0) return 0
   let area = Math.abs(signedArea(coordinates[0]))
   for (let index = 1; index < coordinates.length; index++) {
@@ -286,7 +286,7 @@ function planarPolygonArea(coordinates: number[][][]): number {
   return Math.max(0, area)
 }
 
-function planarGeometryArea(geometry: Geometry | null | undefined): number {
+export function planarGeometryArea(geometry: Geometry | null | undefined): number {
   if (!geometry) return 0
   switch (geometry.type) {
     case 'Polygon':
@@ -301,7 +301,7 @@ function planarGeometryArea(geometry: Geometry | null | undefined): number {
   }
 }
 
-function intersectionArea(
+export function intersectionArea(
   a: Feature<GeoJsonPolygon>,
   b: Feature<GeoJsonPolygon>,
 ): number {
@@ -309,7 +309,7 @@ function intersectionArea(
   return planarGeometryArea(intersection?.geometry)
 }
 
-function ringSegments(ring: Ring): Segment[] {
+export function ringSegments(ring: Ring): Segment[] {
   const segments: Segment[] = []
   for (let index = 0; index < ring.length; index++) {
     const from = ring[index]
@@ -319,7 +319,7 @@ function ringSegments(ring: Ring): Segment[] {
   return segments
 }
 
-function pointToSegmentDistance(point: Vertex, a: Vertex, b: Vertex): number {
+export function pointToSegmentDistance(point: Vertex, a: Vertex, b: Vertex): number {
   const dx = b[0] - a[0]
   const dy = b[1] - a[1]
   const lengthSq = dx * dx + dy * dy

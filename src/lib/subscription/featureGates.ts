@@ -2,7 +2,7 @@ import type { PlanId } from '@/lib/subscription/catalog'
 
 export type FeatureKey =
   | 'quick_tools'
-  | '1_project'
+  | '3_projects'
   | '50_points'
   | 'basic_pdf'
   | 'csv_import'
@@ -41,13 +41,13 @@ export interface TierLimits {
 
 export const TIERS: Record<PlanId, TierLimits> = {
   free: {
-    maxProjects: 1,
+    maxProjects: 3,
     maxPointsPerProject: 50,
     includedSeats: 1,
     isPerSeat: false,
     features: [
       'quick_tools',
-      '1_project',
+      '3_projects',
       '50_points',
       'basic_pdf',
       'csv_import',
@@ -268,7 +268,7 @@ export function requiresUpgrade(
 
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
   quick_tools: 'All quick calculation tools',
-  '1_project': '1 survey project',
+  '3_projects': '3 survey projects',
   '50_points': 'Up to 50 survey points',
   basic_pdf: 'Basic PDF report',
   csv_import: 'CSV import',

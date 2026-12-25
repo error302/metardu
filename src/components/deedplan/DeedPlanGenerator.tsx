@@ -8,6 +8,8 @@ import { computeArea } from '@/lib/compute/deedPlan'
 import { saveDeedPlan } from '@/lib/api-client/deedPlans'
 import { printDeedPlan } from '@/lib/print/deedPlanPrint'
 import { trackDeedGenerate, trackDeedDownload } from '@/lib/analytics/events'
+import { useTr } from '@/lib/i18n/client'
+
 interface DeedPlanGeneratorProps {
   projectId: string
   initialPoints?: BoundaryPoint[]
@@ -54,6 +56,7 @@ const FOUR_ACRE_SAMPLE: DeedPlanInput = {
 }
 
 export default function DeedPlanGenerator({ projectId, initialPoints = [], initialGrid }: DeedPlanGeneratorProps) {
+  const tr = useTr()
   const [step, setStep] = useState<'input' | 'preview' | 'export'>('input')
   const [isGenerating, setIsGenerating] = useState(false)
   const [output, setOutput] = useState<DeedPlanOutput | null>(null)
@@ -451,7 +454,7 @@ export default function DeedPlanGenerator({ projectId, initialPoints = [], initi
                       <p className="text-xs text-[var(--text-muted)] mt-1">Grid-to-Ground correction</p>
                     </div>
                     <div>
-                      <label htmlFor="dpg-mean-elevation" className="block text-xs font-medium mb-1">Mean Elevation (m)</label>
+                      <label htmlFor="dpg-mean-elevation" className="block text-xs font-medium mb-1">{tr('ui.meanElevation')}</label>
                       <input
                         id="dpg-mean-elevation"
                         type="number"

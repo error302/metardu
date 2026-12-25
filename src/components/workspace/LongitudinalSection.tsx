@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useTr } from '@/lib/i18n/client'
 
 interface SectionPoint {
   chainage: number;
@@ -14,6 +15,7 @@ interface Props {
 }
 
 export default function LongitudinalSection({ projectId: _projectId, points = [] }: Props) {
+  const tr = useTr()
   const [data, setData] = useState<SectionPoint[]>(points);
 
   const addRow = () =>
@@ -79,7 +81,7 @@ export default function LongitudinalSection({ projectId: _projectId, points = []
         onClick={addRow}
         className="mt-2 px-3 py-1 text-sm bg-gray-100 hover:bg-gray-200 rounded"
       >
-        + Add Row
+        + {tr('ui.addRow')}
       </button>
     </div>
   );

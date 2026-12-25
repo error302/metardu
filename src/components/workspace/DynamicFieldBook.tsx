@@ -9,6 +9,7 @@ import { getFieldBookTemplate } from '@/lib/workflows/fieldBookTemplates';
 import { applyAutoCalculations, validateFieldBook, FieldBookWarning } from '@/lib/workflows/autoCalculate';
 import { runLevelingComputation, getLevelingClosureStatus } from '@/lib/compute/levelingRunner';
 import { controlDraft, parseControlDraft } from '@/lib/survey/fieldBookControlDraft';
+import { useTr } from '@/lib/i18n/client'
 
 interface Props {
   projectId: string;
@@ -24,6 +25,7 @@ function emptyRow(columns: FieldBookColumn[]): FieldBookRow {
 }
 
 export default function DynamicFieldBook({ projectId, surveyType, initialRows = [], openingRL, closingRL, startPoint }: Props) {
+  const tr = useTr()
   const { print, isPrinting, paperSize, setPaperSize, orientation, setOrientation } = usePrint({ title: 'Field Book' });
   const template = getFieldBookTemplate(surveyType);
 
@@ -463,7 +465,7 @@ export default function DynamicFieldBook({ projectId, surveyType, initialRows = 
       </div>
       </fieldset>
       <div className="px-4 py-2 border-t border-gray-100 flex items-center justify-between">
-        <button onClick={addRow} disabled={saving} className="text-xs text-blue-600 hover:text-blue-800 font-medium">+ Add Row</button>
+        <button onClick={addRow} disabled={saving} className="text-xs text-blue-600 hover:text-blue-800 font-medium">+ {tr('ui.addRow')}</button>
         <div className="flex items-center gap-3">
           {isVirtualized && (
             <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">

@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { Clipboard } from 'lucide-react'
+import { useTr } from '@/lib/i18n/client'
 
 export interface PrintMeta {
   projectName: string
@@ -39,20 +40,6 @@ interface PrintMetaPanelProps {
   onChange: (meta: PrintMeta) => void
 }
 
-const FIELDS: { key: keyof PrintMeta; label: string; placeholder?: string; type?: string }[] = [
-  { key: 'projectName',   label: 'Project Name' },
-  { key: 'clientName',    label: 'Client Name' },
-  { key: 'surveyorName',  label: 'Surveyor Name' },
-  { key: 'surveyorEmail', label: 'Surveyor Email', type: 'email' },
-  { key: 'clientEmail',   label: 'Client Email', type: 'email' },
-  { key: 'regNo',         label: 'Registration No.' },
-  { key: 'iskNo',         label: 'ISK Membership No.' },
-  { key: 'date',          label: 'Survey Date', type: 'date' },
-  { key: 'instrument',    label: 'Instrument (make / model)', placeholder: 'e.g. Leica Sprinter 250M' },
-  { key: 'observer',      label: 'Observer / Field Assistant' },
-  { key: 'weather',       label: 'Weather Conditions', placeholder: 'e.g. Clear, wind < 5 km/h' },
-  { key: 'submissionNo',  label: 'Submission No. (SRVY2025-1)', placeholder: 'e.g. RS149_2025_001_R00' },
-]
 
 /**
  * PrintMetaPanel — collapsible panel for filling in print header details.
@@ -62,6 +49,21 @@ const FIELDS: { key: keyof PrintMeta; label: string; placeholder?: string; type?
  * Survey Regulations 1994 | RDM 1.1 (2025) Table 5.4 | SRVY2025-1
  */
 export function PrintMetaPanel({ meta, onChange, description = "Project, surveyor and instrument details" }: PrintMetaPanelProps) {
+  const tr = useTr()
+  const FIELDS: { key: keyof PrintMeta; label: string; placeholder?: string; type?: string }[] = [
+    { key: 'projectName',   label: tr('ui.projectName') },
+    { key: 'clientName',    label: 'Client Name' },
+    { key: 'surveyorName',  label: 'Surveyor Name' },
+    { key: 'surveyorEmail', label: 'Surveyor Email', type: 'email' },
+    { key: 'clientEmail',   label: 'Client Email', type: 'email' },
+    { key: 'regNo',         label: 'Registration No.' },
+    { key: 'iskNo',         label: 'ISK Membership No.' },
+    { key: 'date',          label: 'Survey Date', type: 'date' },
+    { key: 'instrument',    label: 'Instrument (make / model)', placeholder: 'e.g. Leica Sprinter 250M' },
+    { key: 'observer',      label: 'Observer / Field Assistant' },
+    { key: 'weather',       label: 'Weather Conditions', placeholder: 'e.g. Clear, wind < 5 km/h' },
+    { key: 'submissionNo',  label: 'Submission No. (SRVY2025-1)', placeholder: 'e.g. RS149_2025_001_R00' },
+  ]
   const [open, setOpen] = useState(false)
 
   const set = (key: keyof PrintMeta, value: string) =>

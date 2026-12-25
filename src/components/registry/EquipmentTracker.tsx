@@ -5,6 +5,7 @@ import { Plus, AlertTriangle, Check, X, Upload, Calendar } from 'lucide-react'
 import type { Equipment, EquipmentType, CreateEquipmentRequest, CreateCalibrationRecordRequest } from '@/types/equipment'
 import { z } from 'zod'
 import { apiGet, apiPost, apiInvalidate } from '@/lib/api/client'
+import { useTr } from '@/lib/i18n/client'
 
 // ─── API response schemas (Zod) ────────────────────────────────────────────
 const equipmentListResponseSchema = z.object({
@@ -44,6 +45,7 @@ const statusOrder: Record<Equipment['status'], number> = {
 }
 
 export default function EquipmentTracker() {
+  const tr = useTr()
   const [equipment, setEquipment] = useState<Equipment[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedEquipment, setSelectedEquipment] = useState<Equipment | null>(null)
@@ -185,7 +187,7 @@ export default function EquipmentTracker() {
                 <div>
                     <p className="text-sm text-gray-500">Type</p>
                     <p className="font-medium">
-                      {EQUIPMENT_TYPES.find(t => t.value === selectedEquipment.type)?.label}
+                      {selectedEquipment.type === 'GNSS_RECEIVER' ? tr('ui.gnssReceiver') : EQUIPMENT_TYPES.find(t => t.value === selectedEquipment.type)?.label}
                     </p>
                   </div>
                 <div>
@@ -289,6 +291,7 @@ export default function EquipmentTracker() {
 }
 
 function AddEquipmentModal({ onClose, onAdd }: { onClose: () => void; onAdd: () => void }) {
+  const tr = useTr()
   const [form, setForm] = useState<CreateEquipmentRequest>({
     name: '',
     type: 'TOTAL_STATION',
@@ -338,7 +341,7 @@ function AddEquipmentModal({ onClose, onAdd }: { onClose: () => void; onAdd: () 
               className="w-full p-2 border rounded-lg"
             >
               {EQUIPMENT_TYPES.map((t) => (
-                <option key={t.value} value={t.value}>{t.label}</option>
+                <option key={t.value} value={t.value}>{t.value === 'GNSS_RECEIVER' ? tr('ui.gnssReceiver') : t.label}</option>
               ))}
             </select>
           </div>

@@ -143,7 +143,7 @@
   font-size: .68rem;
   line-height: 1.55;
 }
-.photoCredit a { color: #e6b18a; text-underline-offset: 3px; }
+.photoCredit a { color: #e6b18a; text-decoration: underline; text-underline-offset: 3px; }
 .photoCredit a:hover { color: #f4c9a9; }
 
 .workflow { border-bottom: 1px solid var(--landing-line); background: #0f1513; }

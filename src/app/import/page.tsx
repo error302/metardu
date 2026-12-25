@@ -12,6 +12,7 @@ import { initialPointImportSubmission, pointImportSubmissionReducer } from '@/li
 import { resolveDeclaredStageReference } from '@/lib/workspaces/stageReference'
 import { trackPointImportCompleted } from '@/lib/analytics/events'
 import { CrsPicker } from '@/components/spatial/CrsPicker'
+import { useTr } from '@/lib/i18n/client'
 
 interface Project { id:string; name:string }
 interface Source { name:string; text:string; size:number; hash:string }
@@ -29,6 +30,7 @@ const responseError=(value:unknown,fallback:string)=>{const parsed=z.object({err
 const rejectedImportStatuses = new Set([400, 401, 403, 404, 409, 413, 429])
 
 export default function ImportPage() {
+  const tr = useTr()
   const client=useMemo(()=>createClient(),[])
   const [projects,setProjects]=useState<Project[]>([]),[projectId,setProjectId]=useState('')
   const [projectError,setProjectError]=useState(''),[loadingProjects,setLoadingProjects]=useState(false),[moreProjects,setMoreProjects]=useState(false)
@@ -176,7 +178,7 @@ export default function ImportPage() {
   return <div data-import-submission={submission.status} className="mx-auto max-w-6xl px-4 py-8 pb-32 sm:px-6 sm:py-12">
     <header className="mb-8 border-b border-[var(--border-color)] pb-6">
       <Link href="/fieldbook" className="inline-flex min-h-11 items-center text-sm text-[var(--text-secondary)]">← Fieldbook</Link>
-      <p className="mt-3 font-mono text-xs tracking-wider text-[var(--accent)]">FIELD DATA / COORDINATE IMPORT</p>
+      <p className="mt-3 font-mono text-xs tracking-wider text-[var(--accent)]">{tr('ui.fieldDataCoordinateImport')}</p>
       <h1 className="mt-2 font-display text-3xl tracking-tight sm:text-4xl">Bring your points into the project</h1>
       <p className="mt-3 max-w-2xl text-sm leading-6 text-[var(--text-secondary)]">Review the end-of-day controller export, declare its reference and save it to the project. The original file is kept. Unknown heights stay blank, and existing points are never overwritten.</p>
     </header>

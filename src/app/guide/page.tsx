@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState, useEffect } from 'react';
+import { useTr } from '@/lib/i18n/client'
 
 interface GuideType {
   id: string;
@@ -139,6 +140,7 @@ const readinessChecks = [
 ];
 
 export default function GuidePage() {
+  const tr = useTr()
   const [progress, setProgress] = useState<{ [key: string]: number }>({});
 
   useEffect(() => {
@@ -169,7 +171,7 @@ export default function GuidePage() {
     <div className="min-h-screen text-[var(--text-primary)]">
       <div className="border-b border-[var(--border-color)] bg-[var(--bg-card)]">
         <div className="max-w-7xl mx-auto px-4 py-8">
-          <h1 className="text-3xl font-bold mb-2">Survey Guide</h1>
+          <h1 className="text-3xl font-bold mb-2">{tr('ui.surveyGuide')}</h1>
           <p className="text-[var(--text-secondary)]">Select a survey workflow to get started</p>
         </div>
       </div>

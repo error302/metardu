@@ -12,22 +12,23 @@ import ReactFlow, {
   Edge
 } from 'reactflow'
 import 'reactflow/dist/style.css'
-
-const nodeTypes = [
-  { type: 'fieldbook', label: 'Fieldbook', color: '#3b82f6' },
-  { type: 'fieldguard', label: 'FieldGuard AI', color: '#10b981' },
-  { type: 'cadastra', label: 'Cadastra Validator', color: '#8b5cf6' },
-  { type: 'developPlan', label: 'Develop Plan', color: '#f59e0b' },
-  { type: 'validate', label: 'Validate', color: '#ef4444' },
-  { type: 'approve', label: 'Approve', color: '#ec4899' },
-  { type: 'export', label: 'Export', color: '#06b6d4' }
-]
+import { useTr } from '@/lib/i18n/client'
 
 interface WorkflowCanvasProps {
   onSave?: (nodes: Node[], edges: Edge[]) => void
 }
 
 export default function WorkflowCanvas({ onSave }: WorkflowCanvasProps) {
+  const tr = useTr()
+  const nodeTypes = [
+    { type: 'fieldbook', label: 'Fieldbook', color: '#3b82f6' },
+    { type: 'fieldguard', label: tr('ui.fieldGuardAI'), color: '#10b981' },
+    { type: 'cadastra', label: 'Cadastra Validator', color: '#8b5cf6' },
+    { type: 'developPlan', label: 'Develop Plan', color: '#f59e0b' },
+    { type: 'validate', label: 'Validate', color: '#ef4444' },
+    { type: 'approve', label: 'Approve', color: '#ec4899' },
+    { type: 'export', label: 'Export', color: '#06b6d4' }
+  ]
   const [nodes, , onNodesChange] = useNodesState([])
   const [edges, setEdges, onEdgesChange] = useEdgesState([])
   

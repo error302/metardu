@@ -199,9 +199,12 @@ export function checkDeviations(
 
     const deltaZ = point.elevation - designElevation
     const deviationMm = Math.abs(deltaZ) * 1000
-    const status: DeviationStatus = deviationMm <= tolerance.passLimit
+    // Bound cancellation error in the two metre elevations before comparing
+    // inclusive millimetre limits. Do not round observations to display precision.
+    const errorMm = 8 * Number.EPSILON * Math.max(1, Math.abs(point.elevation), Math.abs(designElevation)) * 1000
+    const status: DeviationStatus = deviationMm <= tolerance.passLimit + errorMm
       ? 'pass'
-      : deviationMm <= tolerance.marginalLimit
+      : deviationMm <= tolerance.marginalLimit + errorMm
         ? 'marginal'
         : 'fail'
 

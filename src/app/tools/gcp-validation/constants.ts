@@ -16,7 +16,7 @@ export const SAMPLE_GCPS: KnownGCP[] = [
   { id: 3, name: 'GCP-03', easting: '485000.0000', northing: '9863400.0000', elevation: '115.8000' },
 ];
 
-export const SAMPLE_AGISOFT = `#point  x(m)    y(m)    z(m)    error(m)
+export const SAMPLE_AGISOFT = `#point  x(m)    y(m)    z(m)    error(px)
 GCP-01   484500.012  9863100.008  120.485  0.023
 GCP-02   484750.018  9863249.995  118.235  0.031
 GCP-03   485000.025  9863399.990  115.788  0.019`;

@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Upload, Loader2 } from 'lucide-react'
 import type { BoundaryPolygon } from '@/types/cadastra'
+import { useTr } from '@/lib/i18n/client'
 
 interface BoundaryUploaderProps {
   onUpload: (boundary: BoundaryPolygon) => void
@@ -10,6 +11,7 @@ interface BoundaryUploaderProps {
 }
 
 export default function BoundaryUploader({ onUpload, loading }: BoundaryUploaderProps) {
+  const tr = useTr()
   const [mode, setMode] = useState<'csv' | 'json'>('csv')
   
   const handleFileUpload = async (file: File) => {
@@ -33,7 +35,7 @@ export default function BoundaryUploader({ onUpload, loading }: BoundaryUploader
   
   return (
     <div className="bg-white dark:bg-gray-800 rounded-lg p-6">
-      <h2 className="text-xl font-semibold mb-4">CadastraAI Validator</h2>
+      <h2 className="text-xl font-semibold mb-4">{tr('ui.cadastraAIValidator')}</h2>
       
       <div className="flex gap-4 mb-4">
         <button

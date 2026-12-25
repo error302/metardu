@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { AlertTriangle } from 'lucide-react'
 import { ENGINEERING_QA, type EngineeringSubtype } from '@/lib/engine/engineering';
+import { useTr } from '@/lib/i18n/client'
 
 interface EngineeringPanelProps {
   projectId: string;
@@ -136,6 +137,7 @@ function computeSettingOut(
 }
 
 export function DamPanel({ projectId: _projectId, subtype: _subtype }: EngineeringPanelProps) {
+  const tr = useTr()
   const [activeTab, setActiveTab] = useState<'control' | 'geometry' | 'reservoir' | 'settingout'>('control');
   const qa = ENGINEERING_QA.dam;
 
@@ -230,8 +232,8 @@ export function DamPanel({ projectId: _projectId, subtype: _subtype }: Engineeri
               />
             </div>
             <div>
-              <label className="text-sm text-zinc-400" htmlFor="crest-elevation-m">Crest Elevation (m)</label>
-              <input id="crest-elevation-m" aria-label="Crest Elevation (m)"
+              <label className="text-sm text-zinc-400" htmlFor="crest-elevation-m">{tr('ui.crestElevation')}</label>
+              <input id="crest-elevation-m" aria-label={tr('ui.crestElevation')}
                 type="number"
                 value={crestElevation}
                 onChange={(e) => setCrestElevation(parseFloat(e.target.value) || 0)}
@@ -369,7 +371,7 @@ export function DamPanel({ projectId: _projectId, subtype: _subtype }: Engineeri
                         <th className="text-left py-2 pr-4">Station</th>
                         <th className="text-right py-2 pr-4">Easting</th>
                         <th className="text-right py-2 pr-4">Northing</th>
-                        <th className="text-right py-2">Elevation (m)</th>
+                        <th className="text-right py-2">{tr('ui.elevationM')}</th>
                       </tr>
                     </thead>
                     <tbody>

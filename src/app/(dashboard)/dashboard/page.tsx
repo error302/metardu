@@ -15,6 +15,7 @@ import { ActivityFeed } from '@/components/dashboard/ActivityFeed'
 import DashboardSearch from '@/components/dashboard/DashboardSearch'
 import EmailVerificationNotice from '@/components/dashboard/EmailVerificationNotice'
 import { db, setCurrentUserId } from '@/lib/db'
+import { TIERS } from '@/lib/subscription/featureGates'
 import { getSubscription } from '@/lib/subscription/subscriptionEngine'
 import {
   Activity,
@@ -28,7 +29,7 @@ import {
 } from 'lucide-react'
 
 export default async function DashboardPage() {
-  let t = (k: string) => k
+  let t: (key: string, values?: Record<string, string | number>) => string = (k: string) => k
   try { t = await getServerTranslator() } catch {}
 
   // Auth check — OUTSIDE try/catch so redirect() works properly
@@ -117,8 +118,10 @@ export default async function DashboardPage() {
   }
 
   const canCreateProject = !projectsLoadFailed && (
-    userIsAdmin || (subscriptionLoadFailed ? projects.length < 1 : subscription?.plan_id !== 'free' || projects.length < 1)
+    userIsAdmin || projects.length < TIERS.free.maxProjects || (!subscriptionLoadFailed && subscription?.plan_id !== 'free')
   )
+  projects=projects.filter(p=>p.status!=='archived')
+  sharedProjects=sharedProjects.filter(p=>p.status!=='archived')
   const trialEndsAt = subscription?.trial_ends_at as string | null | undefined
   const trialEndsAtMs = trialEndsAt ? Date.parse(trialEndsAt) : Number.NaN
   const daysLeft = Number.isFinite(trialEndsAtMs)
@@ -182,29 +185,29 @@ export default async function DashboardPage() {
 
   const dashboardMetrics = [
     {
-      label: 'Projects',
+      label: t('ui.dash.metricsProjects'),
       value: projectsLoadFailed ? '—' : formatCount(projects.length),
-      note: userIsAdmin ? 'Across the platform' : 'In your workspace',
+      note: userIsAdmin ? t('ui.dash.metricsProjectsAdminNote') : t('ui.dash.metricsProjectsNote'),
       icon: FolderKanban,
     },
     {
-      label: 'Field points',
+      label: t('ui.dash.metricsFieldPoints'),
       value: formatCount(totalPointCount),
-      note: totalPointCount === null ? 'Count temporarily unavailable' : 'Saved survey observations',
+      note: totalPointCount === null ? t('ui.dash.metricsCountUnavailable') : t('ui.dash.metricsFieldPointsNote'),
       icon: MapPinned,
     },
     {
-      label: 'Parcels',
+      label: t('ui.dash.metricsParcels'),
       value: formatCount(totalParcelCount),
-      note: totalParcelCount === null ? 'Count temporarily unavailable' : 'Recorded in projects',
+      note: totalParcelCount === null ? t('ui.dash.metricsCountUnavailable') : t('ui.dash.metricsParcelsNote'),
       icon: Ruler,
     },
   ]
 
   const quickActions = [
-    { href: '/field/collect', title: 'Capture field data', detail: 'Connect an instrument or start a field session', icon: MapPinned },
-    { href: '/fieldbook', title: 'Open field book', detail: 'Review and manage survey observations', icon: ClipboardList },
-    { href: '/process', title: 'Process survey data', detail: 'Import notes and run a supported workflow', icon: Ruler },
+    { href: '/field/collect', title: t('ui.dash.qaCollectTitle'), detail: t('ui.dash.qaCollectDetail'), icon: MapPinned },
+    { href: '/fieldbook', title: t('ui.dash.qaFieldbookTitle'), detail: t('ui.dash.qaFieldbookDetail'), icon: ClipboardList },
+    { href: '/process', title: t('ui.dash.qaProcessTitle'), detail: t('ui.dash.qaProcessDetail'), icon: Ruler },
   ]
 
   const phoneProjects = [...projects, ...sharedProjects].slice(0, 3)
@@ -212,13 +215,13 @@ export default async function DashboardPage() {
   return (
     <>
     <section className="mx-auto max-w-xl px-4 py-6 md:hidden" aria-labelledby="phone-workspace-title">
-      <h1 id="phone-workspace-title" className="text-2xl font-semibold tracking-tight">Field workspace</h1>
+      <h1 id="phone-workspace-title" className="text-2xl font-semibold tracking-tight">{t('ui.dash.phoneWorkspaceTitle')}</h1>
       <div className="mt-4 grid grid-cols-2 gap-2">
-        <Link href="/field/collect" prefetch={false} className="btn btn-primary min-h-12 justify-center">Collect points</Link>
-        <Link href="/schedule" prefetch={false} className="btn btn-secondary min-h-12 justify-center">Job schedule</Link>
+        <Link href="/field/collect" prefetch={false} className="btn btn-primary min-h-12 justify-center">{t('ui.dash.phoneCollect')}</Link>
+        <Link href="/schedule" prefetch={false} className="btn btn-secondary min-h-12 justify-center">{t('ui.dash.phoneSchedule')}</Link>
       </div>
-      <h2 className="mb-2 mt-6 text-sm font-semibold">Field jobs</h2>
-      {projectsLoadFailed && <p role="status" className="text-sm text-[var(--text-secondary)]">Some projects could not be loaded. Open Collect to retry the field job list.</p>}
+      <h2 className="mb-2 mt-6 text-sm font-semibold">{t('ui.dash.phoneFieldJobs')}</h2>
+      {projectsLoadFailed && <p role="status" className="text-sm text-[var(--text-secondary)]">{t('ui.dash.phoneLoadFailed')}</p>}
       {phoneProjects.length > 0 ? (
         <ul className="divide-y divide-[var(--border-color)] rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)]">
           {phoneProjects.map(project => (
@@ -232,7 +235,7 @@ export default async function DashboardPage() {
           ))}
         </ul>
       ) : !projectsLoadFailed && (
-        <p className="text-sm text-[var(--text-secondary)]">Set up a project or ask your crew lead to share a job with your account.</p>
+        <p className="text-sm text-[var(--text-secondary)]">{t('ui.dash.phoneEmpty')}</p>
       )}
       {emailVerified === false && <div className="mt-5"><EmailVerificationNotice email={user.email} /></div>}
     </section>
@@ -244,7 +247,7 @@ export default async function DashboardPage() {
         <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-3xl">
             <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">
-              {userIsAdmin ? 'METARDU operations' : 'METARDU survey workspace'}
+              {userIsAdmin ? t('ui.dash.metarduOperations') : t('ui.dash.metarduWorkspace')}
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="text-3xl font-semibold tracking-[-0.035em] text-[var(--text-primary)] sm:text-4xl">
@@ -253,12 +256,13 @@ export default async function DashboardPage() {
               <ConnectivityIndicator />
             </div>
             <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)] sm:text-base">
-              Welcome back, {firstName}. Pick up a survey, capture field observations, or move a project toward delivery.
+              {t('ui.dashboardWelcome', { firstName })}
             </p>
           </div>
           <div className="relative flex shrink-0 flex-wrap items-center gap-3">
-            {userIsAdmin && <Link href="/admin" prefetch={false} className="btn btn-secondary inline-flex items-center gap-2">Administration <ArrowUpRight className="h-4 w-4" aria-hidden="true" /></Link>}
-            {!projectsLoadFailed && (!subscriptionLoadFailed || projects.length === 0) && canCreateProject ? (
+            <Link href="/projects" className="btn btn-secondary">{t('ui.dash.manageProjects')}</Link>
+            {userIsAdmin && <Link href="/admin" prefetch={false} className="btn btn-secondary inline-flex items-center gap-2">{t('ui.dash.administration')} <ArrowUpRight className="h-4 w-4" aria-hidden="true" /></Link>}
+            {canCreateProject ? (
               <Link href="/project/new" prefetch={false} className="btn btn-primary inline-flex items-center gap-2">
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 {t('dashboard.newProject')}
@@ -274,7 +278,7 @@ export default async function DashboardPage() {
       </header>
       <OnboardingWrapper compact={projectsWithCounts.length > 0} />
 
-      <section aria-label="Workspace totals" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <section aria-label={t('ui.dash.ariaWorkspaceTotals')} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {dashboardMetrics.map(({ label, value, note, icon: Icon }) => (
           <article key={label} className="flex min-w-0 items-center gap-4 rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] px-4 py-4 sm:px-5">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[color-mix(in_srgb,var(--accent)_20%,transparent)] bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] text-[var(--accent)]">
@@ -295,7 +299,7 @@ export default async function DashboardPage() {
 
       {subscriptionLoadFailed && (
         <div role="status" className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-4 py-3 text-sm text-[var(--text-secondary)]">
-          Subscription details could not be refreshed. Your survey data is still available; try reloading this page.
+          {t('ui.dash.subscriptionRefreshFailed')}
         </div>
       )}
 
@@ -306,9 +310,9 @@ export default async function DashboardPage() {
           </svg>
           <p className="text-green-400">
             {daysLeft > 0
-              ? `Pro trial active — ${daysLeft} day${daysLeft === 1 ? '' : 's'} remaining. `
-              : 'Your trial has ended. '}
-            <Link href="/pricing" className="underline hover:text-green-300">Upgrade to keep Pro access →</Link>
+              ? t('ui.dash.trialDaysRemaining', { days: daysLeft })
+              : t('ui.dash.trialEnded')}
+            <Link href="/pricing" className="underline hover:text-green-300">{t('ui.dash.trialUpgrade')}</Link>
           </p>
         </div>
       )}
@@ -316,24 +320,24 @@ export default async function DashboardPage() {
       {projectsLoadFailed && (
         <div role="alert" className="flex flex-col gap-3 rounded-xl border border-red-500/25 bg-red-500/5 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">Your projects could not be loaded</h2>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">Your saved survey data has not been changed. Reload the dashboard to try again.</p>
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">{t('ui.dash.projectsLoadFailedTitle')}</h2>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">{t('ui.dash.projectsLoadFailedBody')}</p>
           </div>
-          <a href="/dashboard" className="btn btn-secondary shrink-0">Reload dashboard</a>
+          <a href="/dashboard" className="btn btn-secondary shrink-0">{t('ui.dash.reloadDashboard')}</a>
         </div>
       )}
 
       {projectCountsLoadFailed && !projectsLoadFailed && (
         <div role="status" className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-4 py-3 text-sm text-[var(--text-secondary)]">
-          Project point and parcel totals could not be refreshed. Open a project to review its current records.
+          {t('ui.dash.countsRefreshFailed')}
         </div>
       )}
 
       {!projectsLoadFailed && projectsWithCounts.length > 0 && (
-        <section aria-label="Search survey records" className="flex flex-col gap-3 border-y border-[var(--border-color)] py-4 sm:flex-row sm:items-center sm:justify-between">
+        <section aria-label={t('ui.dash.ariaSearchRecords')} className="flex flex-col gap-3 border-y border-[var(--border-color)] py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">Find a project or record</h2>
-            <p className="mt-0.5 text-xs text-[var(--text-muted)]">Search projects, submissions, and surveyors.</p>
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">{t('ui.dash.searchTitle')}</h2>
+            <p className="mt-0.5 text-xs text-[var(--text-muted)]">{t('ui.dash.searchSubtitle')}</p>
           </div>
           <div className="w-full sm:max-w-md">
             <DashboardSearch />
@@ -347,22 +351,22 @@ export default async function DashboardPage() {
             <section className="overflow-hidden rounded-2xl border border-[var(--border-color)] bg-[var(--bg-card)]">
               <div className="grid gap-8 p-5 sm:p-7 lg:grid-cols-[minmax(0,1fr)_minmax(17rem,0.72fr)] lg:p-8">
                 <div className="flex flex-col items-start justify-center">
-                  <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--accent)]">Start your survey</p>
-                  <h2 className="max-w-xl text-2xl font-semibold tracking-tight text-[var(--text-primary)] md:text-3xl">One workspace from field points to reviewed plans.</h2>
+                  <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--accent)]">{t('ui.dash.emptyStartTitle')}</p>
+                  <h2 className="max-w-xl text-2xl font-semibold tracking-tight text-[var(--text-primary)] md:text-3xl">{t('ui.dash.emptyHeadline')}</h2>
                   <p className="mt-3 max-w-xl text-sm leading-6 text-[var(--text-secondary)]">
-                    Set up the job once, then keep its observations, reference system, checks, and deliverables together as work progresses.
+                    {t('ui.dash.emptyBody')}
                   </p>
                   <div className="mt-6 flex flex-wrap gap-3">
-                    <Link href="/project/new" prefetch={false} className="btn btn-primary inline-flex items-center gap-2">Create your first project <ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>
-                    <Link href="/demo" prefetch={false} className="btn btn-secondary">Practice with the sample parcel (5 min)</Link>
-                    <Link href="/fieldbook" prefetch={false} className="btn btn-secondary">Open field book</Link>
+                    <Link href="/project/new" prefetch={false} className="btn btn-primary inline-flex items-center gap-2">{t('ui.dash.emptyCreateFirst')} <ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>
+                    <Link href="/demo" prefetch={false} className="btn btn-secondary">{t('ui.dash.emptyPractice')}</Link>
+                    <Link href="/fieldbook" prefetch={false} className="btn btn-secondary">{t('ui.dash.qaFieldbookTitle')}</Link>
                   </div>
                 </div>
                 <ol className="grid content-center gap-2.5">
                   {[
-                    { number: '01', title: 'Set up the project', description: 'Choose the survey type and establish its location and coordinate reference.' },
-                    { number: '02', title: 'Capture observations', description: 'Keep field measurements and their source with the project.' },
-                    { number: '03', title: 'Review and deliver', description: 'Check the map and computations before preparing outputs.' },
+                    { number: '01', title: t('ui.dash.step1Title'), description: t('ui.dash.step1Description') },
+                    { number: '02', title: t('ui.dash.step2Title'), description: t('ui.dash.step2Description') },
+                    { number: '03', title: t('ui.dash.step3Title'), description: t('ui.dash.step3Description') },
                   ].map((step) => (
                     <li key={step.number} className="flex gap-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] p-3.5">
                       <span className="pt-0.5 font-mono text-xs font-semibold text-[var(--accent)]">{step.number}</span>
@@ -376,12 +380,12 @@ export default async function DashboardPage() {
               </div>
             </section>
           ) : !projectsLoadFailed ? (
-            <section aria-label={userIsAdmin ? 'Survey projects' : 'Your survey projects'}>
+            <section aria-label={userIsAdmin ? t('ui.dash.ariaProjectsAdmin') : t('ui.dash.ariaYourProjects')}>
               <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                 <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--accent)]">Project register</p>
-                  <h2 className="mt-1 text-xl font-semibold tracking-tight text-[var(--text-primary)]">{userIsAdmin ? 'Survey projects' : 'Your projects'}</h2>
-                  <p className="mt-1 text-sm text-[var(--text-muted)]">Open a project to continue collecting, checking, or preparing its records.</p>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--accent)]">{t('ui.dash.registerLabel')}</p>
+                  <h2 className="mt-1 text-xl font-semibold tracking-tight text-[var(--text-primary)]">{userIsAdmin ? t('ui.dash.projectsAdmin') : t('ui.dash.yourProjects')}</h2>
+                  <p className="mt-1 text-sm text-[var(--text-muted)]">{t('ui.dash.projectsOpenHint')}</p>
                 </div>
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5">
@@ -391,23 +395,23 @@ export default async function DashboardPage() {
                     className="animate-in fade-in slide-in-from-bottom-3 duration-500 fill-mode-both"
                     style={{ animationDelay: `${Math.min(index, 8) * 60}ms` }}
                   >
-                    <ProjectCard project={project} openLabel={t('project.open')} />
+                    <ProjectCard project={project} allowArchive={!userIsAdmin || project.user_id===user.id} canDelete={!userIsAdmin || project.user_id===user.id} openLabel={t('project.open')} />
                   </div>
                 ))}
               </div>
             </section>
           ) : null}
           {sharedProjects.length > 0 && (
-            <section aria-label="Projects shared with you" className="mt-8">
+            <section aria-label={t('ui.dash.ariaShared')} className="mt-8">
               <div className="mb-4">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--accent)]">Shared register</p>
-                <h2 className="mt-1 text-xl font-semibold tracking-tight text-[var(--text-primary)]">Shared with you</h2>
-                <p className="mt-1 text-sm text-[var(--text-muted)]">Projects other surveyors invited you to. Your access depends on the role they granted.</p>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--accent)]">{t('ui.dash.sharedLabel')}</p>
+                <h2 className="mt-1 text-xl font-semibold tracking-tight text-[var(--text-primary)]">{t('ui.dash.sharedTitle')}</h2>
+                <p className="mt-1 text-sm text-[var(--text-muted)]">{t('ui.dash.sharedHint')}</p>
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5">
                 {sharedProjects.map((project) => (
                   <div key={project.id}>
-                    <ProjectCard project={project} openLabel={t('project.open')} />
+                    <ProjectCard project={project} canDelete={false} openLabel={t('project.open')} />
                   </div>
                 ))}
               </div>
@@ -415,18 +419,18 @@ export default async function DashboardPage() {
           )}
         </div>
 
-        <aside className="space-y-5" aria-label="Survey workflow and activity">
+        <aside className="space-y-5" aria-label={t('ui.dash.ariaActivity')}>
           <section className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4 sm:p-5">
             <div className="mb-3 flex items-center gap-2.5">
               <span className="flex h-8 w-8 items-center justify-center rounded-md bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] text-[var(--accent)]">
                 <Activity className="h-4 w-4" aria-hidden="true" />
               </span>
               <div>
-                <h2 className="text-sm font-semibold text-[var(--text-primary)]">Move work forward</h2>
-                <p className="text-xs text-[var(--text-muted)]">Field to office, in a few steps.</p>
+                <h2 className="text-sm font-semibold text-[var(--text-primary)]">{t('ui.dash.asideMoveWork')}</h2>
+                <p className="text-xs text-[var(--text-muted)]">{t('ui.dash.asideMoveWorkHint')}</p>
               </div>
             </div>
-            <nav aria-label="Survey workflow shortcuts" className="divide-y divide-[var(--border-color)]">
+            <nav aria-label={t('ui.dash.ariaWorkflow')} className="divide-y divide-[var(--border-color)]">
               {quickActions.map(({ href, title, detail, icon: Icon }) => (
                 <Link key={href} href={href} prefetch={false} className="group flex items-center gap-3 py-3 first:pt-1 last:pb-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] text-[var(--text-secondary)] transition-colors group-hover:border-[color-mix(in_srgb,var(--accent)_30%,transparent)] group-hover:text-[var(--accent)]">

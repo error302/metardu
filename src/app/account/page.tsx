@@ -4,6 +4,7 @@ import { useSession, signOut } from 'next-auth/react'
 import type { Session } from 'next-auth'
 import { z } from 'zod'
 import { apiGet, apiPost, ApiError } from '@/lib/api/client'
+import { useTr } from '@/lib/i18n/client'
 
 // ── Schemas ────────────────────────────────────────────────────────────────
 const subscriptionResponseSchema = z.object({
@@ -23,8 +24,9 @@ interface Subscription {
 }
 
 export default function AccountPage() {
+  const tr = useTr()
   const { data: session, status } = useSession()
-  if (status === 'loading') return <p role="status" className="p-8">Loading account…</p>
+  if (status === 'loading') return <p role="status" className="p-8">{tr('ui.loadingAccount')}</p>
   if (!session?.user?.id) return <p className="p-8"><a href="/login?next=%2Faccount" className="underline">Sign in to view your account.</a></p>
   return <AccountDetails key={session.user.id} user={session.user} />
 }

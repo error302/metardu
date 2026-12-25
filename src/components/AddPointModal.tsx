@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react'
+import { useTr } from '@/lib/i18n/client'
 
 interface AddPointModalProps {
   isOpen: boolean
@@ -39,6 +40,7 @@ export default function AddPointModal({
   editPointLocked,
   editPointUpdatedAt,
 }: AddPointModalProps) {
+  const tr = useTr()
   const [name, setName] = useState('')
   const [easting, setEasting] = useState('')
   const [northing, setNorthing] = useState('')
@@ -247,7 +249,7 @@ export default function AddPointModal({
           </div>
 
           <div>
-            <label className="block text-sm text-[var(--text-primary)] mb-1" htmlFor="point-elevation">Elevation (m)</label>
+            <label className="block text-sm text-[var(--text-primary)] mb-1" htmlFor="point-elevation">{tr('ui.elevationM')}</label>
             <input id="point-elevation"
               type="number"
               step="0.001"

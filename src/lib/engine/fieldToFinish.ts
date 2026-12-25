@@ -57,6 +57,8 @@ export interface CodedFieldPoint extends Point2D {
   description?: string
   /** Optional sequence number (for multi-feature disambiguation) */
   sequence?: number
+  /** Explicit geometry from a spatial import, rather than an inferred field string. */
+  sourceShape?: 'point' | 'line' | 'polygon'
 }
 
 export interface GeneratedFeature {
@@ -90,6 +92,10 @@ export interface FieldToFinishResult {
     point: CodedFieldPoint
     definition: FieldCodeDefinition
   }>
+  /** Connections flagged as uncertain (gaps, unclosed, overlaps) — for surveyor review */
+  uncertainConnections: UncertainConnection[]
+  /** Preview of generated geometry before committing to the project */
+  preview: FieldToFinishPreview
   /** Summary statistics */
   summary: {
     totalPoints: number
@@ -98,7 +104,56 @@ export interface FieldToFinishResult {
     featuresGenerated: number
     closedPolygons: number
     openPolylines: number
+    uncertainConnections: number
   }
+}
+
+/** A connection between two consecutive points in a feature, with confidence. */
+export interface ConnectionPreview {
+  fromPoint: string
+  toPoint: string
+  featureCode: string
+  distanceM: number
+  /** 'confident' when within tolerance, 'uncertain' when gap exceeds tolerance */
+  confidence: 'confident' | 'uncertain'
+}
+
+/** Preview of generated geometry — shown to surveyor before committing. */
+export interface FieldToFinishPreview {
+  features: GeneratedFeature[]
+  connections: ConnectionPreview[]
+}
+
+/** An uncertain connection that requires surveyor review. */
+export interface UncertainConnection {
+  /** Type of uncertainty */
+  type: 'gap' | 'overlap' | 'ambiguous' | 'unclosed'
+  /** Feature code involved */
+  featureCode: string
+  /** Point identifiers involved */
+  pointIds: string[]
+  /** Human-readable explanation */
+  description: string
+  /** Suggested resolution */
+  suggestedAction: string
+}
+
+/** Options controlling field-to-finish behavior. */
+export interface FieldToFinishOptions {
+  /** Code table definitions (defaults to Kenya standard) */
+  codeTable?: FieldCodeDefinition[]
+  /** Enable FB<code>/FE start/end feature commands */
+  enableStartEndCommands?: boolean
+  /** Enable curve command detection */
+  enableCurves?: boolean
+  /** Enable breakline feature marking */
+  enableBreaklines?: boolean
+  /** Enable offset feature detection */
+  enableOffsets?: boolean
+  /** Maximum gap (metres) between consecutive points before flagging as uncertain */
+  maxGapM?: number
+  /** Maximum deviation (metres) for curve fitting */
+  curveToleranceM?: number
 }
 
 // ─── Default Kenya Cadastral & Engineering Code Table ───────────────
@@ -224,31 +279,84 @@ function toGeoJSONCoords(
  *
  * Algorithm:
  * 1. Parse each point's code/description to extract the base feature code
- * 2. Group points by feature code + sequence string
- * 3. For each group, look up the code table to get layer, linetype, etc.
- * 4. Connect points in each group sequentially (in observation order)
- * 5. Close polygons where the code definition says closeable=true
- * 6. Compute area for closed polygons, perimeter for all
- * 7. Generate GeoJSON geometry for map display
+ * 2. Handle start/end feature commands (FB<code>/FE) when enabled
+ * 3. Group points by feature code + sequence string
+ * 4. For each group, look up the code table to get layer, linetype, etc.
+ * 5. Connect points in each group sequentially (in observation order)
+ * 6. Close polygons where the code definition says closeable=true
+ * 7. Detect uncertain connections (gaps, unclosed, overlaps) for review
+ * 8. Compute area for closed polygons, perimeter for all
+ * 9. Generate GeoJSON geometry for map display
  *
  * @param points - Array of coded field points in observation order
- * @param codeTable - Code table definitions (defaults to Kenya standard)
- * @returns Generated features, unmatched points, and summary statistics
+ * @param options - Optional configuration (codeTable, commands, tolerances)
+ * @returns Generated features, uncertain connections, preview, and summary
  */
 export function fieldToFinish(
   points: CodedFieldPoint[],
-  codeTable: FieldCodeDefinition[] = KENYA_FIELD_CODE_TABLE
+  options: FieldToFinishOptions = {}
 ): FieldToFinishResult {
+  const codeTable = options.codeTable ?? KENYA_FIELD_CODE_TABLE
   const codeMap = buildCodeMap(codeTable)
+  const maxGapM = options.maxGapM ?? 50
+  const enableStartEnd = options.enableStartEndCommands ?? false
+
   const unmatchedPoints: CodedFieldPoint[] = []
   const isolatedSymbols: FieldToFinishResult['isolatedSymbols'] = []
+  const uncertainConnections: UncertainConnection[] = []
+
+  // Track active start/end feature state
+  let activeFeatureCode: string | null = null
+  let activeFeaturePoints: CodedFieldPoint[] = []
+  let commandSequence = 0
 
   // Group points by feature code + sequence
   // Key format: 'BLD_1', 'FNC_A', 'BLD_2', etc.
   const groups = new Map<string, { definition: FieldCodeDefinition; points: CodedFieldPoint[] }>()
 
   for (const point of points) {
-    const { baseCode, sequence } = extractBaseCode(point.code)
+    const rawCode = point.code.trim().toUpperCase()
+
+    // ── Start/end feature commands ──────────────────────────────
+    if (enableStartEnd) {
+      const startMatch = rawCode.match(/^FB(.+)$/)
+      if (startMatch) {
+        const potentialCode = startMatch[1]
+        const startDef = codeMap.get(potentialCode)
+        if (startDef) {
+          if (activeFeatureCode) {
+            unmatchedPoints.push(...activeFeaturePoints)
+            uncertainConnections.push({ type: 'ambiguous', featureCode: activeFeatureCode,
+              pointIds: activeFeaturePoints.map(p => p.name), description: 'Feature started again before its end command.',
+              suggestedAction: 'Check the original field string and its end command.' })
+          }
+          activeFeatureCode = potentialCode
+          activeFeaturePoints = [point] // The start point is the first vertex
+          continue
+        }
+        // 'FB<code>' didn't match a known code — fall through to normal processing
+      }
+      if (rawCode === 'FE') {
+        if (activeFeatureCode && activeFeaturePoints.length > 0) {
+          const definition = codeMap.get(activeFeatureCode)
+          if (definition) {
+            groups.set(`command:${++commandSequence}`, { definition, points: [...activeFeaturePoints, point] })
+          }
+        } else {
+          unmatchedPoints.push(point)
+        }
+        activeFeatureCode = null
+        activeFeaturePoints = []
+        continue
+      }
+      // If inside an active feature, collect points under the start code
+      if (activeFeatureCode) {
+        activeFeaturePoints.push(point)
+        continue
+      }
+    }
+
+    const { baseCode, sequence } = extractBaseCode(rawCode)
     const definition = codeMap.get(baseCode)
 
     if (!definition) {
@@ -257,7 +365,7 @@ export function fieldToFinish(
     }
 
     // Isolated symbols (no connecting)
-    if (definition.connectMode === 'none') {
+    if (point.sourceShape === 'point' || definition.connectMode === 'none' && !point.sourceShape) {
       isolatedSymbols.push({ point, definition })
       continue
     }
@@ -269,6 +377,13 @@ export function fieldToFinish(
       groups.set(groupKey, group)
     }
     group.points.push(point)
+  }
+
+  if (activeFeatureCode) {
+    unmatchedPoints.push(...activeFeaturePoints)
+    uncertainConnections.push({ type: 'unclosed', featureCode: activeFeatureCode,
+      pointIds: activeFeaturePoints.map(p => p.name), description: 'Feature has no end command.',
+      suggestedAction: 'Confirm the feature end in the source field records.' })
   }
 
   // Generate features from groups
@@ -286,7 +401,8 @@ export function fieldToFinish(
     }
 
     // Determine closure: close if definition says closeable AND we have 3+ points
-    const isClosed = definition.closeable && groupPoints.length >= 3
+    const sourceShape = groupPoints[0]?.sourceShape
+    const isClosed = (sourceShape === 'polygon' || (!sourceShape && definition.closeable)) && groupPoints.length >= 3
 
     // Build coordinate array
     const featurePoints = groupPoints.map((p) => ({
@@ -322,6 +438,50 @@ export function fieldToFinish(
       areaSqm,
       perimeterM,
     })
+
+    // ── Detect uncertain connections ────────────────────────────
+    for (let i = 0; i < groupPoints.length - (isClosed ? 0 : 1); i++) {
+      const a = groupPoints[i]
+      const b = groupPoints[(i + 1) % groupPoints.length]
+      const dist = computeDistance(a, b)
+      if (dist > maxGapM) {
+        uncertainConnections.push({
+          type: 'gap',
+          featureCode: definition.code,
+          pointIds: [a.name, b.name],
+          description: `Gap of ${dist.toFixed(2)} m between ${a.name} and ${b.name} exceeds tolerance`,
+          suggestedAction: 'Add intermediate points or verify the connection is intentional',
+        })
+      }
+    }
+
+    // Flag unclosed features that should be closed
+    if (definition.closeable && !isClosed && groupPoints.length >= 3) {
+      uncertainConnections.push({
+        type: 'unclosed',
+        featureCode: definition.code,
+        pointIds: [groupPoints[0].name, groupPoints[groupPoints.length - 1].name],
+        description: `Feature ${definition.code} has ${groupPoints.length} points but is not closed`,
+        suggestedAction: 'Add a closing point or verify the feature is intentionally open',
+      })
+    }
+  }
+
+  // Build preview connections
+  const previewConnections: ConnectionPreview[] = []
+  for (const feature of features) {
+    for (let i = 0; i < feature.points.length - (feature.isClosed ? 0 : 1); i++) {
+      const a = feature.points[i]
+      const b = feature.points[(i + 1) % feature.points.length]
+      const dist = computeDistance(a, b)
+      previewConnections.push({
+        fromPoint: a.name,
+        toPoint: b.name,
+        featureCode: feature.code,
+        distanceM: dist,
+        confidence: dist > maxGapM ? 'uncertain' : 'confident',
+      })
+    }
   }
 
   // Count stats
@@ -332,6 +492,11 @@ export function fieldToFinish(
     features,
     unmatchedPoints,
     isolatedSymbols,
+    uncertainConnections,
+    preview: {
+      features,
+      connections: previewConnections,
+    },
     summary: {
       totalPoints: points.length,
       matchedPoints: matchedCount,
@@ -339,6 +504,7 @@ export function fieldToFinish(
       featuresGenerated: features.length,
       closedPolygons: closedCount,
       openPolylines: features.length - closedCount,
+      uncertainConnections: uncertainConnections.length,
     },
   }
 }

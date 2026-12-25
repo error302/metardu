@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { getServerTranslator } from '@/lib/i18n/server'
 
 const sections = [
   {
@@ -51,12 +52,13 @@ const sections = [
   },
 ]
 
-export default function RefundPage() {
+export default async function RefundPage() {
+  const t = await getServerTranslator()
   return (
     <div className="min-h-screen py-16">
       <div className="mx-auto max-w-4xl px-6">
         <Link href="/docs" className="mb-8 inline-block text-[var(--accent)] hover:underline">
-          Back to Documentation
+{t('ui.backToDocumentation')}
         </Link>
 
         <p className="mb-3 text-sm uppercase tracking-[0.2em] text-[var(--text-muted)]">Legal</p>

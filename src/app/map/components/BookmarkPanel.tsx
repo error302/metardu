@@ -9,6 +9,7 @@
 import React, { memo, useState, useCallback, useEffect } from 'react'
 import { Bookmark, Trash2, Navigation, ChevronDown } from 'lucide-react'
 import { useMapContext } from '@/app/map/MapReactContext'
+import { useTr } from '@/lib/i18n/client'
 
 const STORAGE_KEY = 'metardu-bookmarks'
 
@@ -35,6 +36,7 @@ function saveBookmarks(entries: BookmarkEntry[]) {
 }
 
 export const BookmarkPanel = memo(function BookmarkPanel() {
+  const tr = useTr()
   const { mapInstance } = useMapContext()
   const [bookmarks, setBookmarks] = useState<BookmarkEntry[]>([])
   const [label, setLabel] = useState('')
@@ -127,7 +129,7 @@ export const BookmarkPanel = memo(function BookmarkPanel() {
           {/* Bookmark list */}
           {bookmarks.length === 0 ? (
             <div className="text-[9px] text-[var(--text-muted)] text-center py-1">
-              No saved views
+{tr('ui.noSavedViews')}
             </div>
           ) : (
             <div className="space-y-1 max-h-32 overflow-y-auto">

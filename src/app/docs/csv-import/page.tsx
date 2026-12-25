@@ -1,6 +1,8 @@
 import Link from 'next/link'
+import { getServerTranslator } from '@/lib/i18n/server'
 
-export default function CSVImportPage() {
+export default async function CSVImportPage() {
+  const t = await getServerTranslator()
   const formats = [
     {
       type: 'Traverse',
@@ -41,10 +43,10 @@ export default function CSVImportPage() {
     <div className="min-h-screen py-16">
       <div className="max-w-4xl mx-auto px-6">
         <Link href="/docs" className="text-[var(--accent)] hover:underline mb-8 inline-block">
-          ← Back to Documentation
+          ← {t('ui.backToDocumentation')}
         </Link>
 
-        <h1 className="text-4xl font-bold text-[var(--text-primary)] mb-4">CSV Import Guide</h1>
+        <h1 className="text-4xl font-bold text-[var(--text-primary)] mb-4">{t('ui.csvImportGuide')}</h1>
         <p className="text-[var(--text-secondary)] text-lg mb-12">
           Import your field notes automatically. METARDU detects the survey type from your CSV format.
         </p>

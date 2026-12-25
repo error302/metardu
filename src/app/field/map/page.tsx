@@ -23,12 +23,13 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 
 import MapViewer from '@/components/field/MapViewer';
+import { TranslatedText } from '@/components/shared/TranslatedText'
 
 /* ── Non-OL imports (safe to import at module level) ──────────────── */
 const GeoPDFImport = dynamic(() => import('@/components/field/GeoPDFImport'), {
   ssr: false,
   loading: () => (
-    <div className="p-4 text-white/50 text-sm">Loading GeoPDF importer…</div>
+    <div className="p-4 text-white/50 text-sm"><TranslatedText messageKey="ui.loadingGeoPdfImporter" /></div>
   ),
 });
 

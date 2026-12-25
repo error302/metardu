@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { db } from '@/lib/db'
 import { AppError, NotFoundError } from '@/lib/api/errors'
 import { canonicalJson } from '@/lib/provenance/canonicalJson'
-import { pointImportReferenceHash } from '@/lib/import/pointImportServer'
+import { retainedPointImportReferenceHashMatches } from '@/lib/import/pointImportServer'
 import { resolveStageReference } from '@/lib/workspaces/stageReference'
 import { retainedRequestSchema, terrainDomainSchema, surfaceBreakline } from './surfaceRequest'
 import { normalizeTerrainDomain } from './terrainDomainValidation'
@@ -80,7 +80,7 @@ export function verifySurfaceRevision(row: SurfaceRevisionRow) {
   } else if (result.data.domain || raw.sourceMesh || result.data.outputIntegrity.domainHash || result.data.outputIntegrity.sourceMeshHash) return invalid()
   if (!reference.code || !reference.verticalDatum || reference.code !== row.crs || row.contour_crs !== row.crs
     || snapshot.reference.project_id !== row.project_id
-    || pointImportReferenceHash(snapshot.reference) !== snapshot.referenceHash
+    || !retainedPointImportReferenceHashMatches(snapshot.reference, snapshot.referenceHash)
     || hashSurfaceValue(raw.snapshot) !== row.input_hash
     || hashSurfaceValue(row.lines) !== result.data.outputIntegrity.contoursHash
     || hashSurfaceValue(raw.mesh) !== result.data.outputIntegrity.meshHash

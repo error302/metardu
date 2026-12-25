@@ -13,6 +13,7 @@ import {
 import { createClient, type BrowserSession } from '@/lib/api-client/client';
 import { z } from 'zod';
 import { apiPost, ApiError } from '@/lib/api/client';
+import { useTr } from '@/lib/i18n/client'
 
 // ─── API response schemas (Zod) ────────────────────────────────────────────
 const formC22JsonResponseSchema = z.object({
@@ -58,6 +59,7 @@ interface Props {
 // ---------------------------------------------------------------------------
 
 export default function FormC22Generator({ projectId }: Props) {
+  const tr = useTr()
   // Editable form state
   const [project, setProject] = useState<ProjectData | null>(null);
   const [lrNumber, setLrNumber] = useState('');
@@ -299,7 +301,7 @@ export default function FormC22Generator({ projectId }: Props) {
           </h3>
         </div>
         <div className="p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-4">
-          <FormField label="Project Name" value={project?.name || ''} disabled />
+          <FormField label={tr('ui.projectName')} value={project?.name || ''} disabled />
           <FormField label="LR Number" value={lrNumber} onChange={setLrNumber} />
           <FormField label="County / District" value={county} onChange={setCounty} />
           <FormField label="Division" value={division} onChange={setDivision} />

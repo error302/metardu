@@ -83,3 +83,21 @@ describe('calculatePDOP', () => {
     expect(pdop).toBeGreaterThan(0)
   })
 })
+
+it('uses base-local axes for direction and does not invent uncertainty', () => {
+  const point = (lat: number, lon: number, h = 100) => ({ pointName: 'QA', ...geodeticToECEF(lat, lon, h) })
+  for (const lon of [-74, 37, 120]) {
+    const base = point(0, lon)
+    const east = computeBaseline(base, point(0, lon + .01, 102))
+    expect(east.azimuth).toBeCloseTo(90, 7)
+    expect(east.distance2D).toBeCloseTo(1113.2127, 4)
+    expect(east.elevationAngle).toBeCloseTo(.09794, 4)
+    expect(east.sigma).toBeNull()
+    expect(computeBaseline(base, point(0, lon - .01)).azimuth).toBeCloseTo(270, 7)
+    expect(computeBaseline(base, point(-.01, lon)).azimuth).toBeCloseTo(180, 7)
+    expect(computeBaseline(base, point(0, lon, 102)).azimuth).toBeNull()
+    expect(computeBaseline(base, base).elevationAngle).toBeNull()
+    expect(computeBaseline({ ...base, sigmaX: .003, sigmaY: .003, sigmaZ: .003 },
+      { ...point(0, lon + .01), sigmaX: .004, sigmaY: .004, sigmaZ: .004 }).sigma).toBeCloseTo(.005, 9)
+  }
+})

@@ -1,5 +1,6 @@
 'use client'
 
+import { downloadCSV, toCSV } from '@/lib/export/helpers'
 import { useState } from 'react'
 import { AlertCircle, Activity } from 'lucide-react'
 import { compareEpochs, type EpochSet, type DeformationReport } from '@/lib/survey/deformationMonitoring'
@@ -35,17 +36,17 @@ export default function DeformationMonitoringPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
         <div className="bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] border border-[var(--border-color)] rounded-xl p-4">
           <h2 className="text-sm font-semibold mb-2">Baseline Epoch (JSON)</h2>
-          <textarea aria-label="Baseline epoch observations (JSON)" value={baselineJson} onChange={e => setBaselineJson(e.target.value)} className={inputCls + ' h-48 font-mono'} placeholder='{"label":"Baseline 2024","epoch":2024.0,"monuments":[{"monumentId":"DM-01","latitude":-1.0,"longitude":37.0,"height":1500,"frame":"ITRF2014","epoch":2024.0,"sigmaE":0.002,"sigmaN":0.002}]}' />
+          <textarea aria-label="Baseline epoch observations (JSON)" value={baselineJson} onChange={e => { setReport(null); setBaselineJson(e.target.value) }} className={inputCls + ' h-48 font-mono'} placeholder='{"label":"Baseline 2024","epoch":2024.0,"monuments":[{"monumentId":"DM-01","latitude":-1.0,"longitude":37.0,"height":1500,"frame":"ITRF2014","epoch":2024.0,"sigmaE":0.002,"sigmaN":0.002}]}' />
         </div>
         <div className="bg-[color-mix(in_srgb,var(--bg-secondary)_50%,transparent)] border border-[var(--border-color)] rounded-xl p-4">
           <h2 className="text-sm font-semibold mb-2">Current Epoch (JSON)</h2>
-          <textarea aria-label="Current epoch observations (JSON)" value={currentJson} onChange={e => setCurrentJson(e.target.value)} className={inputCls + ' h-48 font-mono'} placeholder='{"label":"Q2 2025","epoch":2025.5,"monuments":[...]}' />
+          <textarea aria-label="Current epoch observations (JSON)" value={currentJson} onChange={e => { setReport(null); setCurrentJson(e.target.value) }} className={inputCls + ' h-48 font-mono'} placeholder='{"label":"Q2 2025","epoch":2025.5,"monuments":[...]}' />
         </div>
       </div>
 
       <div className="flex flex-wrap gap-4 items-end mb-4">
-        <div><label className="text-[10px] text-[var(--text-muted)] block mb-1" htmlFor="tolerance-h-m">Tolerance H (m)</label><input id="tolerance-h-m" inputMode="decimal" value={tolH} onChange={e => setTolH(e.target.value)} className={inputCls + ' w-32'} /></div>
-        <div><label className="text-[10px] text-[var(--text-muted)] block mb-1" htmlFor="tolerance-v-m">Tolerance V (m)</label><input id="tolerance-v-m" inputMode="decimal" value={tolV} onChange={e => setTolV(e.target.value)} className={inputCls + ' w-32'} /></div>
+        <div><label className="text-[10px] text-[var(--text-muted)] block mb-1" htmlFor="tolerance-h-m">Tolerance H (m)</label><input id="tolerance-h-m" inputMode="decimal" value={tolH} onChange={e => { setReport(null); setTolH(e.target.value) }} className={inputCls + ' w-32'} /></div>
+        <div><label className="text-[10px] text-[var(--text-muted)] block mb-1" htmlFor="tolerance-v-m">Tolerance V (m)</label><input id="tolerance-v-m" inputMode="decimal" value={tolV} onChange={e => { setReport(null); setTolV(e.target.value) }} className={inputCls + ' w-32'} /></div>
         <button onClick={handleCompare} className="min-h-11 w-full sm:w-auto px-4 py-2 bg-[var(--accent)] text-black text-xs font-semibold rounded-lg hover:bg-[var(--accent-dim)]">Compare Epochs</button>
       </div>
 
@@ -58,6 +59,21 @@ export default function DeformationMonitoringPage() {
             <p className="text-xs font-normal mt-1 opacity-80">{report.summary}</p>
           </div>
 
+          <button className="btn btn-secondary" onClick={() => {
+            const start = JSON.parse(baselineJson) as EpochSet
+            const end = JSON.parse(currentJson) as EpochSet
+            downloadCSV(toCSV(
+              ['Monument', 'Start', 'End', 'Epoch_from', 'Epoch_to', 'Model', 'E_mm', 'N_mm', 'Up_mm', 'Horizontal_mm', 'Bearing_deg', 'H_limit_m', 'V_limit_m', 'Exceeds', 'Significance', 'Alert', 'Review'],
+              report.vectors.map(v => [
+                v.monumentId, start.label, end.label, String(start.epoch), String(end.epoch), 'Somali plate',
+                ...[v.deltaE, v.deltaN, v.deltaH, v.horizontalDisplacement].map(x => (x * 1000).toFixed(3)),
+                v.horizontalDisplacement ? v.bearing.toFixed(3) : '', tolH, tolV, String(v.exceedsTolerance),
+                !v.significance ? 'Unassessed' : (v.significance.assessedDimensions?.length === 1 ? 'Partial ' : '') + String(v.isSignificant),
+                report.alerts.find(alert => alert.monumentId === v.monumentId)?.message ?? '',
+                report.summary,
+              ]),
+            ), 'monitoring-comparison.csv')
+          }}>Download comparison CSV</button>
           {report.alerts.length > 0 && (
             <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-4">
               <h3 className="text-sm font-semibold text-red-400 mb-2">Alerts ({report.alerts.length})</h3>

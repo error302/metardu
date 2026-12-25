@@ -1,5 +1,6 @@
 'use client';
 
+import { loadingText } from '@/lib/i18n/loadingText'
 import { useState, useRef, useEffect } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import GeomaticsIcon from '@/components/icons/GeomaticsIcon'
@@ -455,7 +456,7 @@ export default function TraverseFieldBook({ onImport }: TraverseFieldBookProps) 
                       }
                     }} disabled={weatherLoading}
                       className="px-3 py-1.5 bg-blue-700 hover:bg-blue-600 disabled:bg-blue-900 text-white rounded text-xs whitespace-nowrap">
-                      {weatherLoading ? 'Loading...' : 'Fetch Live Weather'}
+                      {weatherLoading ? loadingText() : 'Fetch Live Weather'}
                     </button>
                   </div>
                 </div>

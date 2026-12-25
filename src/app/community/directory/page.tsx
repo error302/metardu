@@ -1,10 +1,12 @@
 'use client'
 
+import { loadingText } from '@/lib/i18n/loadingText'
 import { Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { Search, ChevronRight, MapPin } from 'lucide-react'
 import { PageHeader } from '@/components/shared/PageHeader'
+import { useTr } from '@/lib/i18n/client'
 
 interface SurveyorProfile {
   id: string
@@ -19,7 +21,8 @@ interface SurveyorProfile {
 }
 
 export default function SurveyorDirectoryPage() {
-  return <Suspense fallback={<div role="status" className="p-8 text-sm text-[var(--text-muted)]">Loading surveyor directory…</div>}><SurveyorDirectory /></Suspense>
+  const tr = useTr()
+  return <Suspense fallback={<div role="status" className="p-8 text-sm text-[var(--text-muted)]">{tr('ui.loadingSurveyorDirectory')}</div>}><SurveyorDirectory /></Suspense>
 }
 
 function SurveyorDirectory() {
@@ -86,7 +89,7 @@ function SurveyorDirectory() {
 
       {/* Results count */}
       <p className="text-xs text-[var(--text-muted)] mb-4">
-        {loading ? 'Loading...' : `${surveyors.length} surveyor${surveyors.length !== 1 ? 's' : ''} found`}
+        {loading ? loadingText() : `${surveyors.length} surveyor${surveyors.length !== 1 ? 's' : ''} found`}
       </p>
 
       {/* Surveyor grid */}

@@ -3,9 +3,11 @@ import { redirect } from 'next/navigation'
 import { getAuthUser } from '@/lib/auth/session'
 import { normalizeScopes, PROJECT_SCOPE, SURVEY_COMPUTE_SCOPE, SURVEY_DATA_SCOPE, SURVEY_DOCUMENTS_SCOPE, validateAuthorization } from '@/lib/chatgpt/config'
 import { ConsentDecisionForm } from '@/components/chatgpt/ConsentDecisionForm'
+import { getServerTranslator } from '@/lib/i18n/server'
 export const dynamic = 'force-dynamic'
 
 export default async function Authorize({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const t = await getServerTranslator()
   const values = await searchParams
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(values)) {
@@ -14,7 +16,7 @@ export default async function Authorize({ searchParams }: { searchParams: Promis
   }
   let scopes: ReturnType<typeof normalizeScopes>
   try { validateAuthorization(params); scopes = normalizeScopes(params.get('scope') ?? '') } catch {
-    return <section className="mx-auto max-w-xl px-6 py-24"><h1 className="text-3xl font-semibold">Connection unavailable</h1><p className="mt-4">This connection request is invalid or the integration is not enabled. Start a new connection from ChatGPT.</p><Link className="mt-6 inline-block underline" href="/connect/chatgpt">About the connection</Link></section>
+    return <section className="mx-auto max-w-xl px-6 py-24"><h1 className="text-3xl font-semibold">{t('ui.connectionUnavailable')}</h1><p className="mt-4">This connection request is invalid or the integration is not enabled. Start a new connection from ChatGPT.</p><Link className="mt-6 inline-block underline" href="/connect/chatgpt">About the connection</Link></section>
   }
   const user = await getAuthUser()
   if (!user?.id) redirect(`/login?next=${encodeURIComponent(`/connect/chatgpt/authorize?${params}`)}`)
@@ -32,6 +34,6 @@ export default async function Authorize({ searchParams }: { searchParams: Promis
     </ul>
     <p className="mt-4 leading-relaxed">METARDU does not edit project settings or observations, sign, approve, finalize, or submit survey documents through this connection. The traverse accuracy class uses a Kenya-specific standard; level-book tolerance checks use only a limit and reference you provide; grid set-out does not apply grid convergence. Calculations are aids, not approvals. A surveyor must verify readings, coordinate reference, control, and job requirements. The connection expires after 30 days. You can revoke it at any time from the connection page.</p>
     <ConsentDecisionForm serializedRequest={serialized} />
-    <p className="mt-8 text-sm"><Link className="underline" href="/docs/privacy">Privacy policy</Link> · <a className="underline" href="https://openai.com/policies/row-privacy-policy/" target="_blank" rel="noreferrer">OpenAI privacy policy</a> · <a className="underline" href="https://help.openai.com/en/articles/7730893-data-controls-in-chatgpt" target="_blank" rel="noreferrer">ChatGPT data controls</a></p>
+    <p className="mt-8 text-sm"><Link className="underline" href="/docs/privacy">{t('ui.privacyPolicy')}</Link> · <a className="underline" href="https://openai.com/policies/row-privacy-policy/" target="_blank" rel="noreferrer">OpenAI privacy policy</a> · <a className="underline" href="https://help.openai.com/en/articles/7730893-data-controls-in-chatgpt" target="_blank" rel="noreferrer">ChatGPT data controls</a></p>
   </section>
 }

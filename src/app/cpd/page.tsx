@@ -1,10 +1,12 @@
 'use client';
 
+import { loadingText } from '@/lib/i18n/loadingText'
 import { useState, useEffect, useCallback } from 'react'
 import {
   getCPDRequirements,
   type CPDRequirement,
 } from '@/lib/marketplace/cpdCertificates'
+import { useTr } from '@/lib/i18n/client'
 
 /**
  * /cpd — Continuing Professional Development tracking.
@@ -60,6 +62,7 @@ function prettifyActivity(activity: string): string {
 }
 
 export default function CPDPage() {
+  const tr = useTr()
   const currentYear = new Date().getFullYear()
   const [year, setYear] = useState(currentYear)
   const [loading, setLoading] = useState(true)
@@ -156,14 +159,14 @@ export default function CPDPage() {
 
   if (loading) return (
     <div className="min-h-screen flex items-center justify-center">
-      <div className="text-[var(--text-muted)] text-sm animate-pulse">Loading...</div>
+      <div className="text-[var(--text-muted)] text-sm animate-pulse">{loadingText()}</div>
     </div>
   )
 
   return (
     <div className="min-h-screen bg-[var(--bg-primary)]">
       <div className="max-w-6xl mx-auto px-4 py-8">
-        <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-2">CPD Certificates</h1>
+        <h1 className="text-3xl font-bold text-[var(--text-primary)] mb-2">{tr('ui.cpdCertificates')}</h1>
         <p className="text-[var(--text-muted)] mb-8">Continuing Professional Development tracking and certificates</p>
 
         <div className="bg-blue-50/50 border border-blue-100 rounded-lg p-3 mb-6 flex items-start gap-3 text-sm">

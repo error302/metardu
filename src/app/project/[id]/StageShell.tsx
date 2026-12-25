@@ -1,5 +1,6 @@
 'use client'
 
+import { ProjectParcelReview } from '@/components/documents/ParcelPlanExport'
 import Link from 'next/link'
 import { Crosshair, ChevronLeft, ChevronRight, Info } from 'lucide-react'
 import type { StageReference } from '@/lib/workspaces/stageReference'
@@ -47,6 +48,8 @@ export interface StageSummary {
 
 interface StageShellProps {
   projectId: string
+  engineering?: boolean
+  cadastral?: boolean
   projectName: string
   stageId: StageId
   boundaryData?: StageBoundaryData | null
@@ -56,6 +59,8 @@ interface StageShellProps {
 
 export default function StageShell({
   projectId,
+  engineering,
+  cadastral,
   projectName,
   stageId,
   boundaryData,
@@ -72,6 +77,12 @@ export default function StageShell({
 
   const leftPanel = (
     <div className="px-4 py-6 max-w-5xl mx-auto">
+      <nav aria-label="Project actions" className="flex flex-wrap gap-x-5 text-sm">
+        <Link className="py-3 underline" href="/projects">Manage projects</Link>
+        <Link className="py-3 underline" href="/project/new">New project</Link>
+        {engineering && <Link className="py-3 underline" href={`/project/${projectId}/engineering`}>Road survey workspace</Link>}
+        {cadastral && stageId !== 'deliver' && <Link className="py-3 underline" href={stageHref(projectId,getStageDefinition('deliver'))}>Cadastral deliverables</Link>}
+      </nav>
       <header className="mb-5">
         <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--accent)] mb-2">
           {projectName} <span className="text-[var(--text-muted)]">/ Stage {stageIndex + 1} of {STAGES.length}</span>
@@ -162,6 +173,7 @@ export default function StageShell({
           {stageId === 'verify' && (
             <VerifyStagePanel projectId={projectId} projectName={projectName} boundaryData={boundaryData} />
           )}
+          {stageId === 'deliver' && cadastral && <ProjectParcelReview stations={boundaryData?.adjustedStations} job={projectName} reference={reference} />}
           {stageId === 'deliver' && <DeliverStagePanel projectId={projectId} projectName={projectName} />}
         </section>
       )}

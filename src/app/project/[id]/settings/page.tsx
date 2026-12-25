@@ -1,4 +1,5 @@
 'use client';
+import { loadingText } from '@/lib/i18n/loadingText'
 import { useParams } from 'next/navigation'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
@@ -6,6 +7,7 @@ import UTMZonePicker from '@/components/ui/UTMZonePicker'
 import ProjectReferenceSystemPanel from '@/components/project/ProjectReferenceSystemPanel'
 import { changedProjectSettings, type ProjectSettingsDraft } from '@/lib/validation/projectSettings'
 import { normalizeDatumSelection } from '@/lib/spatial/projectReferenceSystem'
+import { useTr } from '@/lib/i18n/client'
 
 interface ProjectSettingsRow {
   id: string
@@ -47,6 +49,7 @@ export default function ProjectSettingsPage() {
 }
 
 function ProjectSettingsForm({ projectId }: { projectId: string }) {
+  const tr = useTr()
   const router = useRouter()
   
   const [loading, setLoading] = useState(true)
@@ -163,7 +166,7 @@ function ProjectSettingsForm({ projectId }: { projectId: string }) {
   if (loading) {
     return (
       <div className="min-h-screen bg-[var(--bg-primary)] flex items-center justify-center">
-        <div className="text-amber-500">Loading...</div>
+        <div className="text-amber-500">{loadingText()}</div>
       </div>
     )
   }
@@ -199,7 +202,7 @@ function ProjectSettingsForm({ projectId }: { projectId: string }) {
 
         <fieldset disabled={saving} className="min-w-0 space-y-6">
           <div>
-            <label htmlFor="projectName" className="block text-sm text-[var(--text-primary)] mb-2">Project Name</label>
+            <label htmlFor="projectName" className="block text-sm text-[var(--text-primary)] mb-2">{tr('ui.projectName')}</label>
             <input id="projectName"
               type="text"
               value={name}
