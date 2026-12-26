@@ -12,6 +12,7 @@ RUN --mount=type=cache,id=metardu-apk-downloads,target=/var/cache/apk,sharing=lo
 COPY package.json package-lock.json* ./
 COPY eslint-plugin-metardu/ ./eslint-plugin-metardu/
 COPY scripts/patch-cssnano.js ./scripts/patch-cssnano.js
+COPY scripts/copy-sql-wasm.mjs ./scripts/copy-sql-wasm.mjs
 COPY scripts/verify-pdf-native-runtime.mjs ./scripts/verify-pdf-native-runtime.mjs
 # Use the Node headers already shipped in node:22-alpine instead of letting
 # node-gyp download them from unofficial-builds.nodejs.org. Some build
