@@ -3,9 +3,11 @@
 import { memo, useState, useEffect } from 'react'
 import { useMapContext } from '@/app/map/MapReactContext'
 import { describeCrs } from '@/lib/spatial/projectCrs'
+import { useTr } from '@/lib/i18n/client'
 
 export const MapStatusBar = memo(function MapStatusBar() {
   const { mouseCoord, projectCount, currentSurveyCrs, gpsTracking, gpsPos, schemeProjectId } = useMapContext()
+  const t = useTr()
   const [isOnline, setIsOnline] = useState(true)
   const [activeProjectName, setActiveProjectName] = useState<string | null>(null)
   useEffect(() => {
@@ -39,42 +41,42 @@ export const MapStatusBar = memo(function MapStatusBar() {
   // datum from a code.
   const surveyCrsInfo = currentSurveyCrs ? describeCrs(currentSurveyCrs) : null
   const surveyLabel = surveyCrsInfo
-    ? `Survey CRS: ${surveyCrsInfo.code} · ${surveyCrsInfo.datum}`
-    : 'Survey CRS: not set'
+    ? t('map.status.surveyCrs', { code: surveyCrsInfo.code, datum: surveyCrsInfo.datum })
+    : t('map.status.surveyCrsNotSet')
   const transformationNote = surveyCrsInfo?.notes
     ? ` · ${surveyCrsInfo.notes}`
     : ''
-  const unitsLabel = surveyCrsInfo?.units ?? 'not set'
+  const unitsLabel = surveyCrsInfo?.units ?? t('map.status.unitsNotSet')
   const projectLabel = schemeProjectId
-    ? `Project: ${activeProjectName ?? schemeProjectId}`
-    : 'No project linked'
+    ? t('map.status.project', { name: activeProjectName ?? schemeProjectId })
+    : t('map.status.noProject')
 
   return (
-    <footer className="map-status-strip" aria-label="Map status">
+    <footer className="map-status-strip" aria-label={t('map.status.aria')}>
       <div className="map-status-coordinates">
         {mouseCoord ? <>
-          <span><abbr title="Latitude">Lat</abbr>{mouseCoord.lat.toFixed(6)}°</span>
-          <span><abbr title="Longitude">Lon</abbr>{mouseCoord.lon.toFixed(6)}°</span>
+          <span><abbr title={t('map.status.lat')}>Lat</abbr>{mouseCoord.lat.toFixed(6)}°</span>
+          <span><abbr title={t('map.status.lon')}>Lon</abbr>{mouseCoord.lon.toFixed(6)}°</span>
           {mouseCoord.epsg && mouseCoord.e !== null && mouseCoord.n !== null ? <>
-            <span className="text-[var(--accent)]"><abbr title={`Easting in ${unitsLabel}`}>E</abbr>{mouseCoord.e.toFixed(3)}</span>
-            <span className="text-[var(--accent)]"><abbr title={`Northing in ${unitsLabel}`}>N</abbr>{mouseCoord.n.toFixed(3)}</span>
+            <span className="text-[var(--accent)]"><abbr title={t('map.status.eastingIn', { units: unitsLabel })}>E</abbr>{mouseCoord.e.toFixed(3)}</span>
+            <span className="text-[var(--accent)]"><abbr title={t('map.status.northingIn', { units: unitsLabel })}>N</abbr>{mouseCoord.n.toFixed(3)}</span>
           </> : null}
-        </> : <span>Move the pointer for coordinates</span>}
-        <span title={`Survey CRS: ${surveyCrsInfo?.name ?? 'not set'}${transformationNote}`}>
+        </> : <span>{t('map.status.movePointerForCoords')}</span>}
+        <span title={`${t('map.status.surveyCrsName', { name: surveyCrsInfo?.name ?? t('map.status.unitsNotSet') })}${transformationNote}`}>
           {surveyLabel}
         </span>
-        <span className="hidden lg:inline" title="Display CRS: WGS 84 / Pseudo-Mercator (Web Mercator). Display only — never used for survey mathematics.">
-          Display CRS: EPSG:3857
+        <span className="hidden lg:inline" title="WGS 84 / Pseudo-Mercator (Web Mercator). Display only — never used for survey mathematics.">
+          {t('map.status.displayCrs')}
         </span>
         <span title="Units used by the survey CRS for displayed eastings, northings and distances.">{unitsLabel}</span>
-        <span title={schemeProjectId ? `Active project: ${projectLabel}` : 'Capture tools stay disabled until a project is linked.'}>{projectLabel}</span>
+        <span title={schemeProjectId ? t('map.status.activeProject', { name: projectLabel }) : t('map.status.captureDisabled')}>{projectLabel}</span>
       </div>
       <div className="map-device-status">
-        <span title="Browser online/offline state. Field edits are kept locally while offline.">{isOnline ? 'Online' : 'Offline'}</span>
+        <span title="Browser online/offline state. Field edits are kept locally while offline.">{isOnline ? t('common.online') : t('common.offline')}</span>
         <span title={gpsTracking && gpsPos ? 'Device location (browser geolocation). Not an RTK/GNSS solution; satellite count is unavailable because no receiver is connected.' : 'Browser device location does not establish an RTK solution.'}>
-          {gpsTracking ? (gpsPos ? `Device ±${Math.round(gpsPos.accuracy)} m · no GNSS receiver` : 'Locating device…') : 'Device location off'}
+          {gpsTracking ? (gpsPos ? t('map.status.deviceAccuracy', { accuracy: Math.round(gpsPos.accuracy) }) : t('map.status.locating')) : t('map.status.deviceOff')}
         </span>
-        <span>{projectCount} project{projectCount === 1 ? '' : 's'}</span>
+        <span>{t(projectCount === 1 ? 'map.status.oneProject' : 'map.status.projects', { count: projectCount })}</span>
       </div>
     </footer>
   )

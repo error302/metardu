@@ -373,7 +373,7 @@ export default function EngineeringWorkspacePage() {
   }
 
   if (loading) {
-    return <LoadingState message="Loading engineering project" />
+    return <LoadingState />
   }
 
   if (projectLoadError) {

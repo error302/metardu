@@ -110,7 +110,9 @@
     "online": "Online",
     "offline": "Offline",
     "reject": "Ablehnen",
-    "restore": "Wiederherstellen"
+    "restore": "Wiederherstellen",
+    "skipToContent": "Zum Hauptinhalt springen",
+    "mapLoadError": "Karte konnte nicht geladen werden"
   },
   "dashboard": {
     "title": "Dashboard",
@@ -564,7 +566,21 @@
     "method": "Methode",
     "noResults": "Noch keine Ergebnisse",
     "preview": "Vorschau",
-    "remove": "Entfernen"
+    "remove": "Entfernen",
+    "pt": "Pkt",
+    "coordinateMethod": "Koordinatenmethode",
+    "trapezoidal": "Trapezformel",
+    "simpsonsRule": "Simpson-Regel",
+    "polygonCoordinates": "Polygonkoordinaten",
+    "pointsOrderHint": "Punkte der Reihe nach eingeben (im oder gegen den Uhrzeigersinn)",
+    "offsetMethod": "Offset-Methode",
+    "ordinates": "Ordinaten (kommagetrennt, m)",
+    "intervalM": "Intervall (m)",
+    "calculateArea": "Fl?che berechnen",
+    "reportDetails": "Berichtsdetails",
+    "projectAndParcel": "Projekt und Parzelle",
+    "coordinateRefOrGrid": "Koordinatenbezug oder lokales Gitter",
+    "revision": "Revision"
   },
   "ui": {
     "largerScreen": "Eine groessere Anzeige erleichtert das Pruefen von Richtungen, Entfernungen, Flaeche und dem Entwurf vor dem Export.",
@@ -1772,5 +1788,78 @@
     "suggest4": "Welche Geräteprüfungen verlangt Regulation 25?",
     "suggest5": "Wie bereite ich eine digitale Einreichung nach SRVY2025-1 vor?",
     "suggest6": "Welche Winkelabschlussregeln gelten für Züge der Klasse A?"
+  },
+  "map": {
+    "workspace": {
+      "ariaHeader": "Karten-Arbeitsbereich",
+      "surveyMap": "Karte",
+      "movePointer": "Bewegen Sie den Zeiger ?ber die Karte",
+      "chooseGrid": "Messsystem w?hlen",
+      "surveyCrs": "Aufnahme {crs}",
+      "linkedProject": "Verkn?pftes Projekt",
+      "globalMap": "Globale Karte",
+      "cursorLocation": "Zeigerposition"
+    },
+    "basemap": {
+      "ariaGroup": "Basiskarte",
+      "osm": "Karte",
+      "satellite": "Satellit",
+      "terrain": "Gel?nde",
+      "dark": "Dunkel",
+      "layers": "Ebenen"
+    },
+    "status": {
+      "aria": "Kartenstatus",
+      "movePointerForCoords": "Zeiger f?r Koordinaten bewegen",
+      "lat": "Breite",
+      "lon": "L?nge",
+      "eastingIn": "Ostwert in {units}",
+      "northingIn": "Hochwert in {units}",
+      "surveyCrs": "Aufnahmesystem: {code} ? {datum}",
+      "surveyCrsNotSet": "Aufnahmesystem: nicht festgelegt",
+      "surveyCrsName": "Aufnahmesystem: {name}",
+      "displayCrs": "Anzeigesystem: EPSG:3857",
+      "unitsNotSet": "nicht festgelegt",
+      "project": "Projekt: {name}",
+      "noProject": "Kein Projekt verkn?pft",
+      "activeProject": "Aktives Projekt: {name}",
+      "captureDisabled": "Erfassungswerkzeuge bleiben deaktiviert, bis ein Projekt verkn?pft ist.",
+      "deviceOff": "Ger?testandort aus",
+      "locating": "Ger?testandort wird ermittelt?",
+      "deviceAccuracy": "Ger?t ?{accuracy} m ? kein GNSS-Empf?nger",
+      "oneProject": "{count} Projekt",
+      "projects": "{count} Projekte"
+    },
+    "dock": {
+      "aria": "Kartensteuerung",
+      "zoomAria": "Zoom-Steuerung",
+      "zoomIn": "Vergr??ern",
+      "zoomOut": "Verkleinern",
+      "locate": "Standort",
+      "locating": "Suche?",
+      "locateOn": "Ger?testandort einschalten",
+      "locateOff": "Ger?testandort ausschalten",
+      "locateTitle": "Ger?testandort verwenden (Browser-Geolokalisierung, kein RTK)",
+      "searchTitle": "Suche nach Ger?testandort?",
+      "fixedTitle": "Ger?testandort ?{accuracy} m. Keine RTK/GNSS-L?sung.",
+      "print": "Aktuelle Karte drucken",
+      "printing": "Karten-PDF wird vorbereitet",
+      "printTitle": "Druckfertiges PDF der aktuellen Karte herunterladen"
+    },
+    "messages": {
+      "gridSetFromLocation": "Aufnahmesystem auf {crs} nach Ihrem Standort gesetzt. ?nderbar im Systemmen?.",
+      "mapAria": "Karte ? Pfeiltasten zum Verschieben, Plus/Minus zum Zoomen. Fragezeichen f?r Tastenk?rzel."
+    },
+    "layers": {
+      "title": "Ebenen",
+      "streetMap": "Stra?enkarte",
+      "blank": "Leer",
+      "aria": "Kartenebenen",
+      "overlayOpacity": "Overlay-Deckkraft",
+      "activeLayers": "Aktive Ebenen",
+      "basemap": "Basiskarte",
+      "oneOverlay": "{count} Overlay",
+      "overlays": "{count} Overlays"
+    }
   }
 }

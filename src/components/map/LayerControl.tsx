@@ -15,6 +15,7 @@
 
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useTr } from '@/lib/i18n/client';
 import {
   Layers,
   ChevronDown,
@@ -107,6 +108,7 @@ function persistLayers(entries: CustomLayerEntry[]) {
 type BasemapType = 'osm' | 'satellite' | 'blank';
 
 export function LayerControl({ map, epsg, onBasemapChange, hideBasemap = false, defaultCollapsed = false, className = '' }: LayerControlProps) {
+  const t = useTr();
   const [isCollapsed, setIsCollapsed] = useState(defaultCollapsed);
   const [activeBasemap, setActiveBasemap] = useState<BasemapType>('osm');
   const [gridEnabled, setGridEnabled] = useState(false);
@@ -408,8 +410,8 @@ export function LayerControl({ map, epsg, onBasemapChange, hideBasemap = false, 
     label: string;
   }> = [
     { id: 'osm', icon: <MapIcon className="w-4 h-4" />, label: 'OSM' },
-    { id: 'satellite', icon: <Satellite className="w-4 h-4" />, label: 'Satellite' },
-    { id: 'blank', icon: <Square className="w-4 h-4" />, label: 'Blank' },
+    { id: 'satellite', icon: <Satellite className="w-4 h-4" />, label: t('map.basemap.satellite') },
+    { id: 'blank', icon: <Square className="w-4 h-4" />, label: t('map.layers.blank') },
   ];
 
   const gridIntervals: Array<{ value: GridInterval; label: string }> = [
@@ -426,7 +428,7 @@ export function LayerControl({ map, epsg, onBasemapChange, hideBasemap = false, 
       {/* ─── Header ──────────────────────────────────────────────────── */}
       <button
         type="button"
-        aria-label="Map layers"
+        aria-label={t('map.layers.aria')}
         aria-expanded={!isCollapsed}
         className="w-full flex items-center justify-between px-4 py-2.5 border-b border-gray-200 cursor-pointer select-none text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1B3A5C]"
         onClick={() => setIsCollapsed(!isCollapsed)}
@@ -436,10 +438,10 @@ export function LayerControl({ map, epsg, onBasemapChange, hideBasemap = false, 
             <Layers className="w-4 h-4" />
           </span>
           <span>
-            <span className="block text-sm font-semibold text-gray-900">Layers</span>
+            <span className="block text-sm font-semibold text-gray-900">{t('map.layers.title')}</span>
             <span className="block text-[10px] text-gray-500">
-              {!hideBasemap ? `${activeBasemap === 'osm' ? 'Street Map' : activeBasemap === 'satellite' ? 'Satellite' : 'Blank'} · ` : ''}
-              {customLayers.length} overlay{customLayers.length !== 1 ? 's' : ''}
+              {!hideBasemap ? `${activeBasemap === 'osm' ? t('map.layers.streetMap') : activeBasemap === 'satellite' ? t('map.basemap.satellite') : t('map.layers.blank')} · ` : ''}
+              {t(customLayers.length === 1 ? 'map.layers.oneOverlay' : 'map.layers.overlays', { count: customLayers.length })}
             </span>
           </span>
         </span>
@@ -643,7 +645,7 @@ export function LayerControl({ map, epsg, onBasemapChange, hideBasemap = false, 
           <div className="px-3 py-2.5">
             <label htmlFor="lc-opacity" className="text-[10px] text-gray-500 uppercase tracking-wider font-medium mb-2 flex items-center gap-1">
               <SlidersHorizontal className="w-3 h-3" />
-              Overlay Opacity
+              {t('map.layers.overlayOpacity')}
             </label>
             <div className="flex items-center gap-2">
               <input id="lc-opacity"
@@ -663,7 +665,7 @@ export function LayerControl({ map, epsg, onBasemapChange, hideBasemap = false, 
           {/* ─── Active Layers List ────────────────────────────────────── */}
           <div className="px-3 pb-3">
             <div className="text-[10px] text-gray-500 uppercase tracking-wider font-medium mb-2 block">
-              Active Layers
+              {t('map.layers.activeLayers')}
             </div>
 
             <div className="space-y-1">
@@ -673,10 +675,10 @@ export function LayerControl({ map, epsg, onBasemapChange, hideBasemap = false, 
                 <div className="flex items-center gap-2">
                   <Eye className="w-3.5 h-3.5 text-green-600" />
                   <span className="font-medium text-gray-700">
-                    {activeBasemap === 'osm' ? 'Street Map' : activeBasemap === 'satellite' ? 'Satellite' : 'Blank'}
+                    {activeBasemap === 'osm' ? t('map.layers.streetMap') : activeBasemap === 'satellite' ? t('map.basemap.satellite') : t('map.layers.blank')}
                   </span>
                 </div>
-                <span className="text-[10px] text-gray-400">basemap</span>
+                <span className="text-[10px] text-gray-400">{t('map.layers.basemap')}</span>
               </div>
               )}
 

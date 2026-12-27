@@ -110,7 +110,9 @@
     "online": "Online",
     "offline": "Offline",
     "reject": "Reject",
-    "restore": "Restore"
+    "restore": "Restore",
+    "skipToContent": "Skip to main content",
+    "mapLoadError": "Map could not load"
   },
   "dashboard": {
     "title": "Dashboard",
@@ -564,7 +566,21 @@
     "errorOfClosure": "Error of Closure",
     "distanceCorrection": "Distance Correction",
     "slopeReduction": "Slope Reduction",
-    "seaLevelCorrection": "Sea Level Correction"
+    "seaLevelCorrection": "Sea Level Correction",
+    "pt": "Pt",
+    "coordinateMethod": "Coordinate method",
+    "trapezoidal": "Trapezoidal",
+    "simpsonsRule": "Simpson's rule",
+    "polygonCoordinates": "Polygon coordinates",
+    "pointsOrderHint": "Enter points in order (CW or CCW)",
+    "offsetMethod": "Offset method",
+    "ordinates": "Ordinates (comma-separated, m)",
+    "intervalM": "Interval (m)",
+    "calculateArea": "Calculate area",
+    "reportDetails": "Report details",
+    "projectAndParcel": "Project and parcel",
+    "coordinateRefOrGrid": "Coordinate reference or local grid",
+    "revision": "Revision"
   },
   "ui": {
     "largerScreen": "A larger screen makes it easier to review bearings, distances, area and the draft plan before export.",
@@ -1772,5 +1788,78 @@
     "suggest4": "What equipment checks are required under Regulation 25?",
     "suggest5": "How do I prepare a digital submission per SRVY2025-1?",
     "suggest6": "What are the angular misclosure rules for Class A traverses?"
+  },
+  "map": {
+    "workspace": {
+      "ariaHeader": "Map workspace",
+      "surveyMap": "Survey map",
+      "movePointer": "Move the pointer over the map",
+      "chooseGrid": "Choose a survey grid",
+      "surveyCrs": "Survey {crs}",
+      "linkedProject": "Linked project",
+      "globalMap": "Global map",
+      "cursorLocation": "Cursor location"
+    },
+    "basemap": {
+      "ariaGroup": "Basemap",
+      "osm": "Map",
+      "satellite": "Satellite",
+      "terrain": "Terrain",
+      "dark": "Dark",
+      "layers": "Layers"
+    },
+    "status": {
+      "aria": "Map status",
+      "movePointerForCoords": "Move the pointer for coordinates",
+      "lat": "Latitude",
+      "lon": "Longitude",
+      "eastingIn": "Easting in {units}",
+      "northingIn": "Northing in {units}",
+      "surveyCrs": "Survey CRS: {code} ? {datum}",
+      "surveyCrsNotSet": "Survey CRS: not set",
+      "surveyCrsName": "Survey CRS: {name}",
+      "displayCrs": "Display CRS: EPSG:3857",
+      "unitsNotSet": "not set",
+      "project": "Project: {name}",
+      "noProject": "No project linked",
+      "activeProject": "Active project: {name}",
+      "captureDisabled": "Capture tools stay disabled until a project is linked.",
+      "deviceOff": "Device location off",
+      "locating": "Locating device?",
+      "deviceAccuracy": "Device ?{accuracy} m ? no GNSS receiver",
+      "oneProject": "{count} project",
+      "projects": "{count} projects"
+    },
+    "dock": {
+      "aria": "Map controls",
+      "zoomAria": "Map zoom controls",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "locate": "Locate",
+      "locating": "Locating?",
+      "locateOn": "Turn device location on",
+      "locateOff": "Turn device location off",
+      "locateTitle": "Use device location (browser geolocation, not RTK)",
+      "searchTitle": "Searching for a device location fix?",
+      "fixedTitle": "Device location ?{accuracy} m. Not an RTK/GNSS solution.",
+      "print": "Print current map",
+      "printing": "Preparing map PDF",
+      "printTitle": "Download a print-ready PDF of the current map"
+    },
+    "messages": {
+      "gridSetFromLocation": "Survey grid set to {crs} from your location. You can change it in the grid menu.",
+      "mapAria": "Survey map ? use arrow keys to pan, plus/minus to zoom. Press question mark for keyboard shortcuts."
+    },
+    "layers": {
+      "title": "Layers",
+      "streetMap": "Street Map",
+      "blank": "Blank",
+      "aria": "Map layers",
+      "overlayOpacity": "Overlay opacity",
+      "activeLayers": "Active layers",
+      "basemap": "basemap",
+      "oneOverlay": "{count} overlay",
+      "overlays": "{count} overlays"
+    }
   }
 }

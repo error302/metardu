@@ -5,7 +5,7 @@ import './map-workspace.css'
 
 const MapClient = dynamic(() => import('./MapClient'), {
   ssr: false,
-  loading: () => <LoadingState message="Loading survey map" />,
+  loading: () => <LoadingState />,
 })
 
 export default function GlobalMapPage() {

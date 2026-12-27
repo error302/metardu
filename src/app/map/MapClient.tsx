@@ -30,6 +30,7 @@ import { useMapGpsControl } from '@/app/map/hooks/useMapGpsControl'
 import { useProjectPoints } from '@/app/map/hooks/useProjectPoints'
 import { useMapPrintFlow } from '@/app/map/hooks/useMapPrintFlow'
 import { useMapSnapping } from '@/app/map/hooks/useMapSnapping'
+import { useTr } from '@/lib/i18n/client'
 import type { StakeoutState } from '@/lib/surveyMapEngine/ol/stakeout'
 import type { MapCleanupRefs } from '@/lib/map/olTypes'
 
@@ -188,6 +189,7 @@ export default function MapClient() {
 function MapWorkspace() {
   const router = useRouter()
   const isMobile = useIsMobile()
+  const tr = useTr()
   const searchParams = useSearchParams()
   const { hasFeature, plan, loading: subscriptionLoading } = useSubscription()
   const [preferCompanyLogo, setPreferCompanyLogo] = useState(true)
@@ -625,10 +627,10 @@ function MapWorkspace() {
     setUnlinkedSurveyCrs(inferred)
     setMeasureMode('none')
     setMeasureResult('')
-    setSaveMsg(`Survey grid set to ${inferred} from your location. You can change it in the grid menu.`)
+    setSaveMsg(tr('map.messages.gridSetFromLocation', { crs: inferred }))
     const timer = setTimeout(() => setSaveMsg(''), 6000)
     return () => clearTimeout(timer)
-  }, [mapReady, mapInstance, gpsPos, schemeProjectId, surveyGridManuallySet, unlinkedSurveyCrs])
+  }, [mapReady, mapInstance, gpsPos, schemeProjectId, surveyGridManuallySet, unlinkedSurveyCrs, tr])
 
   const { sketchHistory, undoSketch, redoSketch } = interactions
   const undo = useCallback(() => { if (!undoSketch()) void undoCompleted() }, [undoSketch, undoCompleted])
@@ -971,7 +973,7 @@ function MapWorkspace() {
           '--map-center-clearance': stakeoutActive ? '72px' : '0px',
         } as React.CSSProperties}
         role="application"
-        aria-label="Survey map — use arrow keys to pan, plus/minus to zoom. Press question mark for keyboard shortcuts."
+        aria-label={tr('map.messages.mapAria')}
       >
         {/* Map container */}
         <div className="map-canvas-area">

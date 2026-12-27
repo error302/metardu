@@ -106,13 +106,13 @@ export default function AreaCalculator() {
 
       <div className="flex gap-4 mb-6 flex-wrap">
         <button onClick={() => { setMethod('coordinate'); setSteps(null); setSolutionTitle(undefined); }} className={`btn ${method === 'coordinate' ? 'btn-primary' : 'btn-secondary'}`}>
-          Coordinate Method
+          {t('toolUI.coordinateMethod')}
         </button>
         <button onClick={() => { setMethod('trapezoidal'); setSteps(null); setSolutionTitle(undefined); }} className={`btn ${method === 'trapezoidal' ? 'btn-primary' : 'btn-secondary'}`}>
-          Trapezoidal
+          {t('toolUI.trapezoidal')}
         </button>
         <button onClick={() => { setMethod('simpsons'); setSteps(null); setSolutionTitle(undefined); }} className={`btn ${method === 'simpsons' ? 'btn-primary' : 'btn-secondary'}`}>
-          Simpson&apos;s Rule
+          {t('toolUI.simpsonsRule')}
         </button>
       </div>
 
@@ -121,25 +121,25 @@ export default function AreaCalculator() {
           {method === 'coordinate' ? (
             <div className="card">
               <div className="card-header flex justify-between items-center">
-                <span className="label">Polygon Coordinates</span>
-                <span className="text-xs text-[var(--text-muted)]">Enter points in order (CW or CCW)</span>
+                <span className="label">{t('toolUI.polygonCoordinates')}</span>
+                <span className="text-xs text-[var(--text-muted)]">{t('toolUI.pointsOrderHint')}</span>
               </div>
               <div className="card-body">
                 <table className="table">
                   <thead>
                     <tr>
-                      <th>Pt</th>
-                      <th>Northing (m)</th>
-                      <th>Easting (m)</th>
+                      <th>{t('toolUI.pt')}</th>
+                      <th>{t('common.northing')} (m)</th>
+                      <th>{t('common.easting')} (m)</th>
                       <th></th>
                     </tr>
                   </thead>
                   <tbody>
                     {points.map((p, i) => (
                       <tr key={p.id}>
-                        <td className="text-left font-semibold">{String.fromCharCode(65 + i)}</td>
-                        <td><input className="input" value={p.n} onChange={e => updatePoint(p.id, 'n', e.target.value)} onFocus={e => e.target.select()} aria-label="Northing (m)" placeholder="e.g. 5000" /></td>
-                        <td><input className="input" value={p.e} onChange={e => updatePoint(p.id, 'e', e.target.value)} onFocus={e => e.target.select()} aria-label="Easting (m)" placeholder="e.g. 3000" /></td>
+                        <td className="text-start font-semibold">{String.fromCharCode(65 + i)}</td>
+                        <td><input className="input" value={p.n} onChange={e => updatePoint(p.id, 'n', e.target.value)} onFocus={e => e.target.select()} aria-label={`${t('common.northing')} (m)`} placeholder="e.g. 5000" /></td>
+                        <td><input className="input" value={p.e} onChange={e => updatePoint(p.id, 'e', e.target.value)} onFocus={e => e.target.select()} aria-label={`${t('common.easting')} (m)`} placeholder="e.g. 3000" /></td>
                         <td><button onClick={() => removePoint(p.id)} className="text-[var(--error)] p-2 hover:bg-[color-mix(in_srgb,var(--error)_10%,transparent)] rounded">×</button></td>
                       </tr>
                     ))}
@@ -150,14 +150,14 @@ export default function AreaCalculator() {
             </div>
           ) : (
             <div className="card">
-              <div className="card-header"><span className="label">Offset Method</span></div>
+              <div className="card-header"><span className="label">{t('toolUI.offsetMethod')}</span></div>
               <div className="card-body space-y-4">
                 <div>
-                  <label className="label" htmlFor="ordinates-comma-separated-m">Ordinates (comma-separated, m)</label>
+                  <label className="label" htmlFor="ordinates-comma-separated-m">{t('toolUI.ordinates')}</label>
                   <input id="ordinates-comma-separated-m" className="input" value={offsets} onChange={e => { setSteps(null); setOffsets(e.target.value) }} placeholder="10, 15, 18, 22, 20, 16" />
                 </div>
                 <div>
-                  <label className="label" htmlFor="interval-m">Interval (m)</label>
+                  <label className="label" htmlFor="interval-m">{t('toolUI.intervalM')}</label>
                   <input id="interval-m" className="input" value={interval} onChange={e => { setSteps(null); setInterval(e.target.value) }} placeholder="20" />
                 </div>
               </div>
@@ -165,12 +165,12 @@ export default function AreaCalculator() {
           )}
 
           {calcError && <div className="text-red-500 bg-red-950/20 p-4 rounded mt-4">{calcError}</div>}
-          <button onClick={calculate} className="btn btn-primary w-full mt-4">Calculate Area</button>
+          <button onClick={calculate} className="btn btn-primary w-full mt-4">{t('toolUI.calculateArea')}</button>
           <details className="my-3">
-            <summary>Report details</summary>
-            <label>Project and parcel<input className="input" value={job} onChange={e => setJob(e.target.value)} /></label>
-            <label>Coordinate reference or local grid<input className="input" value={grid} onChange={e => setGrid(e.target.value)} /></label>
-            <label>Revision<input className="input" value={revision} onChange={e => setRevision(e.target.value)} /></label>
+            <summary>{t('toolUI.reportDetails')}</summary>
+            <label>{t('toolUI.projectAndParcel')}<input className="input" value={job} onChange={e => setJob(e.target.value)} /></label>
+            <label>{t('toolUI.coordinateRefOrGrid')}<input className="input" value={grid} onChange={e => setGrid(e.target.value)} /></label>
+            <label>{t('toolUI.revision')}<input className="input" value={revision} onChange={e => setRevision(e.target.value)} /></label>
           </details>
           {steps && method === 'coordinate' && <ParcelPlanExport
             points={points.map(p=>({easting:Number(p.e),northing:Number(p.n)}))}

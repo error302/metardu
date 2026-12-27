@@ -71,7 +71,7 @@ async function capture(action: () => void) {
 it('exports the parcel calculation and invalidates it after an edit', async () => {
   render(<Area />)
   fill([9550000,550000,9550040,550000,9550040,550060,9550000,550060,'Synthetic QA parcel',fixtureGrid,'R01'])
-  click('Calculate Area')
+  click('toolUI.calculateArea')
   await pdf('Parcel.pdf')
   fill([''])
   expect(screen.queryByText('toolUI.exportPdf')).toBeNull()
@@ -79,7 +79,7 @@ it('exports the parcel calculation and invalidates it after an edit', async () =
 it('rejects a crossing parcel before issue', () => {
   render(<Area />)
   fill([0,0,40,60,0,60,40,0])
-  click('Calculate Area')
+  click('toolUI.calculateArea')
   expect(screen.getByText(/crossing/)).toBeTruthy()
   expect(screen.queryByText('toolUI.exportPdf')).toBeNull()
 })

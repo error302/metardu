@@ -22,7 +22,7 @@ work. Severity reflects impact on using METARDU for a real surveying job.
 | KI-06 | high | No Lighthouse or Core Web Vitals measurement yet | Do not claim speed, accessibility or production performance until measured |
 | KI-07 | high | No full website page-by-page audit yet. A dedicated subagent was launched for this but terminated with `Free usage limit reached`, so no every-page evidence exists | A partial audit ran on the host dev server (see "Every-page website audit" below); ~81 of 244 route patterns timed out during the run, so reachability for those routes is unconfirmed |
 | KI-08 | high | Exported PDF, DXF, LandXML and CSV have not been opened in second applications | Automated tests check serialization signatures/strings only. Round-trip and print-size check required |
-| KI-09 | high | No independent surveyor-style review of the new demo wording yet. The launched subagent also terminated with `Free usage limit reached` before producing findings | Re-run the surveyor review before promotion |
+| KI-09 | high | No independent surveyor-style review of the new demo wording yet. The launched subagent also terminated with `Free usage limit reached` before producing findings (retried 2026-12-27: both page/i18n and surveyor subagents hit the provider free daily rate limit again) | Re-run the surveyor review when provider capacity is available; page/i18n checks were done directly in the meantime |
 
 ## Functional limits of the first milestone
 
@@ -64,6 +64,15 @@ URL/profile, no CrUX field data (PageSpeed Insights API returned 429 quota excee
 | KI-29 | medium | `/cadastral-workflow` and `/fieldbook` are auth-gated (307 to `/login?next=...`) and add a redirect hop; anonymous login mobile Performance 57 / LCP 4.7 s. Decide public overview vs auth redirect and optimize login hydration |
 | KI-30 | low | `/map` SEO 66 (`robots.txt` disallows `/map`, no H1/canonical); `/` has no canonical; `no-store` on `/map` and `/login` blocks bfcache. Decide indexing/caching intent explicitly |
 | KI-31 | low | `/tools/area` coordinate table `td-has-header` finding came from the deployed revision; the working tree already includes `<th>` headers (Pt / Northing / Easting) in uncommitted changes. Re-measure after deploy. OSM tile cache lifetimes flagged |
+
+## UI consistency, i18n and loading-screen pass (2026-12-27)
+
+| ID | Severity | Finding | Status / next step |
+| --- | --- | --- | --- |
+| KI-32 | resolved | Skip link rendered the raw key `common.skipToContent` on every page because `SkipToContent` mounts outside `LanguageProvider`; map status bar, workspace header, basemap bar, right dock and layers panel rendered English under Arabic; map/engineering loading overlays passed hardcoded English messages | Fixed: `useTr()` on SkipToContent, `map.*`/`toolUI` keys in en/ar/de/fr, translated map + layers chrome, loading overlays use the shared translated `LoadingState`. Verified live at `127.0.0.1:3100` in Arabic (`/`, `/login`, `/map`, `/tools/area`, `/pricing`, `/demo`) at 390px: no RTL clipping, no horizontal overflow |
+| KI-33 | medium | Many tool and workflow pages (`/tools/topology-check`, `/tools/subdivision-generator`, `/pricing`, `/demo`, project workspaces, …) still render page-body copy in English when Arabic is active. Global chrome (nav, footer, loading, map, skip link) is translated | Wire remaining page bodies to `t()` keys per page (T-406); do not claim full-site Arabic coverage until every public route is checked |
+| KI-34 | low | ~60 inline `Loading …` text labels remain in feature components (lists, panels) outside the shared loading screen | Sweep onto `common.loading`/skeletons per component family (T-407); no user-visible inconsistency inside the shared loading path itself |
+| KI-35 | low | `src/components/map/LayerControl.tsx` still uses hardcoded gray/white Tailwind palette (`bg-white`, `text-gray-900`, `#1B3A5C`) instead of theme tokens | Migrate to `--surface-*`/`--ink*` tokens in a focused UI pass; functionality unaffected |
 
 Full lab tables and evidence were produced by the performance subagent in temporary files only;
 this summary records the verified findings and the caveat that no field/CrUX data or

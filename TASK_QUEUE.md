@@ -58,6 +58,16 @@ Added: 2026-12-20
 | --- | --- | --- | --- |
 | T-401 | Make LoadingState.tsx self-translate via useLanguage (consistent, translated loading screen) | done | `src/components/shared/LoadingState.tsx` now reads `t('common.loading')` as default message |
 | T-402 | Update all 7 route loading.tsx files to use consistent translated loading | done | `loading.tsx` for root, fieldbook, tools, process, map, dashboard, project/[id] all use FullPageLoading with no hardcoded English message |
+| T-403 | Design-system contract and reusable skill from official guidelines (Carbon + Ant grid/spacing, Fluent 4px, HIG/M3 restraint) | done | `DESIGN.md` created from the real tokens in `src/app/globals.css` + `tailwind.config.ts`; reusable skill at `.opencode/skills/metardu-design/SKILL.md` |
+| T-404 | Fix skip-link raw translation key on every page (rendered outside LanguageProvider) | done | `src/components/shared/SkipToContent.tsx` now uses `useTr()`; key `common.skipToContent` added to en/ar/de/fr; verified live in Arabic |
+| T-405 | Translate the map workspace chrome (status bar, header, basemap bar, right dock, layers panel) and loading/error states | done | `map.*` + `toolUI` keys added to en/ar/de/fr; `MapStatusBar`, `MapWorkspaceHeader`, `MapRightDock`, `LayerControl`, `MapLoadingOverlay`, `MapClient`, `src/app/map/page.tsx`, engineering loading use them; live `/map` and `/tools/area` verified in Arabic at 390px; no RTL clipping, jest 68 tests + tsc pass |
+
+## Next - i18n/design follow-up
+
+| ID | Task | Priority | Status | Acceptance evidence |
+| --- | --- | --- | --- | --- |
+| T-406 | Translate remaining tool/workflow pages (topology-check, subdivision-generator, pricing, demo, etc.) - chrome is translated, page bodies still English on some routes | P1 | pending | Arabic body text on every public route at 390/1280 |
+| T-407 | Sweep remaining hardcoded inline loading strings (~60 files found by grep) onto `common.loading`/skeletons | P2 | pending | grep returns no `Loading ...` literals in shared chrome |
 | T-403 | Add head script in root layout.tsx to set dir/lang before paint (prevent RTL flash/cut-off) | done | `src/app/layout.tsx` adds `#metardu-dir-lang` head script setting `document.documentElement.lang`/`dir` from saved preference before body parses |
 | T-404 | Add [dir="rtl"] CSS overrides in globals.css | done | `src/app/globals.css` RTL block mirrors loading brand, text alignment, and horizontal spacing utilities under `[dir="rtl"]` |
 | T-405 | Complete Arabic translations in messages/ar.json (fix Thai bug, translate English strings) | done | Fixed Thai-language bug in `voiceDictation.stopDictation`/`listening`; translated all remaining English strings in `tools.*` descriptions, `toolUI.*`, `fieldMode.*`, `instrument.*`, `photoCapture.processing`, `nav.back/newProject/accountSettings`, `common.tryAgain/pageLoadFailed/reload` |

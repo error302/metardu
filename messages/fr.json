@@ -110,7 +110,9 @@
     "online": "En ligne",
     "offline": "Hors ligne",
     "reject": "Rejeter",
-    "restore": "Restaurer"
+    "restore": "Restaurer",
+    "skipToContent": "Aller au contenu principal",
+    "mapLoadError": "Impossible de charger la carte"
   },
   "dashboard": {
     "title": "Tableau de bord",
@@ -564,7 +566,21 @@
     "errorOfClosure": "Erreur de fermeture",
     "distanceCorrection": "Correction de distance",
     "slopeReduction": "Réduction de pente",
-    "seaLevelCorrection": "Correction du niveau de la mer"
+    "seaLevelCorrection": "Correction du niveau de la mer",
+    "pt": "Pt",
+    "coordinateMethod": "M?thode des coordonn?es",
+    "trapezoidal": "Trap?zes",
+    "simpsonsRule": "R?gle de Simpson",
+    "polygonCoordinates": "Coordonn?es du polygone",
+    "pointsOrderHint": "Saisir les points dans l'ordre (horaire ou anti-horaire)",
+    "offsetMethod": "M?thode des offsets",
+    "ordinates": "Ordonn?es (s?par?es par des virgules, m)",
+    "intervalM": "Intervalle (m)",
+    "calculateArea": "Calculer la surface",
+    "reportDetails": "D?tails du rapport",
+    "projectAndParcel": "Projet et parcelle",
+    "coordinateRefOrGrid": "R?f?rence de coordonn?es ou canevas local",
+    "revision": "R?vision"
   },
   "ui": {
     "largerScreen": "Un ecran plus grand facilite la revue des orientations, des distances, de la surface et du projet avant l'export.",
@@ -1772,5 +1788,78 @@
     "suggest4": "Quels contrôles d’équipement sont exigés par le règlement 25 ?",
     "suggest5": "Comment préparer un dépôt numérique selon SRVY2025-1 ?",
     "suggest6": "Quelles sont les règles de fermeture angulaire pour les cheminements de classe A ?"
+  },
+  "map": {
+    "workspace": {
+      "ariaHeader": "Espace de travail cartographique",
+      "surveyMap": "Carte",
+      "movePointer": "D?placez le pointeur sur la carte",
+      "chooseGrid": "Choisir un syst?me de lev?",
+      "surveyCrs": "Lev? {crs}",
+      "linkedProject": "Projet li?",
+      "globalMap": "Carte g?n?rale",
+      "cursorLocation": "Position du curseur"
+    },
+    "basemap": {
+      "ariaGroup": "Fond de carte",
+      "osm": "Carte",
+      "satellite": "Satellite",
+      "terrain": "Relief",
+      "dark": "Sombre",
+      "layers": "Calques"
+    },
+    "status": {
+      "aria": "?tat de la carte",
+      "movePointerForCoords": "D?placez le pointeur pour les coordonn?es",
+      "lat": "Latitude",
+      "lon": "Longitude",
+      "eastingIn": "Easting en {units}",
+      "northingIn": "Northing en {units}",
+      "surveyCrs": "Syst?me de lev? : {code} ? {datum}",
+      "surveyCrsNotSet": "Syst?me de lev? : non d?fini",
+      "surveyCrsName": "Syst?me de lev? : {name}",
+      "displayCrs": "Syst?me d'affichage : EPSG:3857",
+      "unitsNotSet": "non d?fini",
+      "project": "Projet : {name}",
+      "noProject": "Aucun projet li?",
+      "activeProject": "Projet actif : {name}",
+      "captureDisabled": "Les outils de saisie restent d?sactiv?s tant qu'aucun projet n'est li?.",
+      "deviceOff": "Localisation de l'appareil d?sactiv?e",
+      "locating": "Localisation de l'appareil?",
+      "deviceAccuracy": "Appareil ?{accuracy} m ? pas de r?cepteur GNSS",
+      "oneProject": "{count} projet",
+      "projects": "{count} projets"
+    },
+    "dock": {
+      "aria": "Commandes de la carte",
+      "zoomAria": "Commandes de zoom",
+      "zoomIn": "Zoom avant",
+      "zoomOut": "Zoom arri?re",
+      "locate": "Localiser",
+      "locating": "Recherche?",
+      "locateOn": "Activer la localisation de l'appareil",
+      "locateOff": "D?sactiver la localisation de l'appareil",
+      "locateTitle": "Utiliser la localisation de l'appareil (g?olocalisation du navigateur, pas RTK)",
+      "searchTitle": "Recherche d'un point de localisation?",
+      "fixedTitle": "Localisation ?{accuracy} m. Pas une solution RTK/GNSS.",
+      "print": "Imprimer la carte actuelle",
+      "printing": "Pr?paration du PDF de la carte",
+      "printTitle": "T?l?charger un PDF imprimable de la carte actuelle"
+    },
+    "messages": {
+      "gridSetFromLocation": "Syst?me de lev? r?gl? sur {crs} d'apr?s votre position. Modifiable dans le menu des syst?mes.",
+      "mapAria": "Carte ? touches fl?ch?es pour d?placer, plus/minus pour zoomer. Point d'interrogation pour les raccourcis clavier."
+    },
+    "layers": {
+      "title": "Calques",
+      "streetMap": "Carte des rues",
+      "blank": "Vierge",
+      "aria": "Calques de la carte",
+      "overlayOpacity": "Opacit? des calques",
+      "activeLayers": "Calques actifs",
+      "basemap": "fond de carte",
+      "oneOverlay": "{count} calque",
+      "overlays": "{count} calques"
+    }
   }
 }
